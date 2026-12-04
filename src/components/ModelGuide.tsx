@@ -104,7 +104,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Max sustainable spend and keeping buying power</dt>
               <dd>
-                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon. <b>Keep buying power</b> spends only the after-inflation gains, so your starting portfolio never shrinks in real terms.
+                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon. <b>Keep buying power</b> spends only the after-inflation gains, so your starting portfolio never shrinks in real terms. With a market scenario selected, both are worked out for that scenario, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way.
               </dd>
               <dt>Sequence-of-returns risk (market scenarios)</dt>
               <dd>

@@ -14,12 +14,14 @@ export const inputs = [
     key: "spend",
     label: "Monthly spend",
     hint: "What you withdraw each month in year 1. It rises with inflation every year.",
-    min: 1_000,
-    max: 35_000,
+    // Wide enough that the 3% rule on the smallest portfolio and the max sustainable spend on the
+    // largest (at default returns) both fit, so the spend shortcuts never fall outside it.
+    min: 100,
+    max: 50_000,
     step: 100,
     initial: 12_000,
-    low: "$1k",
-    high: "$35k"
+    low: "$100",
+    high: "$50k"
   },
   {
     key: "rate",
@@ -110,6 +112,13 @@ export function formatInput(key: InputKey, value: number) {
   return value.toFixed(1) + "%";
 }
 
+/** The slider settings (range, step, end labels) for one input. */
+export function inputConfig(key: InputKey) {
+  const config = inputs.find(item => item.key === key);
+  if (!config) throw new Error(`Unknown input: ${key}`);
+  return config;
+}
+
 export function clampInput(key: InputKey, rawValue: number): number {
   const config = inputs.find(item => item.key === key);
   if (!config || !Number.isFinite(rawValue)) return defaults[key];
@@ -135,12 +144,38 @@ export interface Benchmarks {
   realReturnRate: number;
   standard4PercentSpend: number;
   conservative3PercentSpend: number;
+  /**
+   * The highest monthly spend that lasts the whole horizon: exact under steady returns, whole
+   * dollars under a stress scenario. Round it down, never up, before spending it.
+   */
   maxSustainableSpend: number;
+  /**
+   * The highest monthly spend that ends the horizon with the starting buying power intact
+   * (under steady returns it never dips below it). 0 when no spend does.
+   */
   capitalPreservingSpend: number;
   spendDeltaToSustainable: number;
 }
 
-export function calculateBenchmarks({ portfolio, spend, rate, inflation, years }: Assumptions): Benchmarks {
+/**
+ * The highest whole-dollar monthly spend from 0 to `upper` for which `works` holds, or 0 if none
+ * does. `works` must hold up to some spend and fail above it: spending more never helps.
+ */
+function highestSpend(works: (monthlySpend: number) => boolean, upper: number): number {
+  if (!works(0)) return 0;
+  let low = 0;
+  let high = Math.ceil(upper);
+  if (works(high)) return high;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (works(mid)) low = mid;
+    else high = mid;
+  }
+  return low;
+}
+
+export function calculateBenchmarks(values: Assumptions, scenario: ScenarioKey = "steady"): Benchmarks {
+  const { portfolio, spend, rate, inflation, years } = values;
   const r = rate / 100;
   const g = inflation / 100;
   const initialWithdrawalRate = portfolio > 0 ? (spend * 12 / portfolio) * 100 : 0;
@@ -159,13 +194,25 @@ export function calculateBenchmarks({ portfolio, spend, rate, inflation, years }
     annuityFactor = ((1 + r) ** years - (1 + g) ** years) / (r - g);
   }
 
-  const maxSustainableSpend = annuityFactor > 0
+  let maxSustainableSpend = annuityFactor > 0
     ? (portfolio * (1 + r) ** years) / (cashFlowFactor * annuityFactor)
     : 0;
 
-  const capitalPreservingSpend = r > g
+  let capitalPreservingSpend = r > g
     ? (portfolio * (r - g)) / cashFlowFactor
     : 0;
+
+  // The closed forms above assume steady returns. A stress scenario changes returns and inflation
+  // year by year, so search its own projection instead. Spending the whole portfolio every month
+  // fails both tests, which bounds the search.
+  if (scenario !== "steady") {
+    const run = (monthlySpend: number) => project({ ...values, spend: monthlySpend }, scenario);
+    maxSustainableSpend = highestSpend(monthlySpend => run(monthlySpend).fullyFunded, portfolio);
+    capitalPreservingSpend = highestSpend(
+      monthlySpend => run(monthlySpend).rows[years].balance.real >= portfolio,
+      portfolio
+    );
+  }
 
   return {
     initialWithdrawalRate,

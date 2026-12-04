@@ -5,16 +5,20 @@ import {
   clampInput,
   currency,
   formatInput,
+  inputConfig,
   inputs,
   type Assumptions,
   type Benchmarks,
-  type InputKey
+  type InputKey,
+  type ScenarioDefinition
 } from "../lib/projection";
 import { signedPercent } from "../lib/format";
 
 interface Props {
   values: Assumptions;
+  /** Spend limits worked out for `scenario`. */
   benchmarks: Benchmarks;
+  scenario: ScenarioDefinition;
   onChange: (key: InputKey, value: number) => void;
   onReset: () => void;
   /** Rendered last inside the card (the sticky mobile summary). */
@@ -23,7 +27,10 @@ interface Props {
 
 type Tone = "good" | "warn" | "crit";
 
-export function Inputs({ values, benchmarks, onChange, onReset, footer }: Props) {
+/** Spending above this share of the max sustainable spend leaves little room for a bad year. */
+const NEAR_LIMIT = 0.9;
+
+export function Inputs({ values, benchmarks, scenario, onChange, onReset, footer }: Props) {
   const [editing, setEditing] = useState<{ key: InputKey; draft: string } | null>(null);
   const cancelEdit = useRef(false);
   const focusingClick = useRef(false);
@@ -50,15 +57,21 @@ export function Inputs({ values, benchmarks, onChange, onReset, footer }: Props)
     capitalPreservingSpend
   } = benchmarks;
   const maxSustainableRate = values.portfolio > 0 ? ((maxSustainableSpend * 12) / values.portfolio) * 100 : 0;
+  const stress = scenario.key !== "steady";
+  const inScenario = stress ? ` in the ${scenario.shortLabel} scenario` : "";
 
   let tone: Tone = "good";
   let guidance = "At or below the 3% rule, a wide margin of safety.";
-  if (initialWithdrawalRate > maxSustainableRate + 0.01) {
+  // Compare dollars, not rounded rates: even $1 over the max runs out before the horizon.
+  if (values.spend > maxSustainableSpend) {
     tone = "crit";
-    guidance = "Above the sustainable rate. The money runs out before your horizon.";
+    guidance = `Above the sustainable rate${inScenario}. The money runs out before your horizon.`;
   } else if (initialWithdrawalRate > 4.05) {
     tone = "warn";
     guidance = "Above the 4% rule. This relies on strong market returns.";
+  } else if (values.spend > NEAR_LIMIT * maxSustainableSpend) {
+    tone = "warn";
+    guidance = `Close to the sustainable limit${inScenario}. Spending a bit more would run the money out early.`;
   } else if (initialWithdrawalRate > 3.05) {
     guidance = "Within the 4% rule guideline.";
   }
@@ -70,40 +83,49 @@ export function Inputs({ values, benchmarks, onChange, onReset, footer }: Props)
   const align = (pct: number) => (pct < 10 ? "start" : pct > 90 ? "end" : "center");
   const maxAt = at(maxSustainableRate);
 
-  const targets = [
+  // `value` is exactly what a shortcut sets. The rules round to the nearest dollar; the two limits
+  // round down, since a dollar over either one breaks it.
+  const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
     {
       id: "rule3",
       name: "3% rule",
       note: "Conservative, built for 40+ years",
-      amount: conservative3PercentSpend,
-      disabled: false,
+      value: Math.round(conservative3PercentSpend),
+      unavailable: null,
       title: `Withdraw 3% a year (${currency(Math.round(conservative3PercentSpend * 12))} in year 1), raised with inflation.`
     },
     {
       id: "rule4",
       name: "4% rule",
       note: "The classic 30-year guideline",
-      amount: standard4PercentSpend,
-      disabled: false,
+      value: Math.round(standard4PercentSpend),
+      unavailable: null,
       title: `Withdraw 4% a year (${currency(Math.round(standard4PercentSpend * 12))} in year 1), raised with inflation.`
     },
     {
       id: "preserve",
       name: "Keep buying power",
-      note: capitalPreservingSpend > 0 ? "Spend only after-inflation gains" : "Needs returns above inflation",
-      amount: Math.max(0, capitalPreservingSpend),
-      disabled: capitalPreservingSpend <= 0,
-      title: "Spends only post-inflation gains, so your starting buying power never shrinks."
+      note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : "Spend only after-inflation gains",
+      value: Math.max(0, Math.floor(capitalPreservingSpend)),
+      unavailable: capitalPreservingSpend < 1
+        ? (stress ? "Out of reach in this scenario" : "Needs returns above inflation")
+        : null,
+      title: stress
+        ? `The highest monthly budget that still ends all ${values.years} years with your starting buying power, if markets follow the ${scenario.shortLabel} scenario.`
+        : "Spends only post-inflation gains, so your starting buying power never shrinks."
     },
     {
       id: "max",
       name: "Max sustainable",
-      note: `Lasts exactly ${values.years} years, ending at $0`,
-      amount: maxSustainableSpend,
-      disabled: false,
-      title: `The highest monthly budget that lasts all ${values.years} years under steady returns.`
+      note: stress ? `Lasts exactly ${values.years} years (${scenario.shortLabel})` : `Lasts exactly ${values.years} years, ending at $0`,
+      value: Math.floor(maxSustainableSpend),
+      unavailable: null,
+      title: stress
+        ? `The highest monthly budget that lasts all ${values.years} years if markets follow the ${scenario.shortLabel} scenario.`
+        : `The highest monthly budget that lasts all ${values.years} years under steady returns.`
     }
   ];
+  const spendInput = inputConfig("spend");
 
   return (
     <section className="card inputs-card" aria-labelledby="inputs-title">
@@ -223,23 +245,29 @@ export function Inputs({ values, benchmarks, onChange, onReset, footer }: Props)
           <h3 className="block-title" id="targets-title">Set monthly spend to</h3>
           <ul className="target-list" aria-labelledby="targets-title">
             {targets.map(target => {
-              const next = clampInput("spend", Math.round(target.amount));
-              const isCurrent = !target.disabled && values.spend === next;
+              // A shortcut outside the spend range is switched off rather than quietly clamped.
+              const outOfRange = target.value < spendInput.min
+                ? `Below the ${spendInput.low}/mo minimum`
+                : target.value > spendInput.max
+                  ? `Above the ${spendInput.high}/mo maximum`
+                  : null;
+              const blocked = target.unavailable ?? outOfRange;
+              const isCurrent = blocked === null && values.spend === target.value;
               return (
                 <li key={target.id}>
                   <button
                     type="button"
                     className={isCurrent ? "target is-current" : "target"}
-                    disabled={target.disabled}
+                    disabled={blocked !== null}
                     title={target.title}
-                    onClick={() => onChange("spend", next)}
+                    onClick={() => onChange("spend", target.value)}
                   >
                     <span className="target-text">
                       <span className="target-name">{target.name}</span>
-                      <span className="target-note">{target.note}</span>
+                      <span className="target-note">{blocked ?? target.note}</span>
                     </span>
                     <span className="target-amount">
-                      {currency(Math.round(target.amount))}
+                      {currency(target.value)}
                       <small>/mo</small>
                     </span>
                     {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}

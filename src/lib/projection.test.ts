@@ -3,11 +3,14 @@ import {
   buildUrlSearch,
   calculateBenchmarks,
   defaults,
+  inputConfig,
   inputs,
   parseUrlState,
   project,
   projectRuleComparison,
-  rowsToCsv
+  rowsToCsv,
+  scenarios,
+  type ScenarioKey
 } from "./projection";
 
 describe("portfolio projection", () => {
@@ -97,6 +100,64 @@ describe("portfolio projection", () => {
     expect(earlyBear.fundedMonths).toBeLessThan(steady.fundedMonths);
     expect(stagflation.fundedMonths).toBeLessThan(steady.fundedMonths);
     expect(lostDecade.fundedMonths).toBeLessThan(steady.fundedMonths);
+  });
+
+  it("rounds the steady max sustainable spend down to a whole dollar that still lasts", () => {
+    // Rounding to the nearest dollar ran out in the final month in about half of all inputs.
+    for (const portfolio of [150_000, 2_345_000]) {
+      for (const rate of [2, 5.5, 9.3]) {
+        for (const inflation of [0, 2.7, 5.4]) {
+          for (const years of [10, 47, 80]) {
+            const values = { ...defaults, portfolio, rate, inflation, years };
+            const best = Math.floor(calculateBenchmarks(values).maxSustainableSpend);
+            expect(project({ ...values, spend: best }).fullyFunded).toBe(true);
+            expect(project({ ...values, spend: best + 1 }).fullyFunded).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it("works out the max sustainable spend for each market scenario", () => {
+    for (const { key } of scenarios) {
+      const best = Math.floor(calculateBenchmarks(defaults, key).maxSustainableSpend);
+      expect(project({ ...defaults, spend: best }, key).fullyFunded).toBe(true);
+      expect(project({ ...defaults, spend: best + 1 }, key).fullyFunded).toBe(false);
+    }
+    // The steady-returns figure ($12,809) runs out in year 20 of an early crash.
+    expect(calculateBenchmarks(defaults, "early_bear").maxSustainableSpend).toBe(8_044);
+  });
+
+  it("works out the spend that ends with the starting buying power for each market scenario", () => {
+    const endReal = (spend: number, key: ScenarioKey) =>
+      project({ ...defaults, spend }, key).rows[defaults.years].balance.real;
+    for (const { key } of scenarios) {
+      const best = Math.floor(calculateBenchmarks(defaults, key).capitalPreservingSpend);
+      expect(best).toBeGreaterThan(0);
+      expect(endReal(best, key)).toBeGreaterThanOrEqual(defaults.portfolio);
+      expect(endReal(best + 1, key)).toBeLessThan(defaults.portfolio);
+    }
+    // Ten years at about 2% real can't win back a 28% loss at any spend.
+    expect(calculateBenchmarks({ ...defaults, rate: 5, years: 10 }, "early_bear").capitalPreservingSpend).toBe(0);
+  });
+
+  it("keeps every spend shortcut inside the spend range at default market assumptions", () => {
+    const spend = inputConfig("spend");
+    const portfolio = inputConfig("portfolio");
+    for (let amount = portfolio.min; amount <= portfolio.max; amount += 50_000) {
+      const benchmarks = calculateBenchmarks({ ...defaults, portfolio: amount });
+      // Each shortcut's value as the panel sets it.
+      const shortcuts = [
+        Math.round(benchmarks.conservative3PercentSpend),
+        Math.round(benchmarks.standard4PercentSpend),
+        Math.floor(benchmarks.capitalPreservingSpend),
+        Math.floor(benchmarks.maxSustainableSpend)
+      ];
+      for (const value of shortcuts) {
+        expect(value).toBeGreaterThanOrEqual(spend.min);
+        expect(value).toBeLessThanOrEqual(spend.max);
+      }
+    }
   });
 
   it("round-trips URL query parameters and generates CSV rows with 4% and 3% rule columns", () => {

@@ -62,7 +62,7 @@ export default function App() {
     () => (scenario === "steady" ? projection : project(values, "steady")),
     [values, scenario, projection]
   );
-  const benchmarks = useMemo(() => calculateBenchmarks(values), [values]);
+  const benchmarks = useMemo(() => calculateBenchmarks(values, scenario), [values, scenario]);
 
   const { fundedMonths, fullyFunded, rows, depletionYear, depletionMonthInYear } = projection;
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
@@ -164,6 +164,7 @@ export default function App() {
           <Inputs
             values={values}
             benchmarks={benchmarks}
+            scenario={activeScenario}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
             onReset={handleReset}
             footer={
