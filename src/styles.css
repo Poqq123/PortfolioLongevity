@@ -128,7 +128,9 @@ h2 { color: #23372c; font-size: 1.13rem; line-height: 1.3; font-weight: 640; let
 .basis-switch button:hover { color: #244b34; }
 
 .graph-body { padding: 14px 22px 14px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
-.chart-axis-title { font-size: .88rem; font-weight: 600; color: #1f2f26; margin-bottom: 6px; letter-spacing: -.015em; }
+.chart-axis-header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.chart-axis-title { font-size: .88rem; font-weight: 600; color: #1f2f26; letter-spacing: -.015em; }
+.chart-legend-hint { font-size: .73rem; color: #67776c; }
 .chart-plot { position: relative; width: 100%; }
 .chart-plot svg { display: block; overflow: visible; }
 .chart-plot text { fill: #4a5950; font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -137,8 +139,10 @@ h2 { color: #23372c; font-size: 1.13rem; line-height: 1.3; font-weight: 640; let
 .grid-line { stroke: #e3e8e2; stroke-dasharray: 3 4; }
 .crosshair { stroke: #759880; stroke-dasharray: 2 3; }
 
-.chart-legend-bottom { display: flex; align-items: center; justify-content: center; gap: 24px; flex-wrap: wrap; margin-top: 8px; padding-top: 4px; }
-.legend-pill { display: inline-flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 540; color: #3c4a41; }
+.chart-legend-bottom { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; padding-top: 4px; }
+.legend-pill { display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 560; color: #2d3d33; background: #f6f9f6; border: 1px solid #dce5dc; border-radius: 99px; padding: 5px 12px; user-select: none; }
+.legend-pill:hover { background: #ebf2eb; border-color: #c2d3c3; }
+.legend-pill.is-hidden { opacity: .48; background: #f8f9f8; border-style: dashed; text-decoration: line-through; }
 .swatch { width: 13px; height: 13px; border-radius: 3.5px; display: inline-block; flex-shrink: 0; }
 .swatch-custom { background: #2b7fff; }
 .swatch-rule4 { background: #4cc366; }

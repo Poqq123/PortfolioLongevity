@@ -24,6 +24,8 @@ function buildYearTicks(last: number, maxTicks: number) {
   return ticks;
 }
 
+type SeriesKey = "custom" | "rule4" | "rule3";
+
 interface Props {
   rows: YearPoint[];
   rule4Rows: YearPoint[];
@@ -52,6 +54,11 @@ export function BalanceChart({
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(740);
   const [active, setActive] = useState<number | null>(null);
+  const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({
+    custom: true,
+    rule4: true,
+    rule3: true
+  });
 
   useEffect(() => {
     const element = wrap.current;
@@ -61,6 +68,17 @@ export function BalanceChart({
     return () => observer.disconnect();
   }, []);
 
+  const toggleSeries = (key: SeriesKey) => {
+    setVisible(current => {
+      const nextValue = !current[key];
+      const activeCount = Number(current.custom) + Number(current.rule4) + Number(current.rule3);
+      if (!nextValue && activeCount <= 1) {
+        return current;
+      }
+      return { ...current, [key]: nextValue };
+    });
+  };
+
   const last = rows.length - 1;
   const customValues = rows.map(row => row.balance[basis]);
   const rule4Values = rule4Rows.map(row => row.balance[basis]);
@@ -69,10 +87,10 @@ export function BalanceChart({
 
   const maxPlotValue = Math.max(
     1,
-    ...customValues,
-    ...rule4Values,
-    ...rule3Values,
-    ...(baselineValues ?? [])
+    ...(visible.custom ? customValues : []),
+    ...(visible.rule4 ? rule4Values : []),
+    ...(visible.rule3 ? rule3Values : []),
+    ...(visible.custom && baselineValues ? baselineValues : [])
   );
   const ticks = gridFor(maxPlotValue);
   const topTick = Math.max(1, ticks[ticks.length - 1]);
@@ -99,10 +117,21 @@ export function BalanceChart({
   const activeRule3 = index !== null ? rule3Rows[index] : null;
   const activeBaseline = index !== null && baselineRows ? baselineRows[index] : null;
 
+  const visiblePeakAtIndex = index !== null
+    ? Math.max(
+        visible.custom ? customValues[index] : 0,
+        visible.rule4 ? rule4Values[index] : 0,
+        visible.rule3 ? rule3Values[index] : 0
+      )
+    : 0;
+
   return (
     <div ref={wrap} className="chart-plot">
-      <div className="chart-axis-title">
-        Remaining Portfolio ({basis === "real" ? "Today’s Dollars" : "Future Dollars"})
+      <div className="chart-axis-header">
+        <span className="chart-axis-title">
+          Remaining Portfolio ({basis === "real" ? "Today’s Dollars" : "Future Dollars"})
+        </span>
+        <span className="chart-legend-hint">Click any legend item below to show or hide its curve</span>
       </div>
 
       <svg
@@ -159,9 +188,11 @@ export function BalanceChart({
           </g>
         ))}
 
-        <path d={`${customLine} L${right},${bottom} L${left},${bottom} Z`} fill="url(#custom-spend-fill)" />
+        {visible.custom && (
+          <path d={`${customLine} L${right},${bottom} L${left},${bottom} Z`} fill="url(#custom-spend-fill)" />
+        )}
 
-        {baselineLine && (
+        {visible.custom && baselineLine && (
           <path
             d={baselineLine}
             fill="none"
@@ -173,38 +204,49 @@ export function BalanceChart({
           />
         )}
 
-        <path
-          d={rule3Line}
-          fill="none"
-          stroke="#f5c400"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {visible.rule3 && (
+          <>
+            <path
+              d={rule3Line}
+              fill="none"
+              stroke="#f5c400"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={x(last)} cy={y(rule3Values[last])} r="3.6" fill="#f5c400" stroke="white" strokeWidth="1.5" />
+          </>
+        )}
 
-        <path
-          d={rule4Line}
-          fill="none"
-          stroke="#4cc366"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {visible.rule4 && (
+          <>
+            <path
+              d={rule4Line}
+              fill="none"
+              stroke="#4cc366"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={x(last)} cy={y(rule4Values[last])} r="3.6" fill="#4cc366" stroke="white" strokeWidth="1.5" />
+          </>
+        )}
 
-        <path
-          d={customLine}
-          fill="none"
-          stroke="#2b7fff"
-          strokeWidth="2.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {visible.custom && (
+          <>
+            <path
+              d={customLine}
+              fill="none"
+              stroke="#2b7fff"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={x(last)} cy={y(customValues[last])} r="4" fill="#2b7fff" stroke="white" strokeWidth="1.6" />
+          </>
+        )}
 
-        <circle cx={x(last)} cy={y(rule3Values[last])} r="3.6" fill="#f5c400" stroke="white" strokeWidth="1.5" />
-        <circle cx={x(last)} cy={y(rule4Values[last])} r="3.6" fill="#4cc366" stroke="white" strokeWidth="1.5" />
-        <circle cx={x(last)} cy={y(customValues[last])} r="4" fill="#2b7fff" stroke="white" strokeWidth="1.6" />
-
-        {depletionYear !== null && depletionYear <= last && (
+        {visible.custom && depletionYear !== null && depletionYear <= last && (
           <g className="depletion-marker" aria-label={`Custom spend depleted in Year ${depletionYear}`}>
             <line
               x1={x(depletionYear)}
@@ -232,7 +274,7 @@ export function BalanceChart({
             key={year}
             x={x(year)}
             y={bottom + 20}
-            textAnchor={year === last ? "end" : year === 0 ? "middle" : "middle"}
+            textAnchor={year === last ? "end" : "middle"}
           >
             {year}
           </text>
@@ -250,26 +292,50 @@ export function BalanceChart({
         {index !== null && (
           <g>
             <line className="crosshair" x1={x(index)} x2={x(index)} y1={top} y2={bottom} />
-            <circle cx={x(index)} cy={y(rule3Values[index])} r="4.5" fill="#f5c400" stroke="white" strokeWidth="1.8" />
-            <circle cx={x(index)} cy={y(rule4Values[index])} r="4.5" fill="#4cc366" stroke="white" strokeWidth="1.8" />
-            <circle cx={x(index)} cy={y(customValues[index])} r="5" fill="#2b7fff" stroke="white" strokeWidth="2" />
+            {visible.rule3 && (
+              <circle cx={x(index)} cy={y(rule3Values[index])} r="4.5" fill="#f5c400" stroke="white" strokeWidth="1.8" />
+            )}
+            {visible.rule4 && (
+              <circle cx={x(index)} cy={y(rule4Values[index])} r="4.5" fill="#4cc366" stroke="white" strokeWidth="1.8" />
+            )}
+            {visible.custom && (
+              <circle cx={x(index)} cy={y(customValues[index])} r="5" fill="#2b7fff" stroke="white" strokeWidth="2" />
+            )}
           </g>
         )}
       </svg>
 
-      <div className="chart-legend-bottom" aria-label="Chart series legend">
-        <span className="legend-pill">
+      <div className="chart-legend-bottom" role="group" aria-label="Toggle chart series visibility">
+        <button
+          type="button"
+          className={"legend-pill" + (visible.custom ? "" : " is-hidden")}
+          aria-pressed={visible.custom}
+          onClick={() => toggleSeries("custom")}
+          title="Click to show or hide Custom Spend line"
+        >
           <i className="swatch swatch-custom" />
           <span>Custom Spend ({currency(Math.round(customMonthlySpend))}/mo)</span>
-        </span>
-        <span className="legend-pill">
+        </button>
+        <button
+          type="button"
+          className={"legend-pill" + (visible.rule4 ? "" : " is-hidden")}
+          aria-pressed={visible.rule4}
+          onClick={() => toggleSeries("rule4")}
+          title="Click to show or hide Standard 4% Rule line"
+        >
           <i className="swatch swatch-rule4" />
           <span>Standard 4% Rule ({currency(Math.round(rule4MonthlySpend))}/mo)</span>
-        </span>
-        <span className="legend-pill">
+        </button>
+        <button
+          type="button"
+          className={"legend-pill" + (visible.rule3 ? "" : " is-hidden")}
+          aria-pressed={visible.rule3}
+          onClick={() => toggleSeries("rule3")}
+          title="Click to show or hide Conservative 3% Rule line"
+        >
           <i className="swatch swatch-rule3" />
           <span>Conservative 3% Rule ({currency(Math.round(rule3MonthlySpend))}/mo)</span>
-        </span>
+        </button>
       </div>
 
       {index !== null && activeRow && activeRule4 && activeRule3 && (
@@ -277,36 +343,42 @@ export function BalanceChart({
           className="chart-tooltip"
           style={{
             left: Math.max(6, Math.min(width - 245, x(index) - 118)),
-            top: Math.max(12, Math.min(bottom - 135, y(Math.max(customValues[index], rule4Values[index], rule3Values[index])) - 15))
+            top: Math.max(12, Math.min(bottom - 135, y(visiblePeakAtIndex) - 15))
           }}
         >
           <div className="tooltip-head">
             <span>{index === 0 ? "Start (Year 0)" : `Year ${index}`}</span>
-            {activeRow.depletedMonth !== null && (
+            {visible.custom && activeRow.depletedMonth !== null && (
               <em className="tooltip-alert">Depleted Mo {activeRow.depletedMonth}</em>
             )}
           </div>
           <div className="tooltip-series">
-            <div className="tooltip-row">
-              <span><i className="swatch swatch-custom" />Custom Spend</span>
-              <strong>{currency(activeRow.balance[basis])}</strong>
-            </div>
-            <div className="tooltip-row">
-              <span><i className="swatch swatch-rule4" />Standard 4% Rule</span>
-              <strong>{currency(activeRule4.balance[basis])}</strong>
-            </div>
-            <div className="tooltip-row">
-              <span><i className="swatch swatch-rule3" />Conservative 3% Rule</span>
-              <strong>{currency(activeRule3.balance[basis])}</strong>
-            </div>
+            {visible.custom && (
+              <div className="tooltip-row">
+                <span><i className="swatch swatch-custom" />Custom Spend</span>
+                <strong>{currency(activeRow.balance[basis])}</strong>
+              </div>
+            )}
+            {visible.rule4 && (
+              <div className="tooltip-row">
+                <span><i className="swatch swatch-rule4" />Standard 4% Rule</span>
+                <strong>{currency(activeRule4.balance[basis])}</strong>
+              </div>
+            )}
+            {visible.rule3 && (
+              <div className="tooltip-row">
+                <span><i className="swatch swatch-rule3" />Conservative 3% Rule</span>
+                <strong>{currency(activeRule3.balance[basis])}</strong>
+              </div>
+            )}
           </div>
-          {index > 0 && (
+          {visible.custom && index > 0 && (
             <div className="tooltip-meta">
               <span>Custom withdrawn: {currency(activeRow.withdrawn[basis])}/yr</span>
               <span>Custom growth: {activeRow.growth[basis] >= 0 ? "+" : ""}{currency(activeRow.growth[basis])}</span>
             </div>
           )}
-          {activeBaseline && (
+          {visible.custom && activeBaseline && (
             <div className="tooltip-baseline">
               Custom steady baseline: {currency(activeBaseline.balance[basis])}
             </div>
