@@ -1,12 +1,21 @@
 import type { CSSProperties } from "react";
-import { CircleAlert, CircleCheck, ShieldCheck, TrendingDown } from "lucide-react";
+import { CircleAlert, CircleCheck, Dices, ShieldCheck, TrendingDown } from "lucide-react";
 import { compactMoney, currency, type Basis, type ScenarioDefinition } from "../lib/projection";
-import { formatSpan, isFullHorizon } from "../lib/format";
+import { formatSpan, formatSuccess, isFullHorizon } from "../lib/format";
 
 interface StrategySummary {
   monthlySpend: number;
   fundedMonths: number;
   endingBalance: number;
+}
+
+interface SimulationSummary {
+  /** Share of simulated markets that last the whole horizon, from 0 to 1. */
+  successRate: number;
+  paths: number;
+  volatility: number;
+  /** How long the money lasts in the worst 1 in 10 simulations, in months. */
+  worstDecileMonths: number;
 }
 
 interface Props {
@@ -23,6 +32,9 @@ interface Props {
   };
   rule4: StrategySummary;
   rule3: StrategySummary;
+  simulation: SimulationSummary;
+  /** Draws a fresh set of simulated markets. */
+  onRedraw: () => void;
 }
 
 export function Outlook({
@@ -33,7 +45,9 @@ export function Outlook({
   withdrawalRate,
   plan,
   rule4,
-  rule3
+  rule3,
+  simulation,
+  onRedraw
 }: Props) {
   const horizonMonths = horizonYears * 12;
   const years = Math.floor(plan.fundedMonths / 12);
@@ -54,6 +68,9 @@ export function Outlook({
   const summary = plan.fullyFunded
     ? `${spendPhrase}, your portfolio covers all ${horizonYears} years and ends with ${compactMoney(plan.endingBalance)} in ${dollars}. The 4% rule would finish with ${compactMoney(rule4.endingBalance)}, the 3% rule with ${compactMoney(rule3.endingBalance)}.`
     : `${spendPhrase}, the money runs out ${formatSpan(horizonMonths - plan.fundedMonths)} before your ${horizonYears}-year horizon. The 4% rule (${currency(Math.round(rule4.monthlySpend))}/mo) lasts ${lasts(rule4)}; the 3% rule (${currency(Math.round(rule3.monthlySpend))}/mo) lasts ${lasts(rule3)}.`;
+  const worstDecile = simulation.worstDecileMonths < horizonMonths
+    ? ` In the worst 1 in 10 simulated markets, the money runs out within ${formatSpan(simulation.worstDecileMonths)}.`
+    : "";
 
   const scenarioActive = scenario.key !== "steady";
   const impact = !scenarioActive
@@ -87,23 +104,51 @@ export function Outlook({
           </div>
         </div>
 
-        <p className="longevity" aria-live="polite" aria-atomic="true">
-          {years > 0 && (
-            <>
-              <b className="figure">
-                {years}
-                {plan.fullyFunded && <span className="plus">+</span>}
-              </b>
-              <span className="unit">{years === 1 ? "year" : "years"}</span>
-            </>
-          )}
-          {(months > 0 || years === 0) && (
-            <>
-              <b className="figure">{months}</b>
-              <span className="unit">{months === 1 ? "month" : "months"}</span>
-            </>
-          )}
-        </p>
+        <div className="outlook-figures">
+          <div className="figure-block">
+            <p className="longevity" aria-live="polite" aria-atomic="true">
+              {years > 0 && (
+                <>
+                  <b className="figure">
+                    {years}
+                    {plan.fullyFunded && <span className="plus">+</span>}
+                  </b>
+                  <span className="unit">{years === 1 ? "year" : "years"}</span>
+                </>
+              )}
+              {(months > 0 || years === 0) && (
+                <>
+                  <b className="figure">{months}</b>
+                  <span className="unit">{months === 1 ? "month" : "months"}</span>
+                </>
+              )}
+            </p>
+            <p className="figure-caption">
+              {scenarioActive ? `With the ${scenario.shortLabel.toLowerCase()} scenario` : "With steady returns"}
+            </p>
+          </div>
+
+          <div className="figure-block">
+            <p className="odds" aria-live="polite" aria-atomic="true">
+              <b className="odds-figure">{formatSuccess(simulation.successRate)}</b>
+              <span className="odds-label">of simulations last the full {horizonYears} years</span>
+            </p>
+            <p className="figure-caption">
+              <span>
+                {simulation.paths.toLocaleString("en-US")} random markets · {simulation.volatility.toFixed(1)}% volatility
+              </span>
+              <button
+                type="button"
+                className="hero-btn"
+                onClick={onRedraw}
+                title={`Simulate ${simulation.paths.toLocaleString("en-US")} new random markets`}
+              >
+                <Dices size={14} aria-hidden="true" />
+                New draw
+              </button>
+            </p>
+          </div>
+        </div>
 
         <div className={plan.fullyFunded ? "runway" : "runway is-short"} aria-hidden="true">
           <div className="runway-track">
@@ -116,7 +161,7 @@ export function Outlook({
           </div>
         </div>
 
-        <p className="outlook-summary">{summary}</p>
+        <p className="outlook-summary">{summary}{worstDecile}</p>
       </div>
     </section>
   );

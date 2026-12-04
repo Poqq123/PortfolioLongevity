@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { compactMoney, currency, type Basis } from "../lib/projection";
-import { formatLasts, isFullHorizon } from "../lib/format";
+import { formatLasts, formatSuccess, isFullHorizon } from "../lib/format";
 
 export interface StrategyRow {
   key: "custom" | "rule4" | "rule3";
@@ -9,15 +9,19 @@ export interface StrategyRow {
   rate: number;
   fundedMonths: number;
   endingBalance: number;
+  /** Share of simulated markets in which this strategy lasts the whole horizon, from 0 to 1. */
+  successRate: number;
 }
 
 interface Props {
   rows: StrategyRow[];
   horizonYears: number;
   basis: Basis;
+  /** How many simulated markets the success rates come from. */
+  paths: number;
 }
 
-export function Comparison({ rows, horizonYears, basis }: Props) {
+export function Comparison({ rows, horizonYears, basis, paths }: Props) {
   return (
     <section className="card compare-card" aria-labelledby="compare-title">
       <div className="card-head">
@@ -25,6 +29,7 @@ export function Comparison({ rows, horizonYears, basis }: Props) {
           <h2 id="compare-title">Strategy comparison</h2>
           <p className="card-sub">
             Same markets, same horizon. Only the spending changes. Balances in {basis === "real" ? "today’s" : "future"} dollars.
+            Success rate is the share of the same {paths.toLocaleString("en-US")} simulated markets that last all {horizonYears} years.
           </p>
         </div>
       </div>
@@ -37,6 +42,10 @@ export function Comparison({ rows, horizonYears, basis }: Props) {
               <th scope="col" className="col-wide">Monthly spend</th>
               <th scope="col" className="col-wide">Withdrawal rate</th>
               <th scope="col">Lasts</th>
+              <th scope="col">
+                <span className="label-wide">Success rate</span>
+                <span className="label-narrow">Success</span>
+              </th>
               <th scope="col">
                 <span className="label-wide">Ending balance</span>
                 <span className="label-narrow">Ends with</span>
@@ -69,6 +78,14 @@ export function Comparison({ rows, horizonYears, basis }: Props) {
                     <span className={full ? "lasts is-good" : "lasts is-crit"}>
                       <Icon size={15} aria-hidden="true" />
                       {formatLasts(row.fundedMonths, horizonYears)}
+                    </span>
+                  </td>
+                  <td className="num">
+                    <span className="success">
+                      <span className="success-meter" aria-hidden="true">
+                        <span className={`success-fill fill-${row.key}`} style={{ width: `${row.successRate * 100}%` }} />
+                      </span>
+                      {formatSuccess(row.successRate)}
                     </span>
                   </td>
                   <td className="ending" title={currency(row.endingBalance)}>{compactMoney(row.endingBalance)}</td>

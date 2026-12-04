@@ -21,7 +21,17 @@ import {
   type ScenarioKey,
   type YearPoint
 } from "./lib/projection";
-import { formatSpan } from "./lib/format";
+import {
+  balanceBands,
+  DEFAULT_SEED,
+  drawNormals,
+  fundedMonthsPercentile,
+  randomSeed,
+  runSimulation,
+  simulateMarkets,
+  SIMULATION_PATHS
+} from "./lib/simulation";
+import { formatSpan, formatSuccess } from "./lib/format";
 
 type View = "chart" | "table";
 
@@ -46,15 +56,16 @@ export default function App() {
   const [values, setValues] = useState<Assumptions>(initialUrlState.values);
   const [basis, setBasis] = useState<Basis>(initialUrlState.basis ?? "real");
   const [scenario, setScenario] = useState<ScenarioKey>(initialUrlState.scenario ?? "steady");
+  const [seed, setSeed] = useState<number>(initialUrlState.seed ?? DEFAULT_SEED);
   const [view, setView] = useState<View>("chart");
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const search = buildUrlSearch(values, basis, scenario);
+    const search = buildUrlSearch(values, basis, scenario, seed);
     window.history.replaceState(null, "", window.location.pathname + search);
-  }, [values, basis, scenario]);
+  }, [values, basis, scenario, seed]);
 
   const comparison = useMemo(() => projectRuleComparison(values, scenario), [values, scenario]);
   const { custom: projection, rule4, rule3, rule4MonthlySpend, rule3MonthlySpend } = comparison;
@@ -63,6 +74,26 @@ export default function App() {
     [values, scenario, projection]
   );
   const benchmarks = useMemo(() => calculateBenchmarks(values, scenario), [values, scenario]);
+
+  // Simulations, memoized in layers so a slider only redoes the steps that depend on it:
+  // the draws change with the seed, the markets with returns, inflation, horizon or scenario,
+  // and the runs with the spending. Dragging the spend slider leaves the 4% and 3% rules alone.
+  const { portfolio, spend, rate, volatility, inflation, years } = values;
+  const draws = useMemo(() => drawNormals(seed), [seed]);
+  const markets = useMemo(
+    () => simulateMarkets(draws, { rate, volatility, inflation, years }, scenario),
+    [draws, rate, volatility, inflation, years, scenario]
+  );
+  const planRun = useMemo(() => runSimulation(markets, portfolio, spend, { recordBalances: true }), [markets, portfolio, spend]);
+  const planBands = useMemo(() => balanceBands(planRun), [planRun]);
+  const worstDecileMonths = useMemo(() => fundedMonthsPercentile(planRun, 0.1), [planRun]);
+  const ruleSuccess = useMemo(
+    () => ({
+      rule4: runSimulation(markets, portfolio, rule4MonthlySpend).successRate,
+      rule3: runSimulation(markets, portfolio, rule3MonthlySpend).successRate
+    }),
+    [markets, portfolio, rule4MonthlySpend, rule3MonthlySpend]
+  );
 
   const { fundedMonths, fullyFunded, rows, depletionYear, depletionMonthInYear } = projection;
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
@@ -75,7 +106,8 @@ export default function App() {
       monthlySpend: values.spend,
       rate: benchmarks.initialWithdrawalRate,
       fundedMonths,
-      endingBalance: endingBalance(rows)
+      endingBalance: endingBalance(rows),
+      successRate: planRun.successRate
     },
     {
       key: "rule4",
@@ -83,7 +115,8 @@ export default function App() {
       monthlySpend: rule4MonthlySpend,
       rate: 4,
       fundedMonths: rule4.fundedMonths,
-      endingBalance: endingBalance(rule4.rows)
+      endingBalance: endingBalance(rule4.rows),
+      successRate: ruleSuccess.rule4
     },
     {
       key: "rule3",
@@ -91,7 +124,8 @@ export default function App() {
       monthlySpend: rule3MonthlySpend,
       rate: 3,
       fundedMonths: rule3.fundedMonths,
-      endingBalance: endingBalance(rule3.rows)
+      endingBalance: endingBalance(rule3.rows),
+      successRate: ruleSuccess.rule3
     }
   ];
 
@@ -121,6 +155,7 @@ export default function App() {
     setValues(defaults);
     setScenario("steady");
     setBasis("real");
+    setSeed(DEFAULT_SEED);
   };
 
   const scrollToResults = () => {
@@ -176,7 +211,9 @@ export default function App() {
                 <StatusIcon size={16} aria-hidden="true" />
                 <span className="mini-text">
                   <b>{fullyFunded ? `Lasts ${values.years}+ years` : `Lasts ${formatSpan(fundedMonths)}`}</b>
-                  <span>{fullyFunded ? "Fully funded" : `Runs out in year ${depletionYear}`}</span>
+                  <span>
+                    {fullyFunded ? "Fully funded" : `Runs out in year ${depletionYear}`} · {formatSuccess(planRun.successRate)} success
+                  </span>
                 </span>
                 <span className="mini-cta">
                   Results
@@ -234,6 +271,8 @@ export default function App() {
               }}
               rule4={strategies[1]}
               rule3={strategies[2]}
+              simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, worstDecileMonths }}
+              onRedraw={() => setSeed(randomSeed())}
             />
 
             <section className="card chart-card" aria-labelledby="projection-title">
@@ -263,6 +302,7 @@ export default function App() {
                   rule4Rows={rule4.rows}
                   rule3Rows={rule3.rows}
                   baselineRows={scenario === "steady" ? undefined : baselineProjection.rows}
+                  band={planBands[basis]}
                   basis={basis}
                   depletionYear={depletionYear}
                   customMonthlySpend={values.spend}
@@ -274,7 +314,7 @@ export default function App() {
               )}
             </section>
 
-            <Comparison rows={strategies} horizonYears={values.years} basis={basis} />
+            <Comparison rows={strategies} horizonYears={values.years} basis={basis} paths={SIMULATION_PATHS} />
           </div>
         </div>
 
