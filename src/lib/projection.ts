@@ -133,6 +133,8 @@ export interface YearPoint {
 export interface Benchmarks {
   initialWithdrawalRate: number;
   realReturnRate: number;
+  standard4PercentSpend: number;
+  conservative3PercentSpend: number;
   maxSustainableSpend: number;
   capitalPreservingSpend: number;
   spendDeltaToSustainable: number;
@@ -143,6 +145,9 @@ export function calculateBenchmarks({ portfolio, spend, rate, inflation, years }
   const g = inflation / 100;
   const initialWithdrawalRate = portfolio > 0 ? (spend * 12 / portfolio) * 100 : 0;
   const realReturnRate = ((1 + r) / (1 + g) - 1) * 100;
+
+  const standard4PercentSpend = (portfolio * 0.04) / 12;
+  const conservative3PercentSpend = (portfolio * 0.03) / 12;
 
   const monthlyRate = (1 + r) ** (1 / 12) - 1;
   const cashFlowFactor = Math.abs(r) < 1e-9 ? 12 : r / monthlyRate;
@@ -165,6 +170,8 @@ export function calculateBenchmarks({ portfolio, spend, rate, inflation, years }
   return {
     initialWithdrawalRate,
     realReturnRate,
+    standard4PercentSpend,
+    conservative3PercentSpend,
     maxSustainableSpend,
     capitalPreservingSpend,
     spendDeltaToSustainable: maxSustainableSpend - spend
@@ -289,6 +296,26 @@ export function project({ portfolio, spend, rate, inflation, years }: Assumption
 
 export type Projection = ReturnType<typeof project>;
 
+export interface RuleComparisonProjections {
+  custom: Projection;
+  rule4: Projection;
+  rule3: Projection;
+  rule4MonthlySpend: number;
+  rule3MonthlySpend: number;
+}
+
+export function projectRuleComparison(values: Assumptions, scenario: ScenarioKey = "steady"): RuleComparisonProjections {
+  const rule4MonthlySpend = (values.portfolio * 0.04) / 12;
+  const rule3MonthlySpend = (values.portfolio * 0.03) / 12;
+  return {
+    custom: project(values, scenario),
+    rule4: project({ ...values, spend: rule4MonthlySpend }, scenario),
+    rule3: project({ ...values, spend: rule3MonthlySpend }, scenario),
+    rule4MonthlySpend,
+    rule3MonthlySpend
+  };
+}
+
 const PARAM_MAP: Record<InputKey, string> = {
   portfolio: "p",
   spend: "s",
@@ -334,19 +361,28 @@ export function buildUrlSearch(values: Assumptions, basis: Basis, scenario: Scen
   return "?" + params.toString();
 }
 
-export function rowsToCsv(rows: YearPoint[], basis: Basis): string {
+export function rowsToCsv(
+  rows: YearPoint[],
+  basis: Basis,
+  rule4Rows?: YearPoint[],
+  rule3Rows?: YearPoint[]
+): string {
   const basisLabel = basis === "real" ? "Today's Dollars (Real)" : "Future Dollars (Nominal)";
-  const header = [
+  const columns = [
     "Year",
     `Starting Balance (${basisLabel})`,
-    `Target Monthly Spend (${basisLabel})`,
+    `Custom Monthly Spend (${basisLabel})`,
     `Investment Growth (${basisLabel})`,
     `Annual Withdrawn (${basisLabel})`,
-    `Ending Balance (${basisLabel})`,
-    "Status"
-  ].join(",");
+    `Custom Ending Balance (${basisLabel})`
+  ];
+  if (rule4Rows && rule3Rows) {
+    columns.push(`Standard 4% Rule Ending Balance (${basisLabel})`);
+    columns.push(`Conservative 3% Rule Ending Balance (${basisLabel})`);
+  }
+  columns.push("Status");
 
-  const body = rows.map(row => {
+  const body = rows.map((row, index) => {
     const status = row.year === 0
       ? "Initial"
       : row.depletedMonth !== null
@@ -354,16 +390,21 @@ export function rowsToCsv(rows: YearPoint[], basis: Basis): string {
         : row.balance[basis] <= 0
           ? "Exhausted"
           : "Funded";
-    return [
+    const line: (string | number)[] = [
       row.year === 0 ? "Start" : row.year,
       Math.round(row.startBalance[basis]),
       Math.round(row.monthlySpend[basis]),
       Math.round(row.growth[basis]),
       Math.round(row.withdrawn[basis]),
-      Math.round(row.balance[basis]),
-      `"${status}"`
-    ].join(",");
+      Math.round(row.balance[basis])
+    ];
+    if (rule4Rows && rule3Rows) {
+      line.push(Math.round(rule4Rows[index]?.balance[basis] ?? 0));
+      line.push(Math.round(rule3Rows[index]?.balance[basis] ?? 0));
+    }
+    line.push(`"${status}"`);
+    return line.join(",");
   });
 
-  return [header, ...body].join("\n");
+  return [columns.join(","), ...body].join("\n");
 }

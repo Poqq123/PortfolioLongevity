@@ -53,25 +53,25 @@ export function ModelGuide({ onClose }: { onClose: () => void }) {
 
         {tab === "glossary" ? (
           <dl className="guide-list">
+            <dt>Standard 4% Rule (Green line)</dt>
+            <dd>
+              A popular retirement rule of thumb (from the Trinity Study) where you withdraw <b>4%</b> of your starting portfolio in Year 1 ($10,000/month on a $3M portfolio) and increase that dollar amount each year with inflation. Historically, this funded most 30-year retirements.
+            </dd>
+            <dt>Conservative 3% Rule (Gold line)</dt>
+            <dd>
+              A safer benchmark favored for longer retirements (40–60+ years) or early retirees. You withdraw <b>3%</b> of your starting portfolio in Year 1 ($7,500/month on a $3M portfolio) and adjust annually for inflation, leaving more principal invested to compound and weather market crashes.
+            </dd>
             <dt>Today’s buying power (Real) vs. Future dollars (Nominal)</dt>
             <dd>
-              <b>Today’s buying power (Real)</b> adjusts every future dollar for inflation so you can see what your money is worth in today’s grocery and rent prices. <b>Future dollars (Nominal)</b> shows the raw number printed on a future bank statement—which looks much larger after 30–60 years solely because inflation makes everything cost more.
+              <b>Today’s buying power (Real)</b> removes inflation so every future dollar is shown in terms of what it can buy today. <b>Future dollars (Nominal)</b> shows the unadjusted balance on a future bank statement—which looks much larger decades from now because inflation makes everything cost more.
             </dd>
-            <dt>Initial withdrawal rate &amp; the “4% Rule”</dt>
+            <dt>Max sustainable spend &amp; Keep nest egg intact</dt>
             <dd>
-              Your first year’s total spending divided by your starting portfolio (for example, $12,000/month = $144,000/year on a $3M portfolio = <b>4.80%</b>). Classic retirement research suggests a <b>4%</b> starting withdrawal rate historically survived most 30-year retirements.
-            </dd>
-            <dt>Max sustainable spend</dt>
-            <dd>
-              The highest monthly amount you can spend (growing with inflation each year) so your portfolio lasts your exact time horizon and reaches <b>$0</b> at the end of the final year.
-            </dd>
-            <dt>Keep nest egg intact (Capital-preserving spend)</dt>
-            <dd>
-              The monthly budget where you live solely off your post-inflation investment gains. Because you leave enough growth behind to keep pace with inflation, your starting portfolio never loses purchasing power.
+              <b>Max sustainable spend</b> is the exact monthly budget that spends your portfolio down to <b>$0</b> at the end of your chosen time horizon. <b>Keep nest egg intact</b> is the monthly budget that spends only post-inflation investment gains so your starting portfolio’s real purchasing power never shrinks.
             </dd>
             <dt>Sequence-of-returns risk (Market stress tests)</dt>
             <dd>
-              Even if the market averages 8% per year over 40 years, experiencing a market crash in <b>Years 1–2</b> hurts far more than a crash in Year 25. Selling investments while prices are down permanently shrinks the shares left to rebound when the market recovers.
+              Even if the market averages 8% per year over the long run, experiencing a crash in <b>Years 1–2</b> hurts far more than a crash later on. Withdrawing cash while prices are down permanently reduces the shares left to recover.
             </dd>
           </dl>
         ) : (
@@ -80,17 +80,17 @@ export function ModelGuide({ onClose }: { onClose: () => void }) {
             <dd>
               Each month, your balance grows by the compound monthly equivalent of your annual return rate: <code>(1 + r)^(1/12) - 1</code>. Your monthly spending is withdrawn at the end of each month.
             </dd>
+            <dt>Three simultaneous projection curves</dt>
+            <dd>
+              The simulator runs three parallel monthly cash-flow projections using your exact market return, inflation, and stress-test settings: your <b>Custom Spend</b>, the <b>Standard 4% Rule</b> (<code>0.04 × Portfolio / 12</code> in Year 1), and the <b>Conservative 3% Rule</b> (<code>0.03 × Portfolio / 12</code> in Year 1).
+            </dd>
             <dt>Annual inflation step-ups</dt>
             <dd>
-              Your target monthly spend stays constant during Year 1. At the start of each following year, your monthly withdrawal steps up by your annual inflation rate to maintain the same standard of living.
+              Target monthly spending stays constant during Year 1. At the start of each following year, all three strategies step up their monthly withdrawal by that year’s inflation rate to preserve purchasing power.
             </dd>
             <dt>Portfolio longevity count</dt>
             <dd>
               Longevity counts the total number of months where your full target withdrawal is covered. If the balance falls below your monthly target, the simulator pays out the remaining balance and marks that year and month as the depletion point.
-            </dd>
-            <dt>Stress test scenarios</dt>
-            <dd>
-              Stress modes override the annual return and inflation rates during the opening years of retirement (for example, -20% in Year 1 and -10% in Year 2 for an early bear market) and then resume your chosen baseline assumptions for the remaining years.
             </dd>
           </dl>
         )}

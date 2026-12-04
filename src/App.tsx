@@ -13,9 +13,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Table2,
-  TrendingUp,
-  Wallet,
-  BanknoteArrowDown
+  Wallet
 } from "lucide-react";
 import { Inputs } from "./components/Inputs";
 import { BalanceChart } from "./components/BalanceChart";
@@ -28,6 +26,7 @@ import {
   defaults,
   parseUrlState,
   project,
+  projectRuleComparison,
   rowsToCsv,
   scenarios,
   type Assumptions,
@@ -47,7 +46,7 @@ export default function App() {
   );
 
   const [values, setValues] = useState<Assumptions>(initialUrlState.values);
-  const [basis, setBasis] = useState<Basis>(initialUrlState.basis ?? "nominal");
+  const [basis, setBasis] = useState<Basis>(initialUrlState.basis ?? "real");
   const [scenario, setScenario] = useState<ScenarioKey>(initialUrlState.scenario ?? "steady");
   const [view, setView] = useState<"overview" | "annual">("overview");
   const [guide, setGuide] = useState(false);
@@ -59,17 +58,21 @@ export default function App() {
     window.history.replaceState(null, "", window.location.pathname + search);
   }, [values, basis, scenario]);
 
-  const projection = useMemo(() => project(values, scenario), [values, scenario]);
+  const comparison = useMemo(() => projectRuleComparison(values, scenario), [values, scenario]);
+  const { custom: projection, rule4, rule3, rule4MonthlySpend, rule3MonthlySpend } = comparison;
+
   const baselineProjection = useMemo(
     () => (scenario === "steady" ? projection : project(values, "steady")),
     [values, scenario, projection]
   );
   const benchmarks = useMemo(() => calculateBenchmarks(values), [values]);
 
-  const { fundedMonths, fullyFunded, rows, total, totalGrowth, depletionYear, depletionMonthInYear } = projection;
+  const { fundedMonths, fullyFunded, rows, depletionYear, depletionMonthInYear } = projection;
   const years = Math.floor(fundedMonths / 12);
   const months = fundedMonths % 12;
-  const final = rows[rows.length - 1].balance[basis];
+  const finalCustom = rows[rows.length - 1].balance[basis];
+  const finalRule4 = rule4.rows[rule4.rows.length - 1].balance[basis];
+  const finalRule3 = rule3.rows[rule3.rows.length - 1].balance[basis];
   const StatusIcon = fullyFunded ? CircleCheck : CircleAlert;
 
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
@@ -77,24 +80,31 @@ export default function App() {
   const lostYears = Math.floor(lostMonthsVsBaseline / 12);
   const lostRemMonths = lostMonthsVsBaseline % 12;
 
+  const formatLongevity = (totalMonths: number) => {
+    const yrs = Math.floor(totalMonths / 12);
+    const mos = totalMonths % 12;
+    if (yrs === values.years && mos === 0) return `${yrs}+ yrs (Full horizon)`;
+    return `${yrs}y ${mos}m`;
+  };
+
   const displayStats = [
     {
-      label: "Ending balance",
-      sub: basis === "real" ? "In today’s buying power" : "In future face-value dollars",
-      value: final,
-      icon: Wallet
+      label: "Custom Spend ending balance",
+      sub: `${currency(values.spend)}/mo (${benchmarks.initialWithdrawalRate.toFixed(1)}%/yr) · Lasts ${formatLongevity(fundedMonths)}`,
+      value: finalCustom,
+      swatch: "swatch-custom"
     },
     {
-      label: "Total withdrawals",
-      sub: "Cumulative spending paid out",
-      value: total[basis],
-      icon: BanknoteArrowDown
+      label: "Standard 4% Rule ending balance",
+      sub: `${currency(Math.round(rule4MonthlySpend))}/mo (4.0%/yr) · Lasts ${formatLongevity(rule4.fundedMonths)}`,
+      value: finalRule4,
+      swatch: "swatch-rule4"
     },
     {
-      label: "Total investment growth",
-      sub: "Net market earnings generated",
-      value: totalGrowth[basis],
-      icon: TrendingUp
+      label: "Conservative 3% Rule ending balance",
+      sub: `${currency(Math.round(rule3MonthlySpend))}/mo (3.0%/yr) · Lasts ${formatLongevity(rule3.fundedMonths)}`,
+      value: finalRule3,
+      swatch: "swatch-rule3"
     }
   ];
 
@@ -110,7 +120,7 @@ export default function App() {
   };
 
   const handleDownloadCsv = () => {
-    const csv = rowsToCsv(rows, basis);
+    const csv = rowsToCsv(rows, basis, rule4.rows, rule3.rows);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -123,7 +133,7 @@ export default function App() {
   const handleReset = () => {
     setValues(defaults);
     setScenario("steady");
-    setBasis("nominal");
+    setBasis("real");
   };
 
   return (
@@ -162,7 +172,7 @@ export default function App() {
         <div className="page-heading">
           <div>
             <h1>Portfolio Longevity Simulator</h1>
-            <p>Explore how monthly spending, market returns, inflation, and early market downturns shape the life of your portfolio.</p>
+            <p>Compare your custom monthly spending against the Standard 4% Rule and Conservative 3% Rule across market conditions.</p>
           </div>
           <div className="heading-actions">
             <button className="reset-btn" onClick={handleCopyLink} title="Copy a shareable link to this exact scenario">
@@ -192,7 +202,7 @@ export default function App() {
               <div className="outlook-contents">
                 <div className="outlook-top">
                   <div>
-                    <h2 id="outlook-title"><Hourglass size={16} />Projected portfolio longevity</h2>
+                    <h2 id="outlook-title"><Hourglass size={16} />Projected custom spend longevity</h2>
                     <div className="longevity" aria-live="polite" aria-atomic="true">
                       {years > 0 && <><b>{years}</b><span>{years === 1 ? "year" : "years"}</span></>}
                       {(months > 0 || years === 0) && <><b>{months}</b><span>{months === 1 ? "month" : "months"}</span></>}
@@ -219,8 +229,8 @@ export default function App() {
 
                 <p className="outlook-plain">
                   {fullyFunded
-                    ? `Your portfolio covers all ${values.years} years of inflation-adjusted spending and leaves ${compactMoney(final)} (${basis === "real" ? "in today’s buying power" : "in future dollars"}).`
-                    : `To last the full ${values.years} years under steady returns, reduce initial monthly spending by ${currency(Math.max(0, Math.round(values.spend - benchmarks.maxSustainableSpend)))} to ${currency(Math.round(benchmarks.maxSustainableSpend))}/mo.`}
+                    ? `At ${currency(values.spend)}/mo (${benchmarks.initialWithdrawalRate.toFixed(2)}%/yr), your portfolio funds all ${values.years} years and ends at ${compactMoney(finalCustom)} (${basis === "real" ? "in today’s buying power" : "in future dollars"}) — compared to ${compactMoney(finalRule4)} under the 4% Rule and ${compactMoney(finalRule3)} under the 3% Rule.`
+                    : `Your custom spend runs out early. Switching to the Standard 4% Rule (${currency(Math.round(rule4MonthlySpend))}/mo) lasts ${formatLongevity(rule4.fundedMonths)}, while the Conservative 3% Rule (${currency(Math.round(rule3MonthlySpend))}/mo) lasts ${formatLongevity(rule3.fundedMonths)}.`}
                 </p>
               </div>
             </section>
@@ -259,12 +269,12 @@ export default function App() {
                   </span>
                   <div>
                     <h2 id="projection-title">
-                      {view === "overview" ? "Balance projection" : "Yearly cash-flow breakdown"}
+                      {view === "overview" ? "Balance projection: Custom vs. 4% & 3% Rules" : "Yearly cash-flow & rule comparison"}
                     </h2>
                     <p className="basis-explainer">
                       {basis === "real"
-                        ? "Showing Today’s Buying Power (Real): inflation is stripped out so every dollar reflects what it could buy today."
-                        : "Showing Future Dollars (Nominal): actual future bank balances before discounting for rising prices."}
+                        ? "Showing Today’s Dollars (Real buying power): inflation is removed so every dollar reflects what it can buy today."
+                        : "Showing Future Dollars (Nominal): unadjusted future bank statement balances inflated by rising prices."}
                     </p>
                   </div>
                 </div>
@@ -278,18 +288,18 @@ export default function App() {
                   )}
                   <div className="basis-switch" role="group" aria-label="Dollar basis">
                     <button
+                      aria-pressed={basis === "real"}
+                      onClick={() => setBasis("real")}
+                      title="Show amounts in today's purchasing power after inflation"
+                    >
+                      Today’s dollars (Real)
+                    </button>
+                    <button
                       aria-pressed={basis === "nominal"}
                       onClick={() => setBasis("nominal")}
                       title="Show future unadjusted dollar amounts"
                     >
                       Future dollars (Nominal)
-                    </button>
-                    <button
-                      aria-pressed={basis === "real"}
-                      onClick={() => setBasis("real")}
-                      title="Show amounts in today's purchasing power after inflation"
-                    >
-                      Today’s buying power (Real)
                     </button>
                   </div>
                 </div>
@@ -297,43 +307,41 @@ export default function App() {
 
               {view === "overview" ? (
                 <div className="graph-body">
-                  <div className="legend">
-                    <span><i className="key-line" />{scenario === "steady" ? "Portfolio balance" : activeScenario.shortLabel}</span>
-                    {scenario !== "steady" && (
-                      <span><i className="key-baseline" />Steady returns baseline</span>
-                    )}
-                    <span><i className="key-dash" />Starting portfolio ({compactMoney(values.portfolio)})</span>
-                    {depletionYear !== null && (
-                      <span><i className="key-dot" />Depletion point (Year {depletionYear})</span>
-                    )}
-                  </div>
                   <BalanceChart
                     rows={rows}
+                    rule4Rows={rule4.rows}
+                    rule3Rows={rule3.rows}
                     baselineRows={scenario === "steady" ? undefined : baselineProjection.rows}
                     basis={basis}
                     depletionYear={depletionYear}
                     depletionMonthInYear={depletionMonthInYear}
+                    customMonthlySpend={values.spend}
+                    rule4MonthlySpend={rule4MonthlySpend}
+                    rule3MonthlySpend={rule3MonthlySpend}
                   />
                 </div>
               ) : (
-                <div className="table-wrap" tabIndex={0} aria-label="Scroll yearly balances, growth, and withdrawals">
+                <div className="table-wrap" tabIndex={0} aria-label="Scroll yearly balances, growth, withdrawals, and 4%/3% rule comparisons">
                   <table>
                     <caption className="sr-only">
-                      Yearly starting balances, monthly spend, investment growth, withdrawals, and ending balances in {basis === "real" ? "today’s" : "nominal"} dollars
+                      Yearly balances and withdrawals comparing Custom Spend, Standard 4% Rule, and Conservative 3% Rule in {basis === "real" ? "today’s" : "nominal"} dollars
                     </caption>
                     <thead>
                       <tr>
                         <th>Year</th>
-                        <th>Starting balance</th>
-                        <th>Monthly spend</th>
-                        <th>Investment growth</th>
-                        <th>Annual withdrawn</th>
-                        <th>Ending balance</th>
+                        <th>Custom monthly</th>
+                        <th>Custom growth</th>
+                        <th>Custom withdrawn</th>
+                        <th>Custom balance</th>
+                        <th>4% Rule balance</th>
+                        <th>3% Rule balance</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map(row => {
+                      {rows.map((row, index) => {
                         const isDepletionRow = row.depletedMonth !== null;
+                        const r4Balance = rule4.rows[index]?.balance[basis] ?? 0;
+                        const r3Balance = rule3.rows[index]?.balance[basis] ?? 0;
                         return (
                           <tr key={row.year} className={isDepletionRow ? "depletion-row" : undefined}>
                             <th scope="row">
@@ -342,13 +350,14 @@ export default function App() {
                                 <span className="table-badge">Runs out Mo {row.depletedMonth}</span>
                               )}
                             </th>
-                            <td>{currency(row.startBalance[basis])}</td>
                             <td>{currency(row.monthlySpend[basis])}/mo</td>
                             <td className={row.growth[basis] < 0 ? "neg-val" : "pos-val"}>
                               {row.year === 0 ? "—" : `${row.growth[basis] >= 0 ? "+" : ""}${currency(row.growth[basis])}`}
                             </td>
                             <td>{row.year === 0 ? "—" : currency(row.withdrawn[basis])}</td>
-                            <td><strong>{currency(row.balance[basis])}</strong></td>
+                            <td><strong className="col-custom">{currency(row.balance[basis])}</strong></td>
+                            <td className="col-rule4">{currency(r4Balance)}</td>
+                            <td className="col-rule3">{currency(r3Balance)}</td>
                           </tr>
                         );
                       })}
@@ -358,9 +367,13 @@ export default function App() {
               )}
 
               <div className="stat-row">
-                {displayStats.map(({ label, sub, value, icon: Icon }) => (
+                {displayStats.map(({ label, sub, value, swatch }) => (
                   <div className="stat" key={label}>
-                    <span className="stat-label"><Icon size={15} />{label}</span>
+                    <span className="stat-label">
+                      <i className={`swatch ${swatch}`} />
+                      <Wallet size={14} />
+                      {label}
+                    </span>
                     <strong title={currency(value)}>{compactMoney(value)}</strong>
                     <span className="stat-sub">{sub}</span>
                   </div>
@@ -373,7 +386,7 @@ export default function App() {
         <footer>
           <span className="footer-mark" aria-hidden="true" />
           <span>
-            Educational simulator · Click <b>Plain-English guide</b> above for simple explanations of financial terms.
+            Educational simulator · Click <b>Plain-English guide</b> above for simple explanations of the 4% Rule, 3% Rule, and other terms.
           </span>
         </footer>
       </main>

@@ -6,6 +6,7 @@ import {
   inputs,
   parseUrlState,
   project,
+  projectRuleComparison,
   rowsToCsv
 } from "./projection";
 
@@ -54,8 +55,11 @@ describe("portfolio projection", () => {
     }
   });
 
-  it("solves exact closed-form max sustainable spend and capital-preserving spend benchmarks", () => {
+  it("solves exact closed-form max sustainable spend, capital-preserving spend, and 4%/3% rule benchmarks", () => {
     const benchmarks = calculateBenchmarks(defaults);
+    expect(benchmarks.standard4PercentSpend).toBe(10_000);
+    expect(benchmarks.conservative3PercentSpend).toBe(7_500);
+
     const atMaxSpend = project({ ...defaults, spend: benchmarks.maxSustainableSpend });
     expect(atMaxSpend.fundedMonths).toBe(defaults.years * 12);
     expect(atMaxSpend.rows[defaults.years].balance.nominal).toBeCloseTo(0, 2);
@@ -64,6 +68,17 @@ describe("portfolio projection", () => {
     expect(atPreservingSpend.rows[1].balance.real).toBeCloseTo(defaults.portfolio, 2);
     expect(atPreservingSpend.rows[30].balance.real).toBeCloseTo(defaults.portfolio, 2);
     expect(atPreservingSpend.rows[60].balance.real).toBeCloseTo(defaults.portfolio, 2);
+  });
+
+  it("projects Custom Spend, Standard 4% Rule, and Conservative 3% Rule curves", () => {
+    const comparison = projectRuleComparison(defaults, "steady");
+    expect(comparison.rule4MonthlySpend).toBe(10_000);
+    expect(comparison.rule3MonthlySpend).toBe(7_500);
+    const customEndReal = comparison.custom.rows[60].balance.real;
+    const rule4EndReal = comparison.rule4.rows[60].balance.real;
+    const rule3EndReal = comparison.rule3.rows[60].balance.real;
+    expect(rule3EndReal).toBeGreaterThan(rule4EndReal);
+    expect(rule4EndReal).toBeGreaterThan(customEndReal);
   });
 
   it("models sequence-of-returns stress scenarios that reduce longevity relative to steady returns", () => {
@@ -80,7 +95,7 @@ describe("portfolio projection", () => {
     expect(lostDecade.fundedMonths).toBeLessThan(steady.fundedMonths);
   });
 
-  it("round-trips URL query parameters and generates CSV rows", () => {
+  it("round-trips URL query parameters and generates CSV rows with 4% and 3% rule columns", () => {
     const custom = { portfolio: 2_500_000, spend: 10_500, rate: 7.5, inflation: 2.8, years: 45 };
     const search = buildUrlSearch(custom, "real", "early_bear");
     const parsed = parseUrlState(search);
@@ -88,11 +103,11 @@ describe("portfolio projection", () => {
     expect(parsed.basis).toBe("real");
     expect(parsed.scenario).toBe("early_bear");
 
-    const projection = project(custom, "early_bear");
-    const csv = rowsToCsv(projection.rows, "real");
+    const comparison = projectRuleComparison(custom, "early_bear");
+    const csv = rowsToCsv(comparison.custom.rows, "real", comparison.rule4.rows, comparison.rule3.rows);
     const lines = csv.split("\n");
     expect(lines).toHaveLength(custom.years + 2);
-    expect(lines[0]).toContain("Starting Balance (Today's Dollars (Real))");
-    expect(lines[1]).toContain("Start,2500000,10500,0,0,2500000,\"Initial\"");
+    expect(lines[0]).toContain("Standard 4% Rule Ending Balance");
+    expect(lines[0]).toContain("Conservative 3% Rule Ending Balance");
   });
 });

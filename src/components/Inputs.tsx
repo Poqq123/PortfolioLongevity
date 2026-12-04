@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { SlidersHorizontal, Percent, Pencil, Sparkles, ShieldCheck } from "lucide-react";
+import { SlidersHorizontal, Percent, Pencil, Sparkles, ShieldCheck, Award, Shield } from "lucide-react";
 import {
   clampInput,
   currency,
@@ -33,17 +33,27 @@ export function Inputs({ values, benchmarks, onChange }: Props) {
     setEditingKey(null);
   };
 
-  const { initialWithdrawalRate, realReturnRate, maxSustainableSpend, capitalPreservingSpend } = benchmarks;
+  const {
+    initialWithdrawalRate,
+    realReturnRate,
+    standard4PercentSpend,
+    conservative3PercentSpend,
+    maxSustainableSpend,
+    capitalPreservingSpend
+  } = benchmarks;
   const maxSustainableRate = values.portfolio > 0 ? (maxSustainableSpend * 12 / values.portfolio) * 100 : 0;
 
-  let rateGuidance = "Within the classic 4% safe withdrawal guideline";
+  let rateGuidance = "At or below the Conservative 3% Rule (very high margin of safety)";
   let rateTone = "safe";
   if (initialWithdrawalRate > maxSustainableRate + 0.01) {
-    rateGuidance = "Above the sustainable rate — portfolio will run out early";
+    rateGuidance = "Above the sustainable rate — portfolio will run out before your horizon";
     rateTone = "warn";
-  } else if (initialWithdrawalRate > 4.5) {
-    rateGuidance = "Higher than the 4% rule — relies on strong market returns";
+  } else if (initialWithdrawalRate > 4.05) {
+    rateGuidance = "Above the Standard 4% Rule — relies on strong market returns";
     rateTone = "caution";
+  } else if (initialWithdrawalRate > 3.05) {
+    rateGuidance = "Within the Standard 4% Rule guideline";
+    rateTone = "safe";
   }
 
   return (
@@ -118,18 +128,54 @@ export function Inputs({ values, benchmarks, onChange }: Props) {
         })}
       </div>
 
-      <div className="benchmarks-box" aria-label="Spending benchmarks and plain-English metrics">
+      <div className="benchmarks-box" aria-label="Spending rules and plain-English benchmarks">
         <div className="withdrawal-rate">
           <div className="rate-header">
-            <span><Percent size={15} />Initial withdrawal rate</span>
+            <span><Percent size={15} />Custom initial withdrawal rate</span>
             <strong>{initialWithdrawalRate.toFixed(2)}%/yr</strong>
           </div>
           <p className={`rate-guidance ${rateTone}`}>
-            {rateGuidance} · Real return after inflation: <b>{realReturnRate >= 0 ? "+" : ""}{realReturnRate.toFixed(1)}%/yr</b>
+            {rateGuidance} · Real growth after inflation: <b>{realReturnRate >= 0 ? "+" : ""}{realReturnRate.toFixed(1)}%/yr</b>
           </p>
         </div>
 
         <div className="benchmark-grid">
+          <div className="benchmark-item rule4-card">
+            <div className="benchmark-top">
+              <span className="benchmark-title"><Award size={13} />Standard 4% Rule</span>
+              <button
+                type="button"
+                className="apply-chip"
+                onClick={() => onChange("spend", clampInput("spend", Math.round(standard4PercentSpend)))}
+                title="Set monthly spend to the Standard 4% Rule"
+              >
+                Apply
+              </button>
+            </div>
+            <strong className="benchmark-val">{currency(Math.round(standard4PercentSpend))}/mo</strong>
+            <p className="benchmark-desc">
+              Classic 30-year retirement rule: withdraw 4%/yr ({currency(Math.round(standard4PercentSpend * 12))}/yr) in year 1, adjusted for inflation.
+            </p>
+          </div>
+
+          <div className="benchmark-item rule3-card">
+            <div className="benchmark-top">
+              <span className="benchmark-title"><Shield size={13} />Conservative 3% Rule</span>
+              <button
+                type="button"
+                className="apply-chip"
+                onClick={() => onChange("spend", clampInput("spend", Math.round(conservative3PercentSpend)))}
+                title="Set monthly spend to the Conservative 3% Rule"
+              >
+                Apply
+              </button>
+            </div>
+            <strong className="benchmark-val">{currency(Math.round(conservative3PercentSpend))}/mo</strong>
+            <p className="benchmark-desc">
+              Early-retirement / 50+ year standard: withdraw 3%/yr ({currency(Math.round(conservative3PercentSpend * 12))}/yr) for extra safety against market crashes.
+            </p>
+          </div>
+
           <div className="benchmark-item">
             <div className="benchmark-top">
               <span className="benchmark-title"><Sparkles size={13} />Max sustainable spend</span>
@@ -166,7 +212,7 @@ export function Inputs({ values, benchmarks, onChange }: Props) {
             </strong>
             <p className="benchmark-desc">
               {capitalPreservingSpend > 0
-                ? "Spends only post-inflation gains so your starting portfolio's buying power never shrinks."
+                ? "Spends only post-inflation gains so your starting buying power never shrinks."
                 : "Requires market return to exceed inflation to preserve buying power."}
             </p>
           </div>
