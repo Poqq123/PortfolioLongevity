@@ -1,28 +1,15 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import {
-  Activity,
-  BookOpen,
-  ChartNoAxesCombined,
-  CircleCheck,
-  CircleAlert,
-  Download,
-  Hourglass,
-  Info,
-  Link2,
-  Check,
-  RotateCcw,
-  ShieldAlert,
-  Table2,
-  Wallet
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, BookOpen, ChartLine, Check, CircleAlert, CircleCheck, Download, Info, Link2, Table2 } from "lucide-react";
 import { Inputs } from "./components/Inputs";
+import { Outlook } from "./components/Outlook";
 import { BalanceChart } from "./components/BalanceChart";
-import { ModelGuide } from "./components/ModelGuide";
+import { YearlyTable } from "./components/YearlyTable";
+import { Comparison, type StrategyRow } from "./components/Comparison";
+import { ModelGuide, type GuideTab } from "./components/ModelGuide";
+import { Segmented } from "./components/Segmented";
 import {
   buildUrlSearch,
   calculateBenchmarks,
-  compactMoney,
-  currency,
   defaults,
   parseUrlState,
   project,
@@ -31,13 +18,24 @@ import {
   scenarios,
   type Assumptions,
   type Basis,
-  type ScenarioKey
+  type ScenarioKey,
+  type YearPoint
 } from "./lib/projection";
+import { formatSpan } from "./lib/format";
 
-const views = [
-  { key: "overview", label: "Simulator", icon: Activity },
-  { key: "annual", label: "Yearly breakdown", icon: Table2 }
+type View = "chart" | "table";
+
+const basisOptions = [
+  { value: "real", label: "Today’s dollars", title: "Real: inflation removed, so amounts show today’s buying power" },
+  { value: "nominal", label: "Future dollars", title: "Nominal: the unadjusted balances on future statements" }
 ] as const;
+
+const viewOptions = [
+  { value: "chart", label: <><ChartLine size={14} aria-hidden="true" />Chart</> },
+  { value: "table", label: <><Table2 size={14} aria-hidden="true" />Table</> }
+] as const;
+
+const scenarioOptions = scenarios.map(item => ({ value: item.key, label: item.shortLabel, title: item.label }));
 
 export default function App() {
   const initialUrlState = useMemo(
@@ -48,8 +46,8 @@ export default function App() {
   const [values, setValues] = useState<Assumptions>(initialUrlState.values);
   const [basis, setBasis] = useState<Basis>(initialUrlState.basis ?? "real");
   const [scenario, setScenario] = useState<ScenarioKey>(initialUrlState.scenario ?? "steady");
-  const [view, setView] = useState<"overview" | "annual">("overview");
-  const [guide, setGuide] = useState(false);
+  const [view, setView] = useState<View>("chart");
+  const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -60,7 +58,6 @@ export default function App() {
 
   const comparison = useMemo(() => projectRuleComparison(values, scenario), [values, scenario]);
   const { custom: projection, rule4, rule3, rule4MonthlySpend, rule3MonthlySpend } = comparison;
-
   const baselineProjection = useMemo(
     () => (scenario === "steady" ? projection : project(values, "steady")),
     [values, scenario, projection]
@@ -68,43 +65,33 @@ export default function App() {
   const benchmarks = useMemo(() => calculateBenchmarks(values), [values]);
 
   const { fundedMonths, fullyFunded, rows, depletionYear, depletionMonthInYear } = projection;
-  const years = Math.floor(fundedMonths / 12);
-  const months = fundedMonths % 12;
-  const finalCustom = rows[rows.length - 1].balance[basis];
-  const finalRule4 = rule4.rows[rule4.rows.length - 1].balance[basis];
-  const finalRule3 = rule3.rows[rule3.rows.length - 1].balance[basis];
-  const StatusIcon = fullyFunded ? CircleCheck : CircleAlert;
-
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
-  const lostMonthsVsBaseline = Math.max(0, baselineProjection.fundedMonths - fundedMonths);
-  const lostYears = Math.floor(lostMonthsVsBaseline / 12);
-  const lostRemMonths = lostMonthsVsBaseline % 12;
+  const endingBalance = (series: YearPoint[]) => series[series.length - 1].balance[basis];
 
-  const formatLongevity = (totalMonths: number) => {
-    const yrs = Math.floor(totalMonths / 12);
-    const mos = totalMonths % 12;
-    if (yrs === values.years && mos === 0) return `${yrs}+ yrs (Full horizon)`;
-    return `${yrs}y ${mos}m`;
-  };
-
-  const displayStats = [
+  const strategies: StrategyRow[] = [
     {
-      label: "Custom Spend ending balance",
-      sub: `${currency(values.spend)}/mo (${benchmarks.initialWithdrawalRate.toFixed(1)}%/yr) · Lasts ${formatLongevity(fundedMonths)}`,
-      value: finalCustom,
-      swatch: "swatch-custom"
+      key: "custom",
+      name: "Your plan",
+      monthlySpend: values.spend,
+      rate: benchmarks.initialWithdrawalRate,
+      fundedMonths,
+      endingBalance: endingBalance(rows)
     },
     {
-      label: "Standard 4% Rule ending balance",
-      sub: `${currency(Math.round(rule4MonthlySpend))}/mo (4.0%/yr) · Lasts ${formatLongevity(rule4.fundedMonths)}`,
-      value: finalRule4,
-      swatch: "swatch-rule4"
+      key: "rule4",
+      name: "4% rule",
+      monthlySpend: rule4MonthlySpend,
+      rate: 4,
+      fundedMonths: rule4.fundedMonths,
+      endingBalance: endingBalance(rule4.rows)
     },
     {
-      label: "Conservative 3% Rule ending balance",
-      sub: `${currency(Math.round(rule3MonthlySpend))}/mo (3.0%/yr) · Lasts ${formatLongevity(rule3.fundedMonths)}`,
-      value: finalRule3,
-      swatch: "swatch-rule3"
+      key: "rule3",
+      name: "3% rule",
+      monthlySpend: rule3MonthlySpend,
+      rate: 3,
+      fundedMonths: rule3.fundedMonths,
+      endingBalance: endingBalance(rule3.rows)
     }
   ];
 
@@ -136,262 +123,169 @@ export default function App() {
     setBasis("real");
   };
 
+  const scrollToResults = () => {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById("results")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  };
+
+  const StatusIcon = fullyFunded ? CircleCheck : CircleAlert;
+
   return (
     <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <a
-            className="brand"
-            href="#main"
-            onClick={() => setView("overview")}
-            aria-label="Longview simulator"
-          >
-            <img src={import.meta.env.BASE_URL + "favicon.svg"} alt="" width="37" height="37" />
+      <header className="app-header">
+        <div className="header-inner">
+          <a className="brand" href="#main" aria-label="Longview, portfolio longevity simulator">
+            <img src={import.meta.env.BASE_URL + "favicon.svg"} alt="" width="30" height="30" />
             <span>Longview</span>
           </a>
-          <nav className="main-nav" aria-label="Simulator views">
-            {views.map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                aria-current={view === key ? "page" : undefined}
-                onClick={() => setView(key)}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            ))}
-          </nav>
-          <button className="guide-btn" onClick={() => setGuide(true)}>
-            <BookOpen size={17} />
-            <span>Plain-English guide</span>
-          </button>
+          <div className="header-actions">
+            <button type="button" className="btn btn-ghost" onClick={event => setGuide({ tab: "glossary", opener: event.currentTarget })} aria-label="Open the plain-English guide">
+              <BookOpen size={16} aria-hidden="true" />
+              <span className="btn-label">Guide</span>
+            </button>
+            <button type="button" className="btn btn-outline" onClick={handleCopyLink} title="Copy a link to this exact scenario">
+              {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
+              <span className="btn-label">{copied ? "Link copied" : "Share"}</span>
+            </button>
+            <span className="sr-only" aria-live="polite">{copied ? "Link copied to clipboard" : ""}</span>
+          </div>
         </div>
       </header>
 
       <main id="main" className="workspace">
-        <div className="page-heading">
-          <div>
-            <h1>Portfolio Longevity Simulator</h1>
-            <p>Compare your custom monthly spending against the Standard 4% Rule and Conservative 3% Rule across market conditions.</p>
-          </div>
-          <div className="heading-actions">
-            <button className="reset-btn" onClick={handleCopyLink} title="Copy a shareable link to this exact scenario">
-              {copied ? <Check size={15} /> : <Link2 size={15} />}
-              {copied ? "Copied link" : "Share scenario"}
-            </button>
-            <button className="reset-btn" onClick={handleReset}>
-              <RotateCcw size={15} />
-              Reset inputs
-            </button>
-          </div>
+        <div className="intro">
+          <h1>Portfolio longevity simulator</h1>
+          <p>
+            See how long your savings last at your spending rate, how that compares with the 4% and 3% rules, and what a rough start in the markets would do.
+          </p>
         </div>
 
-        <div className="workspace-grid">
+        <div className="layout">
           <Inputs
             values={values}
             benchmarks={benchmarks}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
+            onReset={handleReset}
+            footer={
+              <button
+                type="button"
+                className={fullyFunded ? "mini-result" : "mini-result is-short"}
+                onClick={scrollToResults}
+              >
+                <StatusIcon size={16} aria-hidden="true" />
+                <span className="mini-text">
+                  <b>{fullyFunded ? `Lasts ${values.years}+ years` : `Lasts ${formatSpan(fundedMonths)}`}</b>
+                  <span>{fullyFunded ? "Fully funded" : `Runs out in year ${depletionYear}`}</span>
+                </span>
+                <span className="mini-cta">
+                  Results
+                  <ArrowDown size={14} aria-hidden="true" />
+                </span>
+              </button>
+            }
           />
 
-          <div className="results">
-            <section
-              className="outlook"
-              aria-labelledby="outlook-title"
-              style={{ "--outlook-bg": `url("${import.meta.env.BASE_URL}alpine-engraving.jpg")` } as CSSProperties}
-            >
-              <div className="outlook-contents">
-                <div className="outlook-top">
-                  <div>
-                    <h2 id="outlook-title"><Hourglass size={16} />Projected custom spend longevity</h2>
-                    <div className="longevity" aria-live="polite" aria-atomic="true">
-                      {years > 0 && <><b>{years}</b><span>{years === 1 ? "year" : "years"}</span></>}
-                      {(months > 0 || years === 0) && <><b>{months}</b><span>{months === 1 ? "month" : "months"}</span></>}
-                    </div>
-                  </div>
-
-                  <div className="outlook-badges">
-                    <div className={"outlook-status" + (fullyFunded ? "" : " shortfall")}>
-                      <StatusIcon size={15} />
-                      {fullyFunded
-                        ? `Full ${values.years}-year horizon funded`
-                        : `Runs out in Year ${depletionYear ?? years}${depletionMonthInYear ? `, Month ${depletionMonthInYear}` : ""}`}
-                    </div>
-                    {scenario !== "steady" && lostMonthsVsBaseline > 0 && (
-                      <div className="outlook-impact">
-                        <ShieldAlert size={14} />
-                        Early shock shortens longevity by{" "}
-                        {lostYears > 0 ? `${lostYears} yr${lostYears > 1 ? "s" : ""} ` : ""}
-                        {lostRemMonths > 0 ? `${lostRemMonths} mo` : ""}
-                      </div>
-                    )}
-                  </div>
+          <div className="results" id="results">
+            <section className="controls" aria-label="Market scenario and display options">
+              <div className="controls-row">
+                <div className="control-group">
+                  <span className="control-caption" id="scenario-caption">Market scenario</span>
+                  <Segmented
+                    className="segmented-scenario"
+                    labelledBy="scenario-caption"
+                    value={scenario}
+                    onChange={setScenario}
+                    options={scenarioOptions}
+                  />
                 </div>
-
-                <p className="outlook-plain">
-                  {fullyFunded
-                    ? `At ${currency(values.spend)}/mo (${benchmarks.initialWithdrawalRate.toFixed(2)}%/yr), your portfolio funds all ${values.years} years and ends at ${compactMoney(finalCustom)} (${basis === "real" ? "in today’s buying power" : "in future dollars"}) — compared to ${compactMoney(finalRule4)} under the 4% Rule and ${compactMoney(finalRule3)} under the 3% Rule.`
-                    : `Your custom spend runs out early. Switching to the Standard 4% Rule (${currency(Math.round(rule4MonthlySpend))}/mo) lasts ${formatLongevity(rule4.fundedMonths)}, while the Conservative 3% Rule (${currency(Math.round(rule3MonthlySpend))}/mo) lasts ${formatLongevity(rule3.fundedMonths)}.`}
-                </p>
+                <div className="control-group">
+                  <span className="control-caption" id="basis-caption">Show amounts in</span>
+                  <Segmented
+                    className="segmented-basis"
+                    labelledBy="basis-caption"
+                    value={basis}
+                    onChange={setBasis}
+                    options={basisOptions}
+                  />
+                </div>
               </div>
-            </section>
-
-            <section className="card scenario-bar" aria-label="Market stress test scenarios">
-              <div className="scenario-header">
-                <span className="scenario-label">
-                  <ShieldAlert size={16} />
-                  <strong>Market stress test</strong>
-                  <span className="scenario-tag">Sequence-of-returns risk</span>
+              <p className="scenario-note">
+                <Info size={15} aria-hidden="true" />
+                <span>
+                  <b>{activeScenario.label}.</b> {activeScenario.summary}
                 </span>
-                <div className="scenario-pills" role="group" aria-label="Choose market scenario">
-                  {scenarios.map(item => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      aria-pressed={scenario === item.key}
-                      onClick={() => setScenario(item.key)}
-                    >
-                      {item.shortLabel}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p className="scenario-explainer">
-                <Info size={14} />
-                <span><b>{activeScenario.label}:</b> {activeScenario.summary}</span>
               </p>
             </section>
 
-            <section className="card projection-card" aria-labelledby="projection-title">
-              <div className="chart-heading">
-                <div className="chart-title">
-                  <span className="icon-tile">
-                    {view === "overview" ? <ChartNoAxesCombined size={19} /> : <Table2 size={18} />}
-                  </span>
-                  <div>
-                    <h2 id="projection-title">
-                      {view === "overview" ? "Balance projection: Custom vs. 4% & 3% Rules" : "Yearly cash-flow & rule comparison"}
-                    </h2>
-                    <p className="basis-explainer">
-                      {basis === "real"
-                        ? "Showing Today’s Dollars (Real buying power): inflation is removed so every dollar reflects what it can buy today."
-                        : "Showing Future Dollars (Nominal): unadjusted future bank statement balances inflated by rising prices."}
-                    </p>
-                  </div>
-                </div>
+            <Outlook
+              horizonYears={values.years}
+              basis={basis}
+              scenario={activeScenario}
+              baselineFundedMonths={scenario === "steady" ? null : baselineProjection.fundedMonths}
+              withdrawalRate={benchmarks.initialWithdrawalRate}
+              plan={{
+                monthlySpend: values.spend,
+                fundedMonths,
+                endingBalance: strategies[0].endingBalance,
+                fullyFunded,
+                depletionYear,
+                depletionMonthInYear
+              }}
+              rule4={strategies[1]}
+              rule3={strategies[2]}
+            />
 
-                <div className="chart-controls">
-                  {view === "annual" && (
-                    <button type="button" className="csv-btn" onClick={handleDownloadCsv}>
-                      <Download size={14} />
+            <section className="card chart-card" aria-labelledby="projection-title">
+              <div className="card-head">
+                <div>
+                  <h2 id="projection-title">{view === "chart" ? "Balance over time" : "Year by year"}</h2>
+                  <p className="card-sub">
+                    {basis === "real"
+                      ? "In today’s dollars: inflation removed, so every amount reflects today’s buying power."
+                      : "In future dollars: the unadjusted balances you’d see on future statements."}
+                  </p>
+                </div>
+                <div className="card-actions">
+                  {view === "table" && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={handleDownloadCsv}>
+                      <Download size={14} aria-hidden="true" />
                       Export CSV
                     </button>
                   )}
-                  <div className="basis-switch" role="group" aria-label="Dollar basis">
-                    <button
-                      aria-pressed={basis === "real"}
-                      onClick={() => setBasis("real")}
-                      title="Show amounts in today's purchasing power after inflation"
-                    >
-                      Today’s dollars (Real)
-                    </button>
-                    <button
-                      aria-pressed={basis === "nominal"}
-                      onClick={() => setBasis("nominal")}
-                      title="Show future unadjusted dollar amounts"
-                    >
-                      Future dollars (Nominal)
-                    </button>
-                  </div>
+                  <Segmented label="Projection view" value={view} onChange={setView} options={viewOptions} />
                 </div>
               </div>
 
-              {view === "overview" ? (
-                <div className="graph-body">
-                  <BalanceChart
-                    rows={rows}
-                    rule4Rows={rule4.rows}
-                    rule3Rows={rule3.rows}
-                    baselineRows={scenario === "steady" ? undefined : baselineProjection.rows}
-                    basis={basis}
-                    depletionYear={depletionYear}
-                    depletionMonthInYear={depletionMonthInYear}
-                    customMonthlySpend={values.spend}
-                    rule4MonthlySpend={rule4MonthlySpend}
-                    rule3MonthlySpend={rule3MonthlySpend}
-                  />
-                </div>
+              {view === "chart" ? (
+                <BalanceChart
+                  rows={rows}
+                  rule4Rows={rule4.rows}
+                  rule3Rows={rule3.rows}
+                  baselineRows={scenario === "steady" ? undefined : baselineProjection.rows}
+                  basis={basis}
+                  depletionYear={depletionYear}
+                  customMonthlySpend={values.spend}
+                  rule4MonthlySpend={rule4MonthlySpend}
+                  rule3MonthlySpend={rule3MonthlySpend}
+                />
               ) : (
-                <div className="table-wrap" tabIndex={0} aria-label="Scroll yearly balances, growth, withdrawals, and 4%/3% rule comparisons">
-                  <table>
-                    <caption className="sr-only">
-                      Yearly balances and withdrawals comparing Custom Spend, Standard 4% Rule, and Conservative 3% Rule in {basis === "real" ? "today’s" : "nominal"} dollars
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th>Year</th>
-                        <th>Custom monthly</th>
-                        <th>Custom growth</th>
-                        <th>Custom withdrawn</th>
-                        <th>Custom balance</th>
-                        <th>4% Rule balance</th>
-                        <th>3% Rule balance</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row, index) => {
-                        const isDepletionRow = row.depletedMonth !== null;
-                        const r4Balance = rule4.rows[index]?.balance[basis] ?? 0;
-                        const r3Balance = rule3.rows[index]?.balance[basis] ?? 0;
-                        return (
-                          <tr key={row.year} className={isDepletionRow ? "depletion-row" : undefined}>
-                            <th scope="row">
-                              {row.year === 0 ? "Start" : `Year ${row.year}`}
-                              {isDepletionRow && (
-                                <span className="table-badge">Runs out Mo {row.depletedMonth}</span>
-                              )}
-                            </th>
-                            <td>{currency(row.monthlySpend[basis])}/mo</td>
-                            <td className={row.growth[basis] < 0 ? "neg-val" : "pos-val"}>
-                              {row.year === 0 ? "—" : `${row.growth[basis] >= 0 ? "+" : ""}${currency(row.growth[basis])}`}
-                            </td>
-                            <td>{row.year === 0 ? "—" : currency(row.withdrawn[basis])}</td>
-                            <td><strong className="col-custom">{currency(row.balance[basis])}</strong></td>
-                            <td className="col-rule4">{currency(r4Balance)}</td>
-                            <td className="col-rule3">{currency(r3Balance)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} basis={basis} />
               )}
-
-              <div className="stat-row">
-                {displayStats.map(({ label, sub, value, swatch }) => (
-                  <div className="stat" key={label}>
-                    <span className="stat-label">
-                      <i className={`swatch ${swatch}`} />
-                      <Wallet size={14} />
-                      {label}
-                    </span>
-                    <strong title={currency(value)}>{compactMoney(value)}</strong>
-                    <span className="stat-sub">{sub}</span>
-                  </div>
-                ))}
-              </div>
             </section>
+
+            <Comparison rows={strategies} horizonYears={values.years} basis={basis} />
           </div>
         </div>
 
-        <footer>
-          <span className="footer-mark" aria-hidden="true" />
-          <span>
-            Educational simulator · Click <b>Plain-English guide</b> above for simple explanations of the 4% Rule, 3% Rule, and other terms.
-          </span>
+        <footer className="app-footer">
+          <p>Educational model, not financial advice. It leaves out taxes, fees, Social Security and pensions.</p>
+          <button type="button" className="link-btn" onClick={event => setGuide({ tab: "math", opener: event.currentTarget })}>
+            How the math works
+          </button>
         </footer>
       </main>
 
-      {guide && <ModelGuide onClose={() => setGuide(false)} />}
+      {guide && <ModelGuide initialTab={guide.tab} returnFocusTo={guide.opener} onClose={() => setGuide(null)} />}
     </>
   );
 }

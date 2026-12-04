@@ -1,7 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { compactMoney, currency, type Basis, type YearPoint } from "../lib/projection";
 
-function gridFor(maximum: number) {
+type SeriesKey = "custom" | "rule4" | "rule3";
+
+const SERIES: readonly { key: SeriesKey; name: string }[] = [
+  { key: "custom", name: "Your plan" },
+  { key: "rule4", name: "4% rule" },
+  { key: "rule3", name: "3% rule" }
+];
+
+/** Round y-axis steps (1, 1.2, 1.5, 2, 2.5 … × 10ⁿ) giving about five gridlines. */
+function valueTicks(maximum: number) {
   const safeMax = Math.max(maximum, 1);
   const raw = safeMax / 5;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
@@ -9,22 +18,16 @@ function gridFor(maximum: number) {
   return Array.from({ length: Math.ceil(safeMax / step) + 1 }, (_, i) => i * step);
 }
 
-function buildYearTicks(last: number, maxTicks: number) {
-  if (last <= maxTicks) {
-    return Array.from({ length: last + 1 }, (_, i) => i);
-  }
-  const step = Math.max(1, Math.round(last / maxTicks));
+/** Year labels on round steps (1, 2, 5, 10, 20 …) so they never crowd. */
+function yearTicks(last: number, maxTicks: number) {
+  const step = [1, 2, 5, 10, 20, 25, 50].find(s => last / s <= maxTicks) ?? Math.ceil(last / maxTicks);
   const ticks: number[] = [];
-  for (let year = 0; year < last; year += step) {
-    ticks.push(year);
-  }
-  if (ticks[ticks.length - 1] !== last) {
-    ticks.push(last);
-  }
+  for (let year = 0; year <= last; year += step) ticks.push(year);
   return ticks;
 }
 
-type SeriesKey = "custom" | "rule4" | "rule3";
+const crisp = (value: number) => Math.round(value) + 0.5;
+const TOOLTIP_WIDTH = 228;
 
 interface Props {
   rows: YearPoint[];
@@ -33,7 +36,6 @@ interface Props {
   baselineRows?: YearPoint[];
   basis: Basis;
   depletionYear: number | null;
-  depletionMonthInYear: number | null;
   customMonthlySpend: number;
   rule4MonthlySpend: number;
   rule3MonthlySpend: number;
@@ -46,19 +48,15 @@ export function BalanceChart({
   baselineRows,
   basis,
   depletionYear,
-  depletionMonthInYear,
   customMonthlySpend,
   rule4MonthlySpend,
   rule3MonthlySpend
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(740);
+  const gradientId = "plan-fill-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const [width, setWidth] = useState(760);
   const [active, setActive] = useState<number | null>(null);
-  const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({
-    custom: true,
-    rule4: true,
-    rule3: true
-  });
+  const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({ custom: true, rule4: true, rule3: true });
 
   useEffect(() => {
     const element = wrap.current;
@@ -70,321 +68,281 @@ export function BalanceChart({
 
   const toggleSeries = (key: SeriesKey) => {
     setVisible(current => {
-      const nextValue = !current[key];
-      const activeCount = Number(current.custom) + Number(current.rule4) + Number(current.rule3);
-      if (!nextValue && activeCount <= 1) {
-        return current;
-      }
-      return { ...current, [key]: nextValue };
+      const next = !current[key];
+      const shownCount = Number(current.custom) + Number(current.rule4) + Number(current.rule3);
+      if (!next && shownCount <= 1) return current;
+      return { ...current, [key]: next };
     });
   };
 
   const last = rows.length - 1;
-  const customValues = rows.map(row => row.balance[basis]);
-  const rule4Values = rule4Rows.map(row => row.balance[basis]);
-  const rule3Values = rule3Rows.map(row => row.balance[basis]);
-  const baselineValues = baselineRows ? baselineRows.map(row => row.balance[basis]) : null;
+  const values: Record<SeriesKey, number[]> = {
+    custom: rows.map(row => row.balance[basis]),
+    rule4: rule4Rows.map(row => row.balance[basis]),
+    rule3: rule3Rows.map(row => row.balance[basis])
+  };
+  const spends: Record<SeriesKey, number> = {
+    custom: customMonthlySpend,
+    rule4: rule4MonthlySpend,
+    rule3: rule3MonthlySpend
+  };
+  const baseline = baselineRows ? baselineRows.map(row => row.balance[basis]) : null;
+  const showBaseline = visible.custom && baseline !== null;
+  const shown = SERIES.filter(series => visible[series.key]);
 
-  const maxPlotValue = Math.max(
+  const maxValue = Math.max(
     1,
-    ...(visible.custom ? customValues : []),
-    ...(visible.rule4 ? rule4Values : []),
-    ...(visible.rule3 ? rule3Values : []),
-    ...(visible.custom && baselineValues ? baselineValues : [])
+    ...shown.flatMap(series => values[series.key]),
+    ...(showBaseline && baseline ? baseline : [])
   );
-  const ticks = gridFor(maxPlotValue);
-  const topTick = Math.max(1, ticks[ticks.length - 1]);
+  const ticks = valueTicks(maxValue);
+  const topTick = ticks[ticks.length - 1] || 1;
 
-  const height = 270, left = 60, right = Math.max(left + 40, width - 16), top = 16, bottom = height - 52;
+  const compact = width < 560;
+  const showEndLabels = !compact;
+  const height = compact ? 240 : 300;
+  const left = compact ? 46 : 58;
+  const right = Math.max(left + 40, width - (showEndLabels ? 64 : 10));
+  const top = 14;
+  const bottom = height - 28;
   const x = (year: number) => left + (year / Math.max(1, last)) * (right - left);
   const y = (value: number) => bottom - (value / topTick) * (bottom - top);
-
   const toPath = (series: number[]) =>
-    series.map((value, year) => (year ? "L" : "M") + x(year).toFixed(2) + "," + y(value).toFixed(2)).join(" ");
+    series.map((value, year) => `${year ? "L" : "M"}${x(year).toFixed(2)},${y(value).toFixed(2)}`).join(" ");
 
-  const customLine = toPath(customValues);
-  const rule4Line = toPath(rule4Values);
-  const rule3Line = toPath(rule3Values);
-  const baselineLine = baselineValues ? toPath(baselineValues) : null;
-
-  const targetSegments = width < 480 ? 5 : 9;
-  const yearTicks = buildYearTicks(last, targetSegments);
-  const index = active === null ? null : Math.min(last, active);
+  const years = yearTicks(last, width < 420 ? 4 : width < 640 ? 6 : 10);
+  const index = active === null ? null : Math.min(last, Math.max(0, active));
   const selected = index ?? last;
 
-  const activeRow = index !== null ? rows[index] : null;
-  const activeRule4 = index !== null ? rule4Rows[index] : null;
-  const activeRule3 = index !== null ? rule3Rows[index] : null;
-  const activeBaseline = index !== null && baselineRows ? baselineRows[index] : null;
+  // Direct end labels, highest-priority series first; a label that would collide is dropped.
+  const endLabels: { key: SeriesKey; y: number; value: number }[] = [];
+  if (showEndLabels) {
+    for (const series of shown) {
+      const value = values[series.key][last];
+      const labelY = y(value);
+      if (endLabels.every(label => Math.abs(label.y - labelY) >= 15)) {
+        endLabels.push({ key: series.key, y: labelY, value });
+      }
+    }
+  }
 
-  const visiblePeakAtIndex = index !== null
-    ? Math.max(
-        visible.custom ? customValues[index] : 0,
-        visible.rule4 ? rule4Values[index] : 0,
-        visible.rule3 ? rule3Values[index] : 0
-      )
-    : 0;
+  const depletion =
+    visible.custom && depletionYear !== null && depletionYear <= last
+      ? {
+          x: x(depletionYear),
+          y: y(values.custom[depletionYear]),
+          anchor: (x(depletionYear) > right - 120 ? "end" : x(depletionYear) < left + 120 ? "start" : "middle") as
+            | "start"
+            | "middle"
+            | "end"
+        }
+      : null;
+
+  const pickYear = (clientX: number, target: SVGSVGElement) => {
+    const pointer = clientX - target.getBoundingClientRect().left;
+    return Math.min(last, Math.max(0, Math.round(((pointer - left) / (right - left)) * last)));
+  };
+
+  let tooltipLeft = 0;
+  if (index !== null) {
+    const anchorX = x(index);
+    const preferred = anchorX + 14 + TOOLTIP_WIDTH > width ? anchorX - 14 - TOOLTIP_WIDTH : anchorX + 14;
+    tooltipLeft = Math.max(0, Math.min(width - TOOLTIP_WIDTH, preferred));
+  }
+  const activeRow = index !== null ? rows[index] : null;
 
   return (
-    <div ref={wrap} className="chart-plot">
-      <div className="chart-axis-header">
-        <span className="chart-axis-title">
-          Remaining Portfolio ({basis === "real" ? "Today’s Dollars" : "Future Dollars"})
+    <div className="chart">
+      <div className="chart-top">
+        <span className="axis-caption">
+          Portfolio balance · {basis === "real" ? "today’s dollars" : "future dollars"}
         </span>
-        <span className="chart-legend-hint">Click any legend item below to show or hide its curve</span>
-      </div>
-
-      <svg
-        width="100%"
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        role="slider"
-        tabIndex={0}
-        aria-label="Inspect projected portfolio balances by year for Custom Spend, Standard 4% Rule, and Conservative 3% Rule"
-        aria-valuemin={0}
-        aria-valuemax={last}
-        aria-valuenow={selected}
-        aria-valuetext={`Year ${selected}: Custom Spend ${currency(customValues[selected])}, Standard 4% Rule ${currency(rule4Values[selected])}, Conservative 3% Rule ${currency(rule3Values[selected])}`}
-        onFocus={() => setActive(current => current ?? last)}
-        onBlur={() => setActive(null)}
-        onPointerMove={e => {
-          const pointer = e.clientX - e.currentTarget.getBoundingClientRect().left;
-          setActive(Math.min(last, Math.max(0, Math.round(((pointer - left) / (right - left)) * last))));
-        }}
-        onPointerLeave={() => setActive(null)}
-        onKeyDown={e => {
-          const keys: Record<string, number> = {
-            ArrowLeft: selected - 1,
-            ArrowDown: selected - 1,
-            ArrowRight: selected + 1,
-            ArrowUp: selected + 1,
-            Home: 0,
-            End: last
-          };
-          if (e.key in keys) {
-            e.preventDefault();
-            setActive(Math.min(last, Math.max(0, keys[e.key])));
-          }
-        }}
-      >
-        <defs>
-          <linearGradient id="custom-spend-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3b82f6" stopOpacity=".22" />
-            <stop offset="100%" stopColor="#3b82f6" stopOpacity=".06" />
-          </linearGradient>
-        </defs>
-
-        <line x1={left} x2={left} y1={top} y2={bottom} stroke="#dde3dd" strokeWidth="1" />
-        <line x1={left} x2={right} y1={bottom} y2={bottom} stroke="#cfd8cf" strokeWidth="1" />
-
-        {ticks.map(value => (
-          <g key={value}>
-            {value > 0 && (
-              <line className="grid-line" x1={left} x2={right} y1={y(value)} y2={y(value)} />
-            )}
-            <text x={left - 10} y={y(value) + 4} textAnchor="end">
-              {value === 0 ? "$0" : compactMoney(value, 1)}
-            </text>
-          </g>
-        ))}
-
-        {visible.custom && (
-          <path d={`${customLine} L${right},${bottom} L${left},${bottom} Z`} fill="url(#custom-spend-fill)" />
-        )}
-
-        {visible.custom && baselineLine && (
-          <path
-            d={baselineLine}
-            fill="none"
-            stroke="#64748b"
-            strokeWidth="1.8"
-            strokeDasharray="5 4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-
-        {visible.rule3 && (
-          <>
-            <path
-              d={rule3Line}
-              fill="none"
-              stroke="#f5c400"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx={x(last)} cy={y(rule3Values[last])} r="3.6" fill="#f5c400" stroke="white" strokeWidth="1.5" />
-          </>
-        )}
-
-        {visible.rule4 && (
-          <>
-            <path
-              d={rule4Line}
-              fill="none"
-              stroke="#4cc366"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx={x(last)} cy={y(rule4Values[last])} r="3.6" fill="#4cc366" stroke="white" strokeWidth="1.5" />
-          </>
-        )}
-
-        {visible.custom && (
-          <>
-            <path
-              d={customLine}
-              fill="none"
-              stroke="#2b7fff"
-              strokeWidth="2.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx={x(last)} cy={y(customValues[last])} r="4" fill="#2b7fff" stroke="white" strokeWidth="1.6" />
-          </>
-        )}
-
-        {visible.custom && depletionYear !== null && depletionYear <= last && (
-          <g className="depletion-marker" aria-label={`Custom spend depleted in Year ${depletionYear}`}>
-            <line
-              x1={x(depletionYear)}
-              x2={x(depletionYear)}
-              y1={top + 6}
-              y2={bottom}
-              stroke="#c4452b"
-              strokeWidth="1.5"
-              strokeDasharray="3 3"
-            />
-            <circle cx={x(depletionYear)} cy={y(customValues[depletionYear])} r="5.5" fill="#c4452b" stroke="white" strokeWidth="2" />
-            <text
-              x={Math.min(right - 4, Math.max(left + 4, x(depletionYear)))}
-              y={top + 12}
-              textAnchor={x(depletionYear) > right - 95 ? "end" : x(depletionYear) < left + 95 ? "start" : "middle"}
-              className="depletion-label"
+        <div className="legend" role="group" aria-label="Show or hide lines">
+          {SERIES.map(series => (
+            <button
+              key={series.key}
+              type="button"
+              className={visible[series.key] ? "legend-item" : "legend-item is-off"}
+              aria-pressed={visible[series.key]}
+              onClick={() => toggleSeries(series.key)}
+              title={visible[series.key] ? `Hide the ${series.name} line` : `Show the ${series.name} line`}
             >
-              Custom runs out Yr {depletionYear}{depletionMonthInYear ? ` (Mo ${depletionMonthInYear})` : ""}
-            </text>
-          </g>
-        )}
-
-        {yearTicks.map(year => (
-          <text
-            key={year}
-            x={x(year)}
-            y={bottom + 20}
-            textAnchor={year === last ? "end" : "middle"}
-          >
-            {year}
-          </text>
-        ))}
-
-        <text
-          x={(left + right) / 2}
-          y={height - 8}
-          textAnchor="middle"
-          className="x-axis-title"
-        >
-          Years in Retirement
-        </text>
-
-        {index !== null && (
-          <g>
-            <line className="crosshair" x1={x(index)} x2={x(index)} y1={top} y2={bottom} />
-            {visible.rule3 && (
-              <circle cx={x(index)} cy={y(rule3Values[index])} r="4.5" fill="#f5c400" stroke="white" strokeWidth="1.8" />
-            )}
-            {visible.rule4 && (
-              <circle cx={x(index)} cy={y(rule4Values[index])} r="4.5" fill="#4cc366" stroke="white" strokeWidth="1.8" />
-            )}
-            {visible.custom && (
-              <circle cx={x(index)} cy={y(customValues[index])} r="5" fill="#2b7fff" stroke="white" strokeWidth="2" />
-            )}
-          </g>
-        )}
-      </svg>
-
-      <div className="chart-legend-bottom" role="group" aria-label="Toggle chart series visibility">
-        <button
-          type="button"
-          className={"legend-pill" + (visible.custom ? "" : " is-hidden")}
-          aria-pressed={visible.custom}
-          onClick={() => toggleSeries("custom")}
-          title="Click to show or hide Custom Spend line"
-        >
-          <i className="swatch swatch-custom" />
-          <span>Custom Spend ({currency(Math.round(customMonthlySpend))}/mo)</span>
-        </button>
-        <button
-          type="button"
-          className={"legend-pill" + (visible.rule4 ? "" : " is-hidden")}
-          aria-pressed={visible.rule4}
-          onClick={() => toggleSeries("rule4")}
-          title="Click to show or hide Standard 4% Rule line"
-        >
-          <i className="swatch swatch-rule4" />
-          <span>Standard 4% Rule ({currency(Math.round(rule4MonthlySpend))}/mo)</span>
-        </button>
-        <button
-          type="button"
-          className={"legend-pill" + (visible.rule3 ? "" : " is-hidden")}
-          aria-pressed={visible.rule3}
-          onClick={() => toggleSeries("rule3")}
-          title="Click to show or hide Conservative 3% Rule line"
-        >
-          <i className="swatch swatch-rule3" />
-          <span>Conservative 3% Rule ({currency(Math.round(rule3MonthlySpend))}/mo)</span>
-        </button>
-      </div>
-
-      {index !== null && activeRow && activeRule4 && activeRule3 && (
-        <div
-          className="chart-tooltip"
-          style={{
-            left: Math.max(6, Math.min(width - 245, x(index) - 118)),
-            top: Math.max(12, Math.min(bottom - 135, y(visiblePeakAtIndex) - 15))
-          }}
-        >
-          <div className="tooltip-head">
-            <span>{index === 0 ? "Start (Year 0)" : `Year ${index}`}</span>
-            {visible.custom && activeRow.depletedMonth !== null && (
-              <em className="tooltip-alert">Depleted Mo {activeRow.depletedMonth}</em>
-            )}
-          </div>
-          <div className="tooltip-series">
-            {visible.custom && (
-              <div className="tooltip-row">
-                <span><i className="swatch swatch-custom" />Custom Spend</span>
-                <strong>{currency(activeRow.balance[basis])}</strong>
-              </div>
-            )}
-            {visible.rule4 && (
-              <div className="tooltip-row">
-                <span><i className="swatch swatch-rule4" />Standard 4% Rule</span>
-                <strong>{currency(activeRule4.balance[basis])}</strong>
-              </div>
-            )}
-            {visible.rule3 && (
-              <div className="tooltip-row">
-                <span><i className="swatch swatch-rule3" />Conservative 3% Rule</span>
-                <strong>{currency(activeRule3.balance[basis])}</strong>
-              </div>
-            )}
-          </div>
-          {visible.custom && index > 0 && (
-            <div className="tooltip-meta">
-              <span>Custom withdrawn: {currency(activeRow.withdrawn[basis])}/yr</span>
-              <span>Custom growth: {activeRow.growth[basis] >= 0 ? "+" : ""}{currency(activeRow.growth[basis])}</span>
-            </div>
-          )}
-          {visible.custom && activeBaseline && (
-            <div className="tooltip-baseline">
-              Custom steady baseline: {currency(activeBaseline.balance[basis])}
-            </div>
+              <i className={`key key-${series.key}`} aria-hidden="true" />
+              <span className="legend-name">{series.name}</span>
+              <span className="legend-amount">{currency(Math.round(spends[series.key]))}/mo</span>
+            </button>
+          ))}
+          {showBaseline && (
+            <span className="legend-static">
+              <i className="key key-baseline" aria-hidden="true" />
+              Your plan, steady markets
+            </span>
           )}
         </div>
-      )}
+      </div>
+
+      <div ref={wrap} className="chart-plot">
+        <svg
+          className="chart-svg"
+          width="100%"
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          role="slider"
+          tabIndex={0}
+          aria-label="Projected balances by year. Use the arrow keys to move between years."
+          aria-valuemin={0}
+          aria-valuemax={last}
+          aria-valuenow={selected}
+          aria-valuetext={`Year ${selected}: ${shown
+            .map(series => `${series.name} ${currency(values[series.key][selected])}`)
+            .join(", ")}`}
+          onFocus={() => setActive(current => current ?? last)}
+          onBlur={() => setActive(null)}
+          onPointerDown={event => setActive(pickYear(event.clientX, event.currentTarget))}
+          onPointerMove={event => setActive(pickYear(event.clientX, event.currentTarget))}
+          onPointerLeave={event => {
+            if (event.pointerType === "mouse") setActive(null);
+          }}
+          onPointerCancel={() => setActive(null)}
+          onKeyDown={event => {
+            const moves: Record<string, number> = {
+              ArrowLeft: selected - 1,
+              ArrowDown: selected - 1,
+              ArrowRight: selected + 1,
+              ArrowUp: selected + 1,
+              PageDown: selected - 5,
+              PageUp: selected + 5,
+              Home: 0,
+              End: last
+            };
+            if (event.key in moves) {
+              event.preventDefault();
+              setActive(Math.min(last, Math.max(0, moves[event.key])));
+            }
+          }}
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" className="area-stop" stopOpacity="0.16" />
+              <stop offset="100%" className="area-stop" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          {ticks.map(value => (
+            <g key={value}>
+              <line
+                className={value === 0 ? "axis-line" : "grid-line"}
+                x1={left}
+                x2={right}
+                y1={crisp(y(value))}
+                y2={crisp(y(value))}
+              />
+              <text className="tick" x={left - 10} y={y(value) + 4} textAnchor="end">
+                {value === 0 ? "$0" : compactMoney(value, 1)}
+              </text>
+            </g>
+          ))}
+
+          {years.map(year => (
+            <text key={year} className="tick" x={x(year)} y={bottom + 19} textAnchor="middle">
+              {year}
+            </text>
+          ))}
+
+          {visible.custom && (
+            <path
+              d={`${toPath(values.custom)} L${x(last).toFixed(2)},${bottom} L${left},${bottom} Z`}
+              fill={`url(#${gradientId})`}
+            />
+          )}
+          {showBaseline && baseline && <path className="series-line series-baseline" d={toPath(baseline)} />}
+          {[...shown].reverse().map(series => (
+            <path key={series.key} className={`series-line series-${series.key}`} d={toPath(values[series.key])} />
+          ))}
+
+          {depletion && (
+            <g>
+              <line className="depletion-line" x1={crisp(depletion.x)} x2={crisp(depletion.x)} y1={top + 14} y2={bottom} />
+              <circle className="depletion-dot" cx={depletion.x} cy={depletion.y} r={5} />
+              <text className="depletion-label" x={depletion.x} y={top + 6} textAnchor={depletion.anchor}>
+                Runs out in year {depletionYear}
+              </text>
+            </g>
+          )}
+
+          {[...shown].reverse().map(series => (
+            <circle
+              key={series.key}
+              className={`series-dot dot-${series.key}`}
+              cx={x(last)}
+              cy={y(values[series.key][last])}
+              r={4}
+            />
+          ))}
+          {endLabels.map(label => (
+            <text key={label.key} className="end-label" x={right + 10} y={label.y + 4}>
+              {compactMoney(label.value, 1)}
+            </text>
+          ))}
+
+          {index !== null && (
+            <g>
+              <line className="crosshair" x1={crisp(x(index))} x2={crisp(x(index))} y1={top} y2={bottom} />
+              {[...shown].reverse().map(series => (
+                <circle
+                  key={series.key}
+                  className={`series-dot dot-${series.key}`}
+                  cx={x(index)}
+                  cy={y(values[series.key][index])}
+                  r={4.5}
+                />
+              ))}
+            </g>
+          )}
+        </svg>
+
+        {index !== null && activeRow && (
+          <div className="chart-tooltip" style={{ left: tooltipLeft, top }} aria-hidden="true">
+            <div className="tooltip-title">
+              <span>{index === 0 ? "Start" : `Year ${index}`}</span>
+              {visible.custom && activeRow.depletedMonth !== null && (
+                <span className="tooltip-flag">Runs out · mo {activeRow.depletedMonth}</span>
+              )}
+            </div>
+            <div className="tooltip-rows">
+              {shown.map(series => (
+                <div className="tooltip-row" key={series.key}>
+                  <i className={`key key-${series.key}`} />
+                  <span className="tooltip-name">{series.name}</span>
+                  <span className="tooltip-value">{currency(values[series.key][index])}</span>
+                </div>
+              ))}
+              {showBaseline && baseline && (
+                <div className="tooltip-row">
+                  <i className="key key-baseline" />
+                  <span className="tooltip-name">Steady markets</span>
+                  <span className="tooltip-value is-muted">{currency(baseline[index])}</span>
+                </div>
+              )}
+            </div>
+            {visible.custom && index > 0 && (
+              <div className="tooltip-foot">
+                <span>
+                  You withdrew <b>{currency(activeRow.withdrawn[basis])}</b>
+                </span>
+                <span>
+                  Growth{" "}
+                  <b>
+                    {activeRow.growth[basis] >= 0 ? "+" : "−"}
+                    {currency(Math.abs(activeRow.growth[basis]))}
+                  </b>
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="x-caption">Years in retirement</div>
     </div>
   );
 }

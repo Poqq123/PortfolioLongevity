@@ -1,5 +1,6 @@
-import { useState, type CSSProperties } from "react";
-import { SlidersHorizontal, Percent, Pencil, Sparkles, ShieldCheck, Award, Shield } from "lucide-react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { ArrowRight, Check, CircleAlert, CircleCheck, RotateCcw, TriangleAlert } from "lucide-react";
 import {
   clampInput,
   currency,
@@ -9,28 +10,35 @@ import {
   type Benchmarks,
   type InputKey
 } from "../lib/projection";
+import { signedPercent } from "../lib/format";
 
 interface Props {
   values: Assumptions;
   benchmarks: Benchmarks;
   onChange: (key: InputKey, value: number) => void;
+  onReset: () => void;
+  /** Rendered last inside the card (the sticky mobile summary). */
+  footer?: ReactNode;
 }
 
-export function Inputs({ values, benchmarks, onChange }: Props) {
-  const [editingKey, setEditingKey] = useState<InputKey | null>(null);
-  const [draft, setDraft] = useState("");
+type Tone = "good" | "warn" | "crit";
 
-  const startEdit = (key: InputKey) => {
-    setEditingKey(key);
-    setDraft(String(values[key]));
-  };
+export function Inputs({ values, benchmarks, onChange, onReset, footer }: Props) {
+  const [editing, setEditing] = useState<{ key: InputKey; draft: string } | null>(null);
+  const cancelEdit = useRef(false);
+  const focusingClick = useRef(false);
 
-  const commitEdit = (key: InputKey) => {
-    const cleaned = Number(draft.replace(/[^0-9.-]/g, ""));
-    if (Number.isFinite(cleaned) && draft.trim() !== "") {
-      onChange(key, clampInput(key, cleaned));
+  const commit = (key: InputKey) => {
+    if (cancelEdit.current) {
+      cancelEdit.current = false;
+      setEditing(null);
+      return;
     }
-    setEditingKey(null);
+    if (editing && editing.key === key && editing.draft.trim() !== "") {
+      const parsed = Number(editing.draft.replace(/[^0-9.-]/g, ""));
+      if (Number.isFinite(parsed)) onChange(key, clampInput(key, parsed));
+    }
+    setEditing(null);
   };
 
   const {
@@ -41,82 +49,130 @@ export function Inputs({ values, benchmarks, onChange }: Props) {
     maxSustainableSpend,
     capitalPreservingSpend
   } = benchmarks;
-  const maxSustainableRate = values.portfolio > 0 ? (maxSustainableSpend * 12 / values.portfolio) * 100 : 0;
+  const maxSustainableRate = values.portfolio > 0 ? ((maxSustainableSpend * 12) / values.portfolio) * 100 : 0;
 
-  let rateGuidance = "At or below the Conservative 3% Rule (very high margin of safety)";
-  let rateTone = "safe";
+  let tone: Tone = "good";
+  let guidance = "At or below the 3% rule, a wide margin of safety.";
   if (initialWithdrawalRate > maxSustainableRate + 0.01) {
-    rateGuidance = "Above the sustainable rate — portfolio will run out before your horizon";
-    rateTone = "warn";
+    tone = "crit";
+    guidance = "Above the sustainable rate. The money runs out before your horizon.";
   } else if (initialWithdrawalRate > 4.05) {
-    rateGuidance = "Above the Standard 4% Rule — relies on strong market returns";
-    rateTone = "caution";
+    tone = "warn";
+    guidance = "Above the 4% rule. This relies on strong market returns.";
   } else if (initialWithdrawalRate > 3.05) {
-    rateGuidance = "Within the Standard 4% Rule guideline";
-    rateTone = "safe";
+    guidance = "Within the 4% rule guideline.";
   }
+  const ToneIcon = tone === "good" ? CircleCheck : tone === "warn" ? TriangleAlert : CircleAlert;
+
+  // Gauge scale: always shows 3% and 4%, stretches to fit your rate and the max sustainable rate.
+  const scaleMax = Math.min(12, Math.max(6, Math.ceil(Math.max(initialWithdrawalRate, maxSustainableRate, 4) + 1)));
+  const at = (rate: number) => Math.min(100, Math.max(0, (rate / scaleMax) * 100));
+  const align = (pct: number) => (pct < 10 ? "start" : pct > 90 ? "end" : "center");
+  const maxAt = at(maxSustainableRate);
+
+  const targets = [
+    {
+      id: "rule3",
+      name: "3% rule",
+      note: "Conservative, built for 40+ years",
+      amount: conservative3PercentSpend,
+      disabled: false,
+      title: `Withdraw 3% a year (${currency(Math.round(conservative3PercentSpend * 12))} in year 1), raised with inflation.`
+    },
+    {
+      id: "rule4",
+      name: "4% rule",
+      note: "The classic 30-year guideline",
+      amount: standard4PercentSpend,
+      disabled: false,
+      title: `Withdraw 4% a year (${currency(Math.round(standard4PercentSpend * 12))} in year 1), raised with inflation.`
+    },
+    {
+      id: "preserve",
+      name: "Keep buying power",
+      note: capitalPreservingSpend > 0 ? "Spend only after-inflation gains" : "Needs returns above inflation",
+      amount: Math.max(0, capitalPreservingSpend),
+      disabled: capitalPreservingSpend <= 0,
+      title: "Spends only post-inflation gains, so your starting buying power never shrinks."
+    },
+    {
+      id: "max",
+      name: "Max sustainable",
+      note: `Lasts exactly ${values.years} years, ending at $0`,
+      amount: maxSustainableSpend,
+      disabled: false,
+      title: `The highest monthly budget that lasts all ${values.years} years under steady returns.`
+    }
+  ];
 
   return (
     <section className="card inputs-card" aria-labelledby="inputs-title">
-      <div className="panel-heading">
-        <span className="icon-tile"><SlidersHorizontal size={18} /></span>
+      <div className="inputs-head">
         <div>
-          <h2 id="inputs-title">Simulation inputs</h2>
-          <p className="panel-subtitle">Drag any slider or click a green value badge to type an exact number.</p>
+          <h2 id="inputs-title">Your assumptions</h2>
+          <p className="card-sub">Drag a slider or type an exact value.</p>
         </div>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onReset} title="Restore the default inputs">
+          <RotateCcw size={14} aria-hidden="true" />
+          Reset
+        </button>
       </div>
 
-      <div className="slider-list">
+      <div className="fields">
         {inputs.map(({ key, label, hint, min, max, step, low, high }) => {
           const value = values[key];
           const formatted = formatInput(key, value);
-          const isEditing = editingKey === key;
-          const fillPercent = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
-
+          const fill = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
           return (
-            <div className="control" key={key}>
-              <div className="control-label">
+            <div className="field" key={key}>
+              <div className="field-head">
                 <label htmlFor={key}>{label}</label>
-                {isEditing ? (
-                  <input
-                    type="number"
-                    className="badge-input"
-                    value={draft}
-                    min={min}
-                    max={max}
-                    step={step}
-                    autoFocus
-                    aria-label={`Edit ${label}`}
-                    onChange={e => setDraft(e.currentTarget.value)}
-                    onBlur={() => commitEdit(key)}
-                    onKeyDown={e => {
-                      if (e.key === "Enter") commitEdit(key);
-                      if (e.key === "Escape") setEditingKey(null);
-                    }}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className="value-badge"
-                    onClick={() => startEdit(key)}
-                    title="Click to type an exact value"
-                    aria-label={`${label}: ${formatted}. Click to type an exact value`}
-                  >
-                    <output htmlFor={key} aria-live="off">{formatted}</output>
-                    <Pencil size={11} aria-hidden="true" />
-                  </button>
-                )}
+                <input
+                  className="field-value"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label={`${label}, exact value`}
+                  title={`Type an exact value between ${low} and ${high}`}
+                  value={editing?.key === key ? editing.draft : formatted}
+                  onFocus={event => {
+                    // Swap the formatted text for the raw number, then select it so typing replaces it.
+                    const field = event.currentTarget;
+                    flushSync(() => setEditing({ key, draft: String(value) }));
+                    field.select();
+                  }}
+                  onMouseDown={event => {
+                    focusingClick.current = document.activeElement !== event.currentTarget;
+                  }}
+                  onMouseUp={event => {
+                    // The click that focused the field shouldn't collapse that selection to a caret.
+                    if (focusingClick.current) event.preventDefault();
+                    focusingClick.current = false;
+                  }}
+                  onChange={event => setEditing({ key, draft: event.currentTarget.value })}
+                  onBlur={() => commit(key)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                    if (event.key === "Escape") {
+                      cancelEdit.current = true;
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
               </div>
-              <p className="control-hint">{hint}</p>
+              <p className="field-hint" id={`${key}-hint`}>{hint}</p>
               <input
                 id={key}
+                className="range"
                 type="range"
                 min={min}
                 max={max}
                 step={step}
                 value={value}
                 aria-valuetext={formatted}
-                style={{ "--fill": fillPercent + "%" } as CSSProperties}
+                aria-describedby={`${key}-hint`}
+                style={{ "--fill": `${fill}%` } as CSSProperties}
                 onChange={event => onChange(key, event.currentTarget.valueAsNumber)}
               />
               <div className="range-limits" aria-hidden="true">
@@ -128,96 +184,75 @@ export function Inputs({ values, benchmarks, onChange }: Props) {
         })}
       </div>
 
-      <div className="benchmarks-box" aria-label="Spending rules and plain-English benchmarks">
-        <div className="withdrawal-rate">
-          <div className="rate-header">
-            <span><Percent size={15} />Custom initial withdrawal rate</span>
-            <strong>{initialWithdrawalRate.toFixed(2)}%/yr</strong>
+      <div className="inputs-extras">
+        <div className={`rate-block tone-${tone}`}>
+          <div className="rate-head">
+            <h3 className="block-title">Withdrawal rate</h3>
+            <span className="rate-value">
+              {initialWithdrawalRate.toFixed(2)}%<small>/yr</small>
+            </span>
           </div>
-          <p className={`rate-guidance ${rateTone}`}>
-            {rateGuidance} · Real growth after inflation: <b>{realReturnRate >= 0 ? "+" : ""}{realReturnRate.toFixed(1)}%/yr</b>
+
+          <div className="gauge" aria-hidden="true">
+            <span className={`gauge-max align-${align(maxAt)}`} style={{ left: `${maxAt}%` }}>
+              Max {maxSustainableRate.toFixed(1)}%
+            </span>
+            <div className="gauge-track">
+              <span className="gauge-fill" style={{ width: `${at(initialWithdrawalRate)}%` }} />
+            </div>
+            <span className="gauge-pin" style={{ left: `${maxAt}%` }} />
+            {[3, 4].map(rate => (
+              <span key={rate} className="gauge-tick" style={{ left: `${at(rate)}%` }}>
+                {rate}%
+              </span>
+            ))}
+            <span className="gauge-knob" style={{ left: `${at(initialWithdrawalRate)}%` }} />
+          </div>
+
+          <p className="rate-note">
+            <ToneIcon size={15} aria-hidden="true" />
+            <span>{guidance}</span>
+          </p>
+          <p className="rate-meta">
+            <span>Real return after inflation</span>
+            <b>{signedPercent(realReturnRate)}/yr</b>
           </p>
         </div>
 
-        <div className="benchmark-grid">
-          <div className="benchmark-item rule4-card">
-            <div className="benchmark-top">
-              <span className="benchmark-title"><Award size={13} />Standard 4% Rule</span>
-              <button
-                type="button"
-                className="apply-chip"
-                onClick={() => onChange("spend", clampInput("spend", Math.round(standard4PercentSpend)))}
-                title="Set monthly spend to the Standard 4% Rule"
-              >
-                Apply
-              </button>
-            </div>
-            <strong className="benchmark-val">{currency(Math.round(standard4PercentSpend))}/mo</strong>
-            <p className="benchmark-desc">
-              Classic 30-year retirement rule: withdraw 4%/yr ({currency(Math.round(standard4PercentSpend * 12))}/yr) in year 1, adjusted for inflation.
-            </p>
-          </div>
-
-          <div className="benchmark-item rule3-card">
-            <div className="benchmark-top">
-              <span className="benchmark-title"><Shield size={13} />Conservative 3% Rule</span>
-              <button
-                type="button"
-                className="apply-chip"
-                onClick={() => onChange("spend", clampInput("spend", Math.round(conservative3PercentSpend)))}
-                title="Set monthly spend to the Conservative 3% Rule"
-              >
-                Apply
-              </button>
-            </div>
-            <strong className="benchmark-val">{currency(Math.round(conservative3PercentSpend))}/mo</strong>
-            <p className="benchmark-desc">
-              Early-retirement / 50+ year standard: withdraw 3%/yr ({currency(Math.round(conservative3PercentSpend * 12))}/yr) for extra safety against market crashes.
-            </p>
-          </div>
-
-          <div className="benchmark-item">
-            <div className="benchmark-top">
-              <span className="benchmark-title"><Sparkles size={13} />Max sustainable spend</span>
-              <button
-                type="button"
-                className="apply-chip"
-                onClick={() => onChange("spend", clampInput("spend", Math.round(maxSustainableSpend)))}
-                title="Set monthly spend to the maximum sustainable amount"
-              >
-                Apply
-              </button>
-            </div>
-            <strong className="benchmark-val">{currency(Math.round(maxSustainableSpend))}/mo</strong>
-            <p className="benchmark-desc">
-              Highest monthly budget that lasts all {values.years} years under steady returns (ends at $0).
-            </p>
-          </div>
-
-          <div className="benchmark-item">
-            <div className="benchmark-top">
-              <span className="benchmark-title"><ShieldCheck size={13} />Keep nest egg intact</span>
-              <button
-                type="button"
-                className="apply-chip"
-                disabled={capitalPreservingSpend <= 0}
-                onClick={() => onChange("spend", clampInput("spend", Math.round(capitalPreservingSpend)))}
-                title="Set monthly spend to preserve your starting portfolio's buying power"
-              >
-                Apply
-              </button>
-            </div>
-            <strong className="benchmark-val">
-              {capitalPreservingSpend > 0 ? `${currency(Math.round(capitalPreservingSpend))}/mo` : "$0/mo"}
-            </strong>
-            <p className="benchmark-desc">
-              {capitalPreservingSpend > 0
-                ? "Spends only post-inflation gains so your starting buying power never shrinks."
-                : "Requires market return to exceed inflation to preserve buying power."}
-            </p>
-          </div>
+        <div className="targets">
+          <h3 className="block-title" id="targets-title">Set monthly spend to</h3>
+          <ul className="target-list" aria-labelledby="targets-title">
+            {targets.map(target => {
+              const next = clampInput("spend", Math.round(target.amount));
+              const isCurrent = !target.disabled && values.spend === next;
+              return (
+                <li key={target.id}>
+                  <button
+                    type="button"
+                    className={isCurrent ? "target is-current" : "target"}
+                    disabled={target.disabled}
+                    title={target.title}
+                    onClick={() => onChange("spend", next)}
+                  >
+                    <span className="target-text">
+                      <span className="target-name">{target.name}</span>
+                      <span className="target-note">{target.note}</span>
+                    </span>
+                    <span className="target-amount">
+                      {currency(Math.round(target.amount))}
+                      <small>/mo</small>
+                    </span>
+                    {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
+                    {isCurrent && <span className="sr-only"> (current spend)</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       </div>
+
+      {footer}
     </section>
   );
 }

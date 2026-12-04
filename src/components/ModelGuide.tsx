@@ -1,102 +1,140 @@
-import { useEffect, useRef, useState } from "react";
-import { BookOpen, HelpCircle, Calculator, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { BookOpen, Calculator, CircleQuestionMark, X } from "lucide-react";
 
-export function ModelGuide({ onClose }: { onClose: () => void }) {
+export type GuideTab = "glossary" | "math";
+
+const TABS: readonly { key: GuideTab; label: string; short: string; Icon: typeof BookOpen }[] = [
+  { key: "glossary", label: "Plain-English glossary", short: "Glossary", Icon: CircleQuestionMark },
+  { key: "math", label: "How the math works", short: "The math", Icon: Calculator }
+];
+
+interface Props {
+  onClose: () => void;
+  initialTab?: GuideTab;
+  /** Gets focus back when the guide closes (normally the button that opened it). */
+  returnFocusTo?: HTMLElement | null;
+}
+
+export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<"glossary" | "math">("glossary");
+  const tabRefs = useRef<Record<GuideTab, HTMLButtonElement | null>>({ glossary: null, math: null });
+  const [tab, setTab] = useState<GuideTab>(initialTab);
 
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
+    return () => {
+      dialog?.close();
+      // The dialog unmounts while still open, so the browser can't restore focus on its own.
+      returnFocusTo?.focus();
+    };
+  }, [returnFocusTo]);
+
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next = tab === "glossary" ? "math" : "glossary";
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
 
   return (
     <dialog
       ref={ref}
+      className="guide-dialog"
       aria-labelledby="guide-title"
       onCancel={onClose}
       onClick={event => {
         if (event.target === ref.current) onClose();
       }}
     >
-      <div className="guide-content">
-        <div className="guide-heading">
-          <span className="icon-tile"><BookOpen size={19} /></span>
+      <div className="guide-inner">
+        <div className="guide-head">
+          <span className="icon-tile"><BookOpen size={18} aria-hidden="true" /></span>
           <div>
-            <h2 id="guide-title">Plain-English guide &amp; model rules</h2>
-            <p className="guide-subtitle">What every term means and how the simulator calculates your longevity.</p>
+            <h2 id="guide-title">Plain-English guide</h2>
+            <p className="guide-sub">What each term means and how the simulator does its math.</p>
           </div>
-          <button className="close-btn" aria-label="Close model guide" onClick={onClose}>
-            <X size={19} />
+          <button type="button" className="icon-btn" aria-label="Close the guide" onClick={onClose}>
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="guide-tabs" role="tablist" aria-label="Guide sections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "glossary"}
-            onClick={() => setTab("glossary")}
-          >
-            <HelpCircle size={15} />Plain-English glossary
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "math"}
-            onClick={() => setTab("math")}
-          >
-            <Calculator size={15} />How the math works
-          </button>
+        <div className="segmented guide-tabs" role="tablist" aria-label="Guide sections">
+          {TABS.map(({ key, label, short, Icon }) => (
+            <button
+              key={key}
+              ref={element => {
+                tabRefs.current[key] = element;
+              }}
+              id={`guide-tab-${key}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              aria-controls="guide-panel"
+              tabIndex={tab === key ? 0 : -1}
+              onClick={() => setTab(key)}
+              onKeyDown={onTabKey}
+            >
+              <Icon size={15} aria-hidden="true" />
+              <span className="tab-full">{label}</span>
+              <span className="tab-short">{short}</span>
+            </button>
+          ))}
         </div>
 
-        {tab === "glossary" ? (
-          <dl className="guide-list">
-            <dt>Standard 4% Rule (Green line)</dt>
-            <dd>
-              A popular retirement rule of thumb (from the Trinity Study) where you withdraw <b>4%</b> of your starting portfolio in Year 1 ($10,000/month on a $3M portfolio) and increase that dollar amount each year with inflation. Historically, this funded most 30-year retirements.
-            </dd>
-            <dt>Conservative 3% Rule (Gold line)</dt>
-            <dd>
-              A safer benchmark favored for longer retirements (40–60+ years) or early retirees. You withdraw <b>3%</b> of your starting portfolio in Year 1 ($7,500/month on a $3M portfolio) and adjust annually for inflation, leaving more principal invested to compound and weather market crashes.
-            </dd>
-            <dt>Today’s buying power (Real) vs. Future dollars (Nominal)</dt>
-            <dd>
-              <b>Today’s buying power (Real)</b> removes inflation so every future dollar is shown in terms of what it can buy today. <b>Future dollars (Nominal)</b> shows the unadjusted balance on a future bank statement—which looks much larger decades from now because inflation makes everything cost more.
-            </dd>
-            <dt>Max sustainable spend &amp; Keep nest egg intact</dt>
-            <dd>
-              <b>Max sustainable spend</b> is the exact monthly budget that spends your portfolio down to <b>$0</b> at the end of your chosen time horizon. <b>Keep nest egg intact</b> is the monthly budget that spends only post-inflation investment gains so your starting portfolio’s real purchasing power never shrinks.
-            </dd>
-            <dt>Sequence-of-returns risk (Market stress tests)</dt>
-            <dd>
-              Even if the market averages 8% per year over the long run, experiencing a crash in <b>Years 1–2</b> hurts far more than a crash later on. Withdrawing cash while prices are down permanently reduces the shares left to recover.
-            </dd>
-          </dl>
-        ) : (
-          <dl className="guide-list">
-            <dt>Monthly compounding &amp; end-of-month withdrawals</dt>
-            <dd>
-              Each month, your balance grows by the compound monthly equivalent of your annual return rate: <code>(1 + r)^(1/12) - 1</code>. Your monthly spending is withdrawn at the end of each month.
-            </dd>
-            <dt>Three simultaneous projection curves</dt>
-            <dd>
-              The simulator runs three parallel monthly cash-flow projections using your exact market return, inflation, and stress-test settings: your <b>Custom Spend</b>, the <b>Standard 4% Rule</b> (<code>0.04 × Portfolio / 12</code> in Year 1), and the <b>Conservative 3% Rule</b> (<code>0.03 × Portfolio / 12</code> in Year 1).
-            </dd>
-            <dt>Annual inflation step-ups</dt>
-            <dd>
-              Target monthly spending stays constant during Year 1. At the start of each following year, all three strategies step up their monthly withdrawal by that year’s inflation rate to preserve purchasing power.
-            </dd>
-            <dt>Portfolio longevity count</dt>
-            <dd>
-              Longevity counts the total number of months where your full target withdrawal is covered. If the balance falls below your monthly target, the simulator pays out the remaining balance and marks that year and month as the depletion point.
-            </dd>
-          </dl>
-        )}
+        <div id="guide-panel" role="tabpanel" aria-labelledby={`guide-tab-${tab}`}>
+          {tab === "glossary" ? (
+            <dl className="guide-list">
+              <dt><i className="key key-custom" aria-hidden="true" />Your plan (blue line)</dt>
+              <dd>
+                Your own monthly spending from the inputs. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power.
+              </dd>
+              <dt><i className="key key-rule4" aria-hidden="true" />Standard 4% rule (teal line)</dt>
+              <dd>
+                A popular rule of thumb from the Trinity Study: withdraw <b>4%</b> of your starting portfolio in year 1 ($10,000/month on a $3M portfolio), then raise that amount with inflation each year. Historically it funded most 30-year retirements.
+              </dd>
+              <dt><i className="key key-rule3" aria-hidden="true" />Conservative 3% rule (gold line)</dt>
+              <dd>
+                A safer benchmark for long retirements (40–60+ years) and early retirees. Withdraw <b>3%</b> in year 1 ($7,500/month on a $3M portfolio) and adjust for inflation, leaving more invested to compound and ride out crashes.
+              </dd>
+              <dt>Today’s dollars (real) vs. future dollars (nominal)</dt>
+              <dd>
+                <b>Today’s dollars</b> remove inflation, so every amount shows what it could buy today. <b>Future dollars</b> show the unadjusted balance on a future statement, which looks much larger decades out because prices keep rising.
+              </dd>
+              <dt>Max sustainable spend and keeping buying power</dt>
+              <dd>
+                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon. <b>Keep buying power</b> spends only the after-inflation gains, so your starting portfolio never shrinks in real terms.
+              </dd>
+              <dt>Sequence-of-returns risk (market scenarios)</dt>
+              <dd>
+                Even if markets average 8% a year over the long run, a crash in <b>years 1–2</b> hurts far more than one later on. Selling while prices are down permanently reduces the shares left to recover.
+              </dd>
+            </dl>
+          ) : (
+            <dl className="guide-list">
+              <dt>Monthly compounding, end-of-month withdrawals</dt>
+              <dd>
+                Each month the balance grows by the monthly equivalent of the annual return, <code>(1 + r)^(1/12) − 1</code>. Your spending is withdrawn at the end of each month.
+              </dd>
+              <dt>Three projections side by side</dt>
+              <dd>
+                The simulator runs three monthly cash-flow projections with the same return, inflation and market scenario: <b>your plan</b>, the <b>4% rule</b> (<code>0.04 × portfolio ÷ 12</code> in year 1) and the <b>3% rule</b> (<code>0.03 × portfolio ÷ 12</code> in year 1).
+              </dd>
+              <dt>Annual inflation step-ups</dt>
+              <dd>
+                Monthly spending is constant during year 1. At the start of each later year, all three strategies raise their withdrawal by that year’s inflation rate to keep the same buying power.
+              </dd>
+              <dt>Counting longevity</dt>
+              <dd>
+                Longevity counts the months in which your full withdrawal is covered. When the balance can no longer cover a month, the simulator pays out what’s left and marks that year and month as the point the money runs out.
+              </dd>
+            </dl>
+          )}
+        </div>
 
         <p className="guide-note">
-          This simulator is an educational planning model. It excludes taxes, advisory fees, and external income sources such as Social Security or pensions.
+          This is an educational planning model, not financial advice. It leaves out taxes, advisory fees and other income such as Social Security or pensions.
         </p>
       </div>
     </dialog>

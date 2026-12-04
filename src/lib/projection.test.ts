@@ -82,7 +82,11 @@ describe("portfolio projection", () => {
   });
 
   it("models sequence-of-returns stress scenarios that reduce longevity relative to steady returns", () => {
-    const highSpend = { ...defaults, portfolio: 3_000_000, spend: 13_500 };
+    // Just under the steady-return maximum (about $12,809/mo here): steady markets carry it
+    // the full 60 years, while a rough start runs it dry.
+    const highSpend = { portfolio: 3_000_000, spend: 12_500, rate: 8, inflation: 3, years: 60 };
+    expect(calculateBenchmarks(highSpend).maxSustainableSpend).toBeGreaterThan(highSpend.spend);
+
     const steady = project(highSpend, "steady");
     const earlyBear = project(highSpend, "early_bear");
     const stagflation = project(highSpend, "stagflation");
@@ -102,6 +106,8 @@ describe("portfolio projection", () => {
     expect(parsed.values).toEqual(custom);
     expect(parsed.basis).toBe("real");
     expect(parsed.scenario).toBe("early_bear");
+    // Future dollars must survive a shared link too, not fall back to the app's default basis.
+    expect(parseUrlState(buildUrlSearch(custom, "nominal", "steady")).basis).toBe("nominal");
 
     const comparison = projectRuleComparison(custom, "early_bear");
     const csv = rowsToCsv(comparison.custom.rows, "real", comparison.rule4.rows, comparison.rule3.rows);

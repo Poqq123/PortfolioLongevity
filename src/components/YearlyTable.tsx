@@ -1,0 +1,63 @@
+import { currency, type Basis, type YearPoint } from "../lib/projection";
+
+interface Props {
+  rows: YearPoint[];
+  rule4Rows: YearPoint[];
+  rule3Rows: YearPoint[];
+  basis: Basis;
+}
+
+export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
+  const depletionIndex = rows.findIndex(row => row.depletedMonth !== null);
+
+  return (
+    <div className="table-scroll" tabIndex={0} role="region" aria-label="Year-by-year balances (scrollable)">
+      <table className="data-table">
+        <caption className="sr-only">
+          Year-by-year spending, growth and balances for your plan, the 4% rule and the 3% rule, in{" "}
+          {basis === "real" ? "today’s" : "future"} dollars
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Year</th>
+            <th scope="col">Spend / mo</th>
+            <th scope="col">Growth</th>
+            <th scope="col">Withdrawn</th>
+            <th scope="col">
+              <span className="th-key"><i className="key key-custom" aria-hidden="true" />Your balance</span>
+            </th>
+            <th scope="col">
+              <span className="th-key"><i className="key key-rule4" aria-hidden="true" />4% rule</span>
+            </th>
+            <th scope="col">
+              <span className="th-key"><i className="key key-rule3" aria-hidden="true" />3% rule</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => {
+            const isDepletion = row.depletedMonth !== null;
+            const isAfter = depletionIndex !== -1 && index > depletionIndex;
+            const growth = row.growth[basis];
+            return (
+              <tr key={row.year} className={isDepletion ? "is-depletion" : isAfter ? "is-after" : undefined}>
+                <th scope="row">
+                  {row.year === 0 ? "Start" : `Year ${row.year}`}
+                  {isDepletion && <span className="row-flag">Runs out · mo {row.depletedMonth}</span>}
+                </th>
+                <td>{currency(row.monthlySpend[basis])}</td>
+                <td className={growth < 0 ? "is-neg" : undefined}>
+                  {row.year === 0 ? "—" : `${growth >= 0 ? "+" : "−"}${currency(Math.abs(growth))}`}
+                </td>
+                <td>{row.year === 0 ? "—" : currency(row.withdrawn[basis])}</td>
+                <td className="col-balance">{currency(row.balance[basis])}</td>
+                <td>{currency(rule4Rows[index]?.balance[basis] ?? 0)}</td>
+                <td>{currency(rule3Rows[index]?.balance[basis] ?? 0)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

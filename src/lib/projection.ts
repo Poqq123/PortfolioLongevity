@@ -1,8 +1,8 @@
 export const inputs = [
   {
     key: "portfolio",
-    label: "Starting Portfolio",
-    hint: "Total invested savings you are drawing from at the start.",
+    label: "Starting portfolio",
+    hint: "Invested savings you’ll draw from.",
     min: 100_000,
     max: 10_000_000,
     step: 10_000,
@@ -12,8 +12,8 @@ export const inputs = [
   },
   {
     key: "spend",
-    label: "Target Monthly Spend",
-    hint: "How much you withdraw each month in year 1 (rises yearly with inflation).",
+    label: "Monthly spend",
+    hint: "What you withdraw each month in year 1. It rises with inflation every year.",
     min: 1_000,
     max: 35_000,
     step: 100,
@@ -23,8 +23,8 @@ export const inputs = [
   },
   {
     key: "rate",
-    label: "Nominal Market Return",
-    hint: "Average yearly investment growth before inflation (historically ~7–10% for stocks/bonds).",
+    label: "Market return",
+    hint: "Average yearly growth before inflation. Stock/bond mixes have historically earned ~7–10%.",
     min: 0,
     max: 15,
     step: 0.1,
@@ -34,8 +34,8 @@ export const inputs = [
   },
   {
     key: "inflation",
-    label: "Annual Inflation",
-    hint: "How fast everyday living costs rise each year (historically ~2.5–3.5%).",
+    label: "Inflation",
+    hint: "How fast living costs rise each year. Historically ~2.5–3.5%.",
     min: 0,
     max: 10,
     step: 0.1,
@@ -45,8 +45,8 @@ export const inputs = [
   },
   {
     key: "years",
-    label: "Time Horizon",
-    hint: "How many years you need your portfolio to last.",
+    label: "Time horizon",
+    hint: "How many years the money needs to last.",
     min: 10,
     max: 80,
     step: 1,
@@ -71,27 +71,27 @@ export interface ScenarioDefinition {
 export const scenarios: readonly ScenarioDefinition[] = [
   {
     key: "steady",
-    label: "Steady returns (Baseline)",
-    shortLabel: "Steady baseline",
-    summary: "Assumes your portfolio earns the exact same annual return every year with no market downturns."
+    label: "Steady returns",
+    shortLabel: "Steady",
+    summary: "Your portfolio earns the same return every year, with no downturns."
   },
   {
     key: "early_bear",
-    label: "Early bear crash (-20% Yr 1, -10% Yr 2)",
-    shortLabel: "Early bear crash",
-    summary: "Tests Sequence-of-Returns Risk: a sharp market drop in Years 1–2 forces you to sell investments while they are down, permanently shrinking the balance left to recover."
+    label: "Early crash (−20% in year 1, −10% in year 2)",
+    shortLabel: "Early crash",
+    summary: "Tests sequence-of-returns risk: a sharp drop in years 1–2 forces you to sell while prices are down, permanently shrinking what’s left to recover."
   },
   {
     key: "stagflation",
-    label: "Stagflation shock (0% return, +3% inflation Yr 1–3)",
-    shortLabel: "Stagflation shock",
-    summary: "Simulates 3 years of flat 0% investment returns combined with a 3% inflation spike that permanently raises your monthly living costs."
+    label: "Stagflation (0% returns and +3% inflation, years 1–3)",
+    shortLabel: "Stagflation",
+    summary: "Three years of flat returns plus an inflation spike that permanently raises your monthly costs."
   },
   {
     key: "lost_decade",
-    label: "Flat market start (0% return Yr 1–5)",
-    shortLabel: "5-year flat market",
-    summary: "Simulates 5 years of 0% investment growth at the start of retirement while withdrawals still step up with inflation, before normal returns resume in Year 6."
+    label: "Flat start (0% returns, years 1–5)",
+    shortLabel: "Flat 5 years",
+    summary: "Five years of zero growth while withdrawals keep rising with inflation; normal returns resume in year 6."
   }
 ] as const;
 
@@ -356,7 +356,8 @@ export function buildUrlSearch(values: Assumptions, basis: Basis, scenario: Scen
   (Object.keys(PARAM_MAP) as InputKey[]).forEach(key => {
     params.set(PARAM_MAP[key], String(values[key]));
   });
-  if (basis !== "nominal") params.set("basis", basis);
+  // Always written: a missing basis reads as the app's default (today's dollars).
+  params.set("basis", basis);
   if (scenario !== "steady") params.set("scenario", scenario);
   return "?" + params.toString();
 }
