@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { compactMoney, currency, type Basis, type YearPoint } from "../lib/projection";
+import type { BalanceBand } from "../lib/simulation";
 
 type SeriesKey = "custom" | "rule4" | "rule3";
 
@@ -34,6 +35,8 @@ interface Props {
   rule4Rows: YearPoint[];
   rule3Rows: YearPoint[];
   baselineRows?: YearPoint[];
+  /** Simulated 10th, 50th and 90th percentile balances for your plan, in the same basis. */
+  band?: BalanceBand;
   basis: Basis;
   depletionYear: number | null;
   customMonthlySpend: number;
@@ -46,6 +49,7 @@ export function BalanceChart({
   rule4Rows,
   rule3Rows,
   baselineRows,
+  band,
   basis,
   depletionYear,
   customMonthlySpend,
@@ -57,6 +61,7 @@ export function BalanceChart({
   const [width, setWidth] = useState(760);
   const [active, setActive] = useState<number | null>(null);
   const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({ custom: true, rule4: true, rule3: true });
+  const [bandOn, setBandOn] = useState(true);
 
   useEffect(() => {
     const element = wrap.current;
@@ -88,12 +93,15 @@ export function BalanceChart({
   };
   const baseline = baselineRows ? baselineRows.map(row => row.balance[basis]) : null;
   const showBaseline = visible.custom && baseline !== null;
+  // The band belongs to your plan, so it hides along with that line.
+  const shownBand = visible.custom && bandOn && band ? band : null;
   const shown = SERIES.filter(series => visible[series.key]);
 
   const maxValue = Math.max(
     1,
     ...shown.flatMap(series => values[series.key]),
-    ...(showBaseline && baseline ? baseline : [])
+    ...(showBaseline && baseline ? baseline : []),
+    ...(shownBand ? shownBand.p90 : [])
   );
   const ticks = valueTicks(maxValue);
   const topTick = ticks[ticks.length - 1] || 1;
@@ -109,6 +117,12 @@ export function BalanceChart({
   const y = (value: number) => bottom - (value / topTick) * (bottom - top);
   const toPath = (series: number[]) =>
     series.map((value, year) => `${year ? "L" : "M"}${x(year).toFixed(2)},${y(value).toFixed(2)}`).join(" ");
+  /** A closed shape along the upper edge, then back along the lower edge. */
+  const toArea = (upper: number[], lower: number[]) =>
+    `${toPath(upper)} ${lower
+      .map((value, year) => `L${x(year).toFixed(2)},${y(value).toFixed(2)}`)
+      .reverse()
+      .join(" ")} Z`;
 
   const years = yearTicks(last, width < 420 ? 4 : width < 640 ? 6 : 10);
   const index = active === null ? null : Math.min(last, Math.max(0, active));
@@ -172,6 +186,23 @@ export function BalanceChart({
               <span className="legend-amount">{currency(Math.round(spends[series.key]))}/mo</span>
             </button>
           ))}
+          {band && visible.custom && (
+            <button
+              type="button"
+              className={bandOn ? "legend-item" : "legend-item is-off"}
+              aria-pressed={bandOn}
+              onClick={() => setBandOn(on => !on)}
+              title={
+                bandOn
+                  ? "Hide the simulated range"
+                  : "Show the simulated range: the middle 80% of simulated balances for your plan, with the median dotted"
+              }
+            >
+              <i className="key key-band" aria-hidden="true" />
+              <span className="legend-name">Simulated range</span>
+              <span className="legend-amount">10th–90th</span>
+            </button>
+          )}
           {showBaseline && (
             <span className="legend-static">
               <i className="key key-baseline" aria-hidden="true" />
@@ -195,7 +226,11 @@ export function BalanceChart({
           aria-valuenow={selected}
           aria-valuetext={`Year ${selected}: ${shown
             .map(series => `${series.name} ${currency(values[series.key][selected])}`)
-            .join(", ")}`}
+            .join(", ")}${
+            shownBand
+              ? `. Simulations: median ${currency(shownBand.p50[selected])}, middle 80% from ${currency(shownBand.p10[selected])} to ${currency(shownBand.p90[selected])}`
+              : ""
+          }`}
           onFocus={() => setActive(current => current ?? last)}
           onBlur={() => setActive(null)}
           onPointerDown={event => setActive(pickYear(event.clientX, event.currentTarget))}
@@ -249,11 +284,18 @@ export function BalanceChart({
             </text>
           ))}
 
-          {visible.custom && (
-            <path
-              d={`${toPath(values.custom)} L${x(last).toFixed(2)},${bottom} L${left},${bottom} Z`}
-              fill={`url(#${gradientId})`}
-            />
+          {shownBand ? (
+            <>
+              <path className="band-area" d={toArea(shownBand.p90, shownBand.p10)} />
+              <path className="series-line series-median" d={toPath(shownBand.p50)} />
+            </>
+          ) : (
+            visible.custom && (
+              <path
+                d={`${toPath(values.custom)} L${x(last).toFixed(2)},${bottom} L${left},${bottom} Z`}
+                fill={`url(#${gradientId})`}
+              />
+            )
           )}
           {showBaseline && baseline && <path className="series-line series-baseline" d={toPath(baseline)} />}
           {[...shown].reverse().map(series => (
@@ -323,6 +365,22 @@ export function BalanceChart({
                   <span className="tooltip-name">Steady markets</span>
                   <span className="tooltip-value is-muted">{currency(baseline[index])}</span>
                 </div>
+              )}
+              {shownBand && (
+                <>
+                  <div className="tooltip-row">
+                    <i className="key key-median" />
+                    <span className="tooltip-name">Median</span>
+                    <span className="tooltip-value is-muted">{currency(shownBand.p50[index])}</span>
+                  </div>
+                  <div className="tooltip-row">
+                    <i className="key key-band" />
+                    <span className="tooltip-name">10th–90th</span>
+                    <span className="tooltip-value is-muted">
+                      {compactMoney(shownBand.p10[index], 1)}–{compactMoney(shownBand.p90[index], 1)}
+                    </span>
+                  </div>
+                </>
               )}
             </div>
             {visible.custom && index > 0 && (

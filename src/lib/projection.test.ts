@@ -100,14 +100,15 @@ describe("portfolio projection", () => {
   });
 
   it("round-trips URL query parameters and generates CSV rows with 4% and 3% rule columns", () => {
-    const custom = { portfolio: 2_500_000, spend: 10_500, rate: 7.5, inflation: 2.8, years: 45 };
-    const search = buildUrlSearch(custom, "real", "early_bear");
+    const custom = { portfolio: 2_500_000, spend: 10_500, rate: 7.5, volatility: 14.5, inflation: 2.8, years: 45 };
+    const search = buildUrlSearch(custom, "real", "early_bear", 123_456);
     const parsed = parseUrlState(search);
     expect(parsed.values).toEqual(custom);
     expect(parsed.basis).toBe("real");
     expect(parsed.scenario).toBe("early_bear");
+    expect(parsed.seed).toBe(123_456);
     // Future dollars must survive a shared link too, not fall back to the app's default basis.
-    expect(parseUrlState(buildUrlSearch(custom, "nominal", "steady")).basis).toBe("nominal");
+    expect(parseUrlState(buildUrlSearch(custom, "nominal", "steady", 0)).basis).toBe("nominal");
 
     const comparison = projectRuleComparison(custom, "early_bear");
     const csv = rowsToCsv(comparison.custom.rows, "real", comparison.rule4.rows, comparison.rule3.rows);
@@ -115,5 +116,16 @@ describe("portfolio projection", () => {
     expect(lines).toHaveLength(custom.years + 2);
     expect(lines[0]).toContain("Standard 4% Rule Ending Balance");
     expect(lines[0]).toContain("Conservative 3% Rule Ending Balance");
+  });
+
+  it("reads links made before volatility and the seed existed, and ignores seeds that aren't 32-bit whole numbers", () => {
+    const old = parseUrlState("?p=2500000&s=10500&r=7.5&i=2.8&y=45&basis=real");
+    expect(old.values).toEqual({ portfolio: 2_500_000, spend: 10_500, rate: 7.5, volatility: defaults.volatility, inflation: 2.8, years: 45 });
+    expect(old.seed).toBeUndefined();
+    expect(parseUrlState("?v=99").values.volatility).toBe(25);
+    expect(parseUrlState("?seed=4294967295").seed).toBe(4_294_967_295);
+    for (const bad of ["-1", "1.5", "abc", "4294967296", "", "1e3", "12345678901"]) {
+      expect(parseUrlState(`?seed=${bad}`).seed).toBeUndefined();
+    }
   });
 });

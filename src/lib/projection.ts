@@ -24,13 +24,24 @@ export const inputs = [
   {
     key: "rate",
     label: "Market return",
-    hint: "Average yearly growth before inflation. Stock/bond mixes have historically earned ~7–10%.",
+    hint: "Long-run compound growth per year, before inflation. Stock/bond mixes have historically earned ~7–10%.",
     min: 0,
     max: 15,
     step: 0.1,
     initial: 8,
     low: "0%",
     high: "15%"
+  },
+  {
+    key: "volatility",
+    label: "Volatility",
+    hint: "How far yearly returns typically swing from the average. Stock/bond mixes run ~10–12%, all stocks ~15–20%.",
+    min: 0,
+    max: 25,
+    step: 0.1,
+    initial: 12,
+    low: "0%",
+    high: "25%"
   },
   {
     key: "inflation",
@@ -58,6 +69,8 @@ export const inputs = [
 
 export type InputKey = typeof inputs[number]["key"];
 export type Assumptions = Record<InputKey, number>;
+/** What the steady and stress-scenario projections use: every input except volatility, which only the simulations read. */
+export type PlanInputs = Omit<Assumptions, "volatility">;
 export type Basis = "nominal" | "real";
 export type ScenarioKey = "steady" | "early_bear" | "stagflation" | "lost_decade";
 
@@ -140,7 +153,7 @@ export interface Benchmarks {
   spendDeltaToSustainable: number;
 }
 
-export function calculateBenchmarks({ portfolio, spend, rate, inflation, years }: Assumptions): Benchmarks {
+export function calculateBenchmarks({ portfolio, spend, rate, inflation, years }: PlanInputs): Benchmarks {
   const r = rate / 100;
   const g = inflation / 100;
   const initialWithdrawalRate = portfolio > 0 ? (spend * 12 / portfolio) * 100 : 0;
@@ -178,69 +191,107 @@ export function calculateBenchmarks({ portfolio, spend, rate, inflation, years }
   };
 }
 
-function getScenarioYearRates(scenario: ScenarioKey, year: number, baseRate: number, baseInflation: number) {
+/** A stress scenario's fixed market return (percent) for this year, or null in a year that earns the normal market return. */
+export function scenarioReturn(scenario: ScenarioKey, year: number): number | null {
   if (scenario === "early_bear") {
-    if (year === 1) return { rate: -20, inflation: baseInflation };
-    if (year === 2) return { rate: -10, inflation: baseInflation };
+    if (year === 1) return -20;
+    if (year === 2) return -10;
   } else if (scenario === "stagflation") {
-    if (year <= 3) return { rate: 0, inflation: baseInflation + 3 };
+    if (year <= 3) return 0;
   } else if (scenario === "lost_decade") {
-    if (year <= 5) return { rate: 0, inflation: baseInflation };
+    if (year <= 5) return 0;
   }
-  return { rate: baseRate, inflation: baseInflation };
+  return null;
 }
 
-export function project({ portfolio, spend, rate, inflation, years }: Assumptions, scenario: ScenarioKey = "steady") {
-  const steadyMonthlyGrowth = (1 + rate / 100) ** (1 / 12);
-  const steadyAnnualPrices = 1 + inflation / 100;
-  const rows: YearPoint[] = [{
-    year: 0,
-    startBalance: { nominal: portfolio, real: portfolio },
-    monthlySpend: { nominal: spend, real: spend },
-    growth: { nominal: 0, real: 0 },
-    balance: { nominal: portfolio, real: portfolio },
-    withdrawn: { nominal: 0, real: 0 },
-    depletedMonth: null
-  }];
-  const total = { nominal: 0, real: 0 };
-  const totalGrowth = { nominal: 0, real: 0 };
+/** Inflation (percent) for this year: stagflation adds 3 points in years 1–3. */
+function scenarioInflation(scenario: ScenarioKey, year: number, baseInflation: number): number {
+  return scenario === "stagflation" && year <= 3 ? baseInflation + 3 : baseInflation;
+}
+
+/**
+ * The cumulative price level after k months (k = 0 … years × 12), so `levels[0]` is 1 and
+ * `levels[(y − 1) × 12]` is the level at the start of year y, when spending steps up to match it.
+ */
+export function priceLevels(inflation: number, years: number, scenario: ScenarioKey): Float64Array {
+  const levels = new Float64Array(years * 12 + 1);
+  levels[0] = 1;
+  if (scenario === "steady") {
+    // Closed-form powers keep long steady horizons exact against the annuity formulas.
+    const annual = 1 + inflation / 100;
+    for (let year = 1; year <= years; year++) {
+      for (let month = 1; month <= 12; month++) {
+        levels[(year - 1) * 12 + month] = annual ** (year - 1 + month / 12);
+      }
+    }
+  } else {
+    for (let year = 1; year <= years; year++) {
+      const start = levels[(year - 1) * 12];
+      const annual = 1 + scenarioInflation(scenario, year, inflation) / 100;
+      for (let month = 1; month <= 12; month++) {
+        levels[(year - 1) * 12 + month] = start * annual ** (month / 12);
+      }
+    }
+  }
+  return levels;
+}
+
+/** One path through the markets: what the money earns each year and what prices do each month. */
+export interface MarketPath {
+  /** Monthly growth factor in each year: year y reads `growth[growthStart + y − 1]`. */
+  growth: Float64Array;
+  growthStart?: number;
+  /** Cumulative price level after each month, as built by `priceLevels`. */
+  priceLevel: Float64Array;
+}
+
+export interface WithdrawalOutcome {
+  fundedMonths: number;
+  depletionYear: number | null;
+  depletionMonthInYear: number | null;
+}
+
+/** What `runWithdrawals` writes down as it goes. Both are optional, so the simulations only pay for what they read. */
+export interface WithdrawalRecord {
+  /** Gets one full row per year, year 1 onward. */
+  rows?: YearPoint[];
+  /** Gets the starting portfolio at `balancesStart`, then each year's ending nominal balance at `balancesStart + year`. */
+  balances?: Float64Array;
+  balancesStart?: number;
+}
+
+/**
+ * The monthly cash-flow loop behind every projection and every simulated path. The balance compounds
+ * monthly and the withdrawal comes out at the end of each month. Spending steps up with inflation at the
+ * start of each year. A month counts as funded only if the full withdrawal is covered; the first month
+ * that isn't pays out whatever is left and marks when the money ran out.
+ */
+export function runWithdrawals(
+  { portfolio, spend, years }: Pick<PlanInputs, "portfolio" | "spend" | "years">,
+  { growth, growthStart = 0, priceLevel }: MarketPath,
+  { rows, balances, balancesStart = 0 }: WithdrawalRecord = {}
+): WithdrawalOutcome {
   let balance = portfolio;
   let fundedMonths = 0;
   let depletionYear: number | null = null;
   let depletionMonthInYear: number | null = null;
-
-  let cumulativePriceStartOfYear = 1;
+  if (balances) balances[balancesStart] = portfolio;
 
   for (let year = 1; year <= years; year++) {
+    const monthsBefore = (year - 1) * 12;
+    const monthlyGrowth = growth[growthStart + year - 1];
+    const startPrice = priceLevel[monthsBefore];
+    const target = spend * startPrice;
     const startNominal = balance;
-    const startReal = scenario === "steady"
-      ? startNominal / steadyAnnualPrices ** (year - 1)
-      : startNominal / cumulativePriceStartOfYear;
-
-    const yearRates = getScenarioYearRates(scenario, year, rate, inflation);
-    const monthlyGrowth = scenario === "steady"
-      ? steadyMonthlyGrowth
-      : (1 + yearRates.rate / 100) ** (1 / 12);
-    const annualPrices = scenario === "steady"
-      ? steadyAnnualPrices
-      : 1 + yearRates.inflation / 100;
-
-    const target = scenario === "steady"
-      ? spend * steadyAnnualPrices ** (year - 1)
-      : spend * cumulativePriceStartOfYear;
-
-    const monthlySpendReal = scenario === "steady"
-      ? spend
-      : target / cumulativePriceStartOfYear;
-
-    const withdrawn = { nominal: 0, real: 0 };
-    let nominalGrowthThisYear = 0;
+    let growthNominal = 0;
+    let withdrawnNominal = 0;
+    let withdrawnReal = 0;
     let depletedMonth: number | null = null;
 
     for (let month = 1; month <= 12; month++) {
       const beforeGrowth = balance;
       balance *= monthlyGrowth;
-      nominalGrowthThisYear += balance - beforeGrowth;
+      growthNominal += balance - beforeGrowth;
 
       const payment = Math.min(target, balance);
       if (payment + 0.000001 >= target) {
@@ -251,36 +302,60 @@ export function project({ portfolio, spend, rate, inflation, years }: Assumption
         depletedMonth = month;
       }
       balance -= payment;
-      withdrawn.nominal += payment;
-      const monthPriceDiscount = scenario === "steady"
-        ? steadyAnnualPrices ** (year - 1 + month / 12)
-        : cumulativePriceStartOfYear * annualPrices ** (month / 12);
-      withdrawn.real += payment / monthPriceDiscount;
+      withdrawnNominal += payment;
+      if (rows) withdrawnReal += payment / priceLevel[monthsBefore + month];
     }
 
-    const endPriceDiscount = scenario === "steady"
-      ? steadyAnnualPrices ** year
-      : cumulativePriceStartOfYear * annualPrices;
+    if (balances) balances[balancesStart + year] = balance;
+    if (rows) {
+      const startReal = startNominal / startPrice;
+      const endReal = balance / priceLevel[monthsBefore + 12];
+      rows.push({
+        year,
+        startBalance: { nominal: startNominal, real: startReal },
+        // Spending keeps pace with the price level, so its buying power stays at the starting amount.
+        monthlySpend: { nominal: target, real: spend },
+        growth: { nominal: growthNominal, real: endReal - startReal + withdrawnReal },
+        withdrawn: { nominal: withdrawnNominal, real: withdrawnReal },
+        balance: { nominal: balance, real: endReal },
+        depletedMonth
+      });
+    }
+  }
 
-    const endReal = balance / endPriceDiscount;
-    const realGrowthThisYear = endReal - startReal + withdrawn.real;
+  return { fundedMonths, depletionYear, depletionMonthInYear };
+}
 
-    total.nominal += withdrawn.nominal;
-    total.real += withdrawn.real;
-    totalGrowth.nominal += nominalGrowthThisYear;
-    totalGrowth.real += realGrowthThisYear;
+/** The deterministic market for a scenario: the market return every year, except a stress scenario's fixed opening years. */
+function scenarioMarket({ rate, inflation, years }: PlanInputs, scenario: ScenarioKey): MarketPath {
+  const growth = new Float64Array(years);
+  for (let year = 1; year <= years; year++) {
+    growth[year - 1] = (1 + (scenarioReturn(scenario, year) ?? rate) / 100) ** (1 / 12);
+  }
+  return { growth, priceLevel: priceLevels(inflation, years, scenario) };
+}
 
-    rows.push({
-      year,
-      startBalance: { nominal: startNominal, real: startReal },
-      monthlySpend: { nominal: target, real: monthlySpendReal },
-      growth: { nominal: nominalGrowthThisYear, real: realGrowthThisYear },
-      withdrawn,
-      balance: { nominal: balance, real: endReal },
-      depletedMonth
-    });
+export function project(values: PlanInputs, scenario: ScenarioKey = "steady") {
+  const { portfolio, spend, years } = values;
+  const rows: YearPoint[] = [{
+    year: 0,
+    startBalance: { nominal: portfolio, real: portfolio },
+    monthlySpend: { nominal: spend, real: spend },
+    growth: { nominal: 0, real: 0 },
+    balance: { nominal: portfolio, real: portfolio },
+    withdrawn: { nominal: 0, real: 0 },
+    depletedMonth: null
+  }];
+  const { fundedMonths, depletionYear, depletionMonthInYear } = runWithdrawals(values, scenarioMarket(values, scenario), { rows });
 
-    cumulativePriceStartOfYear = endPriceDiscount;
+  const total = { nominal: 0, real: 0 };
+  const totalGrowth = { nominal: 0, real: 0 };
+  for (let year = 1; year <= years; year++) {
+    const row = rows[year];
+    total.nominal += row.withdrawn.nominal;
+    total.real += row.withdrawn.real;
+    totalGrowth.nominal += row.growth.nominal;
+    totalGrowth.real += row.growth.real;
   }
 
   return {
@@ -304,7 +379,7 @@ export interface RuleComparisonProjections {
   rule3MonthlySpend: number;
 }
 
-export function projectRuleComparison(values: Assumptions, scenario: ScenarioKey = "steady"): RuleComparisonProjections {
+export function projectRuleComparison(values: PlanInputs, scenario: ScenarioKey = "steady"): RuleComparisonProjections {
   const rule4MonthlySpend = (values.portfolio * 0.04) / 12;
   const rule3MonthlySpend = (values.portfolio * 0.03) / 12;
   return {
@@ -320,6 +395,7 @@ const PARAM_MAP: Record<InputKey, string> = {
   portfolio: "p",
   spend: "s",
   rate: "r",
+  volatility: "v",
   inflation: "i",
   years: "y"
 };
@@ -328,6 +404,7 @@ export function parseUrlState(search: string): {
   values: Assumptions;
   basis?: Basis;
   scenario?: ScenarioKey;
+  seed?: number;
 } {
   const params = new URLSearchParams(search);
   const values: Assumptions = { ...defaults };
@@ -347,11 +424,16 @@ export function parseUrlState(search: string): {
   const scenario = validScenarios.includes(rawScenario as ScenarioKey)
     ? (rawScenario as ScenarioKey)
     : undefined;
+  // The simulation seed is any whole number that fits in 32 bits.
+  const rawSeed = params.get("seed");
+  const seed = rawSeed !== null && /^\d{1,10}$/.test(rawSeed) && Number(rawSeed) <= 0xffff_ffff
+    ? Number(rawSeed)
+    : undefined;
 
-  return { values, basis, scenario };
+  return { values, basis, scenario, seed };
 }
 
-export function buildUrlSearch(values: Assumptions, basis: Basis, scenario: ScenarioKey): string {
+export function buildUrlSearch(values: Assumptions, basis: Basis, scenario: ScenarioKey, seed: number): string {
   const params = new URLSearchParams();
   (Object.keys(PARAM_MAP) as InputKey[]).forEach(key => {
     params.set(PARAM_MAP[key], String(values[key]));
@@ -359,6 +441,8 @@ export function buildUrlSearch(values: Assumptions, basis: Basis, scenario: Scen
   // Always written: a missing basis reads as the app's default (today's dollars).
   params.set("basis", basis);
   if (scenario !== "steady") params.set("scenario", scenario);
+  // Always written too, so a shared link replays the same simulated markets.
+  params.set("seed", String(seed));
   return "?" + params.toString();
 }
 

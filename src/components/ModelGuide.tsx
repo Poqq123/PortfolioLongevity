@@ -110,6 +110,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 Even if markets average 8% a year over the long run, a crash in <b>years 1–2</b> hurts far more than one later on. Selling while prices are down permanently reduces the shares left to recover.
               </dd>
+              <dt><i className="key key-band" aria-hidden="true" />Volatility, success rate and the shaded band</dt>
+              <dd>
+                Real markets don’t return the same amount every year. <b>Volatility</b> is how far yearly returns typically swing from the average. The simulator replays your plan through <b>1,000 random markets</b> with that volatility. The <b>success rate</b> is the share of them in which the money lasts your whole horizon. On the chart, the shaded band covers the middle 80% of those balances each year, and the dotted line is the median. Use <b>New draw</b> to try a different set of random markets.
+              </dd>
             </dl>
           ) : (
             <dl className="guide-list">
@@ -128,6 +132,14 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Counting longevity</dt>
               <dd>
                 Longevity counts the months in which your full withdrawal is covered. When the balance can no longer cover a month, the simulator pays out what’s left and marks that year and month as the point the money runs out.
+              </dd>
+              <dt>Simulated markets: Market return is the compound (geometric) average</dt>
+              <dd>
+                Each simulation draws every year’s return from a lognormal distribution, <code>ln(1 + R) ~ Normal(ln(1 + r), σ²)</code>. So <b>Market return</b> <code>r</code> is the <b>geometric</b> (compound) average, not the arithmetic one. It is the median year, and the rate a typical path compounds at: the same rate the steady projection uses. <code>σ</code> is set so that yearly returns have exactly the standard deviation you enter as <b>Volatility</b> <code>v</code>: <code>e^σ² = (1 + √(1 + 4v² ÷ (1 + r)²)) ÷ 2</code>. The simple (arithmetic) average comes out higher: about 8.7% at an 8% market return and 12% volatility. At 0% volatility, every simulation matches the steady projection exactly.
+              </dd>
+              <dt>Success rate and percentile band</dt>
+              <dd>
+                Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
               </dd>
             </dl>
           )}

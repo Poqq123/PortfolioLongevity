@@ -18,6 +18,16 @@ export function formatLasts(fundedMonths: number, horizonYears: number): string 
   return isFullHorizon(fundedMonths, horizonYears) ? `${horizonYears}+ yrs` : formatSpan(fundedMonths);
 }
 
+/** A success rate (0–1) as a whole percentage that never rounds to a certainty: "84%", ">99%", "<1%". */
+export function formatSuccess(rate: number): string {
+  if (rate >= 1) return "100%";
+  if (rate <= 0) return "0%";
+  const percent = Math.round(rate * 100);
+  if (percent >= 100) return ">99%";
+  if (percent <= 0) return "<1%";
+  return `${percent}%`;
+}
+
 /** A signed percentage with a true minus sign: "+4.9%", "−1.2%". */
 export function signedPercent(value: number, digits = 1): string {
   return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(digits)}%`;
