@@ -88,7 +88,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
             <dl className="guide-list">
               <dt><i className="key key-custom" aria-hidden="true" />Your plan (blue line)</dt>
               <dd>
-                Your own monthly spending from the inputs. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power.
+                Your own monthly spending from the inputs. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power. With guardrails on, it can also be cut or raised, as described below.
               </dd>
               <dt><i className="key key-rule4" aria-hidden="true" />Standard 4% rule (teal line)</dt>
               <dd>
@@ -104,11 +104,15 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Max sustainable spend and keeping buying power</dt>
               <dd>
-                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon if returns arrive steadily. <b>Keep buying power</b> spends only the after-inflation gains, so with steady returns your starting portfolio never shrinks in real terms. With a market scenario selected, both are worked out for that scenario, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way. Both follow one fixed path through the markets, so when returns swing they run out far more often. Each shortcut shows its success rate in the simulated markets.
+                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon if returns arrive steadily. <b>Keep buying power</b> spends only the after-inflation gains, so with steady returns your starting portfolio never shrinks in real terms. With a market scenario selected, both are worked out for that scenario, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way. Both follow one fixed path through the markets, so when returns swing they run out far more often. Each shortcut shows its success rate in the simulated markets. With guardrails on, every shortcut is worked out with them.
               </dd>
               <dt>90% success</dt>
               <dd>
                 The highest monthly budget that lasts your whole horizon in at least <b>9 of every 10</b> simulated markets. It allows for good and bad years, so it usually sits well below max sustainable, and it shifts a little with each <b>New draw</b>.
+              </dd>
+              <dt>Guardrails (flexible spending)</dt>
+              <dd>
+                With <b>Guardrails</b> on, your spending responds to the markets instead of only rising with inflation. Once a year it compares your <b>withdrawal rate</b> (a year’s spending divided by what’s left) with where it started. If the rate has climbed more than 20% above its start, spending drops 10%; if it has fallen more than 20% below, spending rises 10%. After a year in which the markets lost money, the next inflation raise is skipped. The <b>deepest cut</b> sets a floor: spending never falls further than that below where it started, in today’s dollars. The success rate then counts the markets where the money lasts with spending at or above that floor, and the summary says how often the guardrails trim your spending and how often they cut it all the way to the floor. Being willing to cut usually lets you start higher at the same success rate.
               </dd>
               <dt>Sequence-of-returns risk (market scenarios)</dt>
               <dd>
@@ -131,7 +135,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Annual inflation step-ups</dt>
               <dd>
-                Monthly spending is constant during year 1. At the start of each later year, all three strategies raise their withdrawal by that year’s inflation rate to keep the same buying power.
+                Monthly spending is constant during year 1. At the start of each later year, all three strategies raise their withdrawal by that year’s inflation rate to keep the same buying power. With guardrails on, they can skip that raise or change the spending, as described below.
               </dd>
               <dt>Counting longevity</dt>
               <dd>
@@ -144,6 +148,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Success rate and percentile band</dt>
               <dd>
                 Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+              </dd>
+              <dt>Guardrails</dt>
+              <dd>
+                The Guyton–Klinger decision rules (2006), with a floor added. At the start of each year from year 2, the <b>withdrawal rate</b> is that year’s monthly spending times 12 divided by the balance, compared with the starting rate. In order: (1) if last year’s market return was negative and the rate is above its start, the inflation raise is skipped; (2) a rate more than <code>1.2×</code> its start cuts spending 10%, except in the final 15 years, and a rate below <code>0.8×</code> its start raises it 10%; (3) spending never falls below <code>(1 − deepest cut) × starting spend</code> in today’s dollars. All three strategies follow the same guardrails, in the steady projection, the stress scenarios and every simulated path. Each path’s spending then depends on its own balance, so the per-path formula above no longer applies. Instead, the <b>90% success</b> shortcut is found by bisection over the starting spend, checked against every path, and each shortcut’s success rate comes from running every path. Because cuts start at fixed thresholds, a slightly higher starting spend occasionally fares better on a path, so the success rate can wobble by a fraction of a point as spending changes.
               </dd>
             </dl>
           )}

@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { compactMoney, currency, type Basis, type ScenarioDefinition } from "../lib/projection";
+import { compactMoney, currency, type Basis, type Guardrails, type ScenarioDefinition } from "../lib/projection";
 import { formatLasts, formatSuccess, isFullHorizon } from "../lib/format";
 
 export interface StrategyRow {
@@ -19,11 +19,13 @@ interface Props {
   basis: Basis;
   /** The market the Lasts and Ending balance columns assume. */
   scenario: ScenarioDefinition;
+  /** The guardrails every strategy follows, or null when spending is fixed. */
+  guardrails: Guardrails | null;
   /** How many simulated markets the success rates come from. */
   paths: number;
 }
 
-export function Comparison({ rows, horizonYears, basis, scenario, paths }: Props) {
+export function Comparison({ rows, horizonYears, basis, scenario, guardrails, paths }: Props) {
   const market = scenario.key === "steady" ? "assume steady returns" : `follow the ${scenario.shortLabel.toLowerCase()} scenario`;
   return (
     <section className="card compare-card" aria-labelledby="compare-title">
@@ -31,9 +33,11 @@ export function Comparison({ rows, horizonYears, basis, scenario, paths }: Props
         <div>
           <h2 id="compare-title">Strategy comparison</h2>
           <p className="card-sub">
-            Same markets, same horizon. Only the spending changes. Lasts and ending balance {market}, in{" "}
-            {basis === "real" ? "today’s" : "future"} dollars. Success rate is the share of the same{" "}
-            {paths.toLocaleString("en-US")} simulated markets that last all {horizonYears} years.
+            {guardrails
+              ? `Same markets, same horizon, same guardrails (cuts of up to ${guardrails.maxCut}%). Only the starting spend changes.`
+              : "Same markets, same horizon. Only the spending changes."}{" "}
+            Lasts and ending balance {market}, in {basis === "real" ? "today’s" : "future"} dollars. Success rate is
+            the share of the same {paths.toLocaleString("en-US")} simulated markets that last all {horizonYears} years.
           </p>
         </div>
       </div>
@@ -43,7 +47,7 @@ export function Comparison({ rows, horizonYears, basis, scenario, paths }: Props
           <thead>
             <tr>
               <th scope="col">Strategy</th>
-              <th scope="col" className="col-wide">Monthly spend</th>
+              <th scope="col" className="col-wide">{guardrails ? "Starting spend" : "Monthly spend"}</th>
               <th scope="col" className="col-wide">Withdrawal rate</th>
               <th scope="col">Lasts</th>
               <th scope="col">

@@ -6,11 +6,15 @@ import {
   inputConfig,
   inputs,
   parseUrlState,
+  priceLevels,
   project,
   projectRuleComparison,
   rowsToCsv,
+  runWithdrawals,
   scenarios,
-  type ScenarioKey
+  type Guardrails,
+  type ScenarioKey,
+  type YearPoint
 } from "./projection";
 
 describe("portfolio projection", () => {
@@ -187,6 +191,105 @@ describe("portfolio projection", () => {
     expect(parseUrlState("?seed=4294967295").seed).toBe(4_294_967_295);
     for (const bad of ["-1", "1.5", "abc", "4294967296", "", "1e3", "12345678901"]) {
       expect(parseUrlState(`?seed=${bad}`).seed).toBeUndefined();
+    }
+  });
+
+  it("carries guardrails in links only when they're on, and keeps the deepest cut on the slider", () => {
+    const search = buildUrlSearch(defaults, "real", "steady", 1, { maxCut: 35 });
+    expect(search).toContain("cut=35");
+    expect(parseUrlState(search).guardrails).toEqual({ maxCut: 35 });
+    expect(buildUrlSearch(defaults, "real", "steady", 1)).not.toContain("cut");
+    // Links made before guardrails existed, or without them, keep spending fixed.
+    expect(parseUrlState("?p=2500000&s=10500").guardrails).toBeUndefined();
+    for (const bad of ["", "abc", "  "]) expect(parseUrlState(`?cut=${bad}`).guardrails).toBeUndefined();
+    expect(parseUrlState("?cut=99").guardrails).toEqual({ maxCut: 50 });
+    expect(parseUrlState("?cut=0").guardrails).toEqual({ maxCut: 5 });
+    expect(parseUrlState("?cut=22").guardrails).toEqual({ maxCut: 20 });
+  });
+});
+
+describe("guardrails", () => {
+  // $1M at $4,000/mo: a 4.8% starting withdrawal rate, with 3% inflation.
+  const plan = { portfolio: 1_000_000, spend: 4_000 };
+
+  /** Runs the plan through markets that earn `returns` (percent) in successive years. */
+  function run(returns: number[], guardrails: Guardrails | null = { maxCut: 20 }) {
+    const years = returns.length;
+    const growth = Float64Array.from(returns, rate => (1 + rate / 100) ** (1 / 12));
+    const rows: YearPoint[] = [];
+    const outcome = runWithdrawals({ ...plan, years, guardrails }, { growth, priceLevel: priceLevels(3, years, "steady") }, { rows });
+    // rows[0] is year 1.
+    return { rows, outcome, nominal: rows.map(row => row.monthlySpend.nominal), real: rows.map(row => row.monthlySpend.real) };
+  }
+
+  it("change nothing when markets keep the withdrawal rate near where it started", () => {
+    // 8% a year about covers spending plus inflation, so the rate barely moves in 30 years.
+    const steady = Array(30).fill(8);
+    const fixed = run(steady, null);
+    const flexible = run(steady);
+    expect(flexible.rows).toEqual(fixed.rows);
+    expect(flexible.outcome).toEqual(fixed.outcome);
+    expect(fixed.outcome.lowestSpend).toBe(1);
+  });
+
+  it("skip the inflation raise after a losing year when the withdrawal rate is above where it started", () => {
+    // A 1% loss lifts the rate to about 5.2%, above the start but short of the 5.76% that calls for a cut.
+    const { nominal, real } = run([-1, 7, 7, 7, 7]);
+    expect(nominal[1]).toBeCloseTo(nominal[0], 9);
+    expect(real[1]).toBeCloseTo(4_000 / 1.03, 6);
+    // The next good year brings the inflation raise back, from the lower level.
+    expect(nominal[2]).toBeCloseTo(nominal[1] * 1.03, 6);
+  });
+
+  it("cut spending 10% when the withdrawal rate climbs more than 20% above where it started", () => {
+    // A 20% loss lifts the rate to about 6.4%: the raise is skipped and spending is cut. The horizon is
+    // 30 years, since there are no cuts in the final 15.
+    const { nominal, real } = run([-20, ...Array(29).fill(7)]);
+    expect(nominal[1]).toBeCloseTo(nominal[0] * 0.9, 9);
+    expect(real[1]).toBeCloseTo((4_000 * 0.9) / 1.03, 6);
+  });
+
+  it("raise spending 10% when the withdrawal rate falls more than 20% below where it started", () => {
+    // A 40% gain drops the rate to about 3.7%.
+    const { nominal } = run([40, 7, 7, 7, 7]);
+    expect(nominal[1]).toBeCloseTo(4_000 * 1.03 * 1.1, 6);
+  });
+
+  it("never cut below the deepest cut, and report how low spending went", () => {
+    const crash = [-20, -20, -20, -20, -20, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7];
+    for (const maxCut of [10, 20, 35]) {
+      const { real, outcome } = run(crash, { maxCut });
+      const floor = 4_000 * (1 - maxCut / 100);
+      real.forEach(amount => expect(amount).toBeGreaterThanOrEqual(floor - 1e-9));
+      expect(Math.min(...real)).toBeCloseTo(floor, 9);
+      expect(outcome.lowestSpend).toBeCloseTo(1 - maxCut / 100, 12);
+    }
+  });
+
+  it("make no cuts in the final 15 years", () => {
+    // Twenty years of losses: cuts can come in years 2 to 5 only. After that, spending still skips
+    // inflation raises, so it stays flat in future dollars (or rises once it sits on the floor), but never falls.
+    const { nominal } = run(Array(20).fill(-15), { maxCut: 50 });
+    expect(nominal[1]).toBeLessThan(nominal[0]);
+    for (let year = 6; year <= 20; year++) {
+      expect(nominal[year - 1]).toBeGreaterThanOrEqual(nominal[year - 2] * (1 - 1e-12));
+    }
+  });
+
+  it("work out spend limits that hold with guardrails, and allow more than fixed spending", () => {
+    const guardrails = { maxCut: 20 };
+    for (const { key } of scenarios) {
+      const fixed = calculateBenchmarks(defaults, key);
+      const flexible = calculateBenchmarks(defaults, key, guardrails);
+      const best = Math.floor(flexible.maxSustainableSpend);
+      expect(project({ ...defaults, spend: best }, key, guardrails).fullyFunded).toBe(true);
+      expect(project({ ...defaults, spend: best + 1 }, key, guardrails).fullyFunded).toBe(false);
+      expect(best).toBeGreaterThan(Math.floor(fixed.maxSustainableSpend));
+
+      const endReal = (spend: number) => project({ ...defaults, spend }, key, guardrails).rows[defaults.years].balance.real;
+      const preserve = Math.floor(flexible.capitalPreservingSpend);
+      expect(endReal(preserve)).toBeGreaterThanOrEqual(defaults.portfolio);
+      expect(endReal(preserve + 1)).toBeLessThan(defaults.portfolio);
     }
   });
 });

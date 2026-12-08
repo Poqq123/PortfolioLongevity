@@ -19,6 +19,14 @@ interface SimulationSummary {
   worstDecileMonths: number;
 }
 
+interface GuardrailSummary {
+  /** The deepest cut allowed, in percent. */
+  maxCut: number;
+  /** Share of simulated markets in which the guardrails ever trim spending, and in which they cut it to the floor. */
+  trimmed: number;
+  atFloor: number;
+}
+
 interface Props {
   horizonYears: number;
   basis: Basis;
@@ -29,6 +37,8 @@ interface Props {
   plan: StrategySummary & { fullyFunded: boolean };
   rule4: StrategySummary;
   rule3: StrategySummary;
+  /** Null when spending is fixed. */
+  guardrails: GuardrailSummary | null;
   simulation: SimulationSummary;
   /** Draws a fresh set of simulated markets. */
   onRedraw: () => void;
@@ -43,6 +53,7 @@ export function Outlook({
   plan,
   rule4,
   rule3,
+  guardrails,
   simulation,
   onRedraw
 }: Props) {
@@ -64,10 +75,23 @@ export function Outlook({
 
   const scenarioActive = scenario.key !== "steady";
   const market = scenarioActive ? `in the ${scenario.shortLabel.toLowerCase()} scenario` : "with steady returns";
-  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo (${withdrawalRate.toFixed(2)}% a year) ${market}`;
+  const rule = guardrails ? (scenarioActive ? " with guardrails" : " and guardrails") : "";
+  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo${guardrails ? " to start" : ""} (${withdrawalRate.toFixed(2)}% a year) ${market}${rule}`;
   const summary = plan.fullyFunded
     ? `${spendPhrase}, your portfolio covers all ${horizonYears} years and ends with ${compactMoney(plan.endingBalance)} in ${dollars}. The 4% rule would finish with ${compactMoney(rule4.endingBalance)}, the 3% rule with ${compactMoney(rule3.endingBalance)}.`
     : `${spendPhrase}, the money runs out ${formatSpan(horizonMonths - plan.fundedMonths)} before your ${horizonYears}-year horizon. The 4% rule (${currency(Math.round(rule4.monthlySpend))}/mo) lasts ${lasts(rule4)}; the 3% rule (${currency(Math.round(rule3.monthlySpend))}/mo) lasts ${lasts(rule3)}.`;
+
+  // What flexibility costs: how often the guardrails trim spending in the simulations, and how often all the way.
+  let guardrailNote = "";
+  if (guardrails) {
+    const floor = currency(Math.round(plan.monthlySpend * (1 - guardrails.maxCut / 100)));
+    guardrailNote = guardrails.trimmed === 0
+      ? " The guardrails never need to trim your spending in the simulated markets."
+      : ` The guardrails trim your spending in ${formatSuccess(guardrails.trimmed)} of the simulated markets` +
+        (guardrails.atFloor > 0
+          ? ` and cut it to the floor (${floor}/mo in today’s dollars) in ${formatSuccess(guardrails.atFloor)}.`
+          : `, never down to the floor (${floor}/mo in today’s dollars).`);
+  }
   const worstDecile = simulation.worstDecileMonths < horizonMonths
     ? ` In the worst 1 in 10 simulated markets, the money runs out within ${formatSpan(simulation.worstDecileMonths)}.`
     : "";
@@ -127,6 +151,7 @@ export function Outlook({
             </p>
             <p className="figure-caption">
               {scenarioActive ? `With the ${scenario.shortLabel.toLowerCase()} scenario` : "With steady returns"}
+              {guardrails && " and guardrails"}
             </p>
           </div>
 
@@ -163,7 +188,7 @@ export function Outlook({
           </div>
         </div>
 
-        <p className="outlook-summary">{summary}{worstDecile}</p>
+        <p className="outlook-summary">{summary}{guardrailNote}{worstDecile}</p>
       </div>
     </section>
   );

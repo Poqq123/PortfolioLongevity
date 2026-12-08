@@ -1,15 +1,20 @@
 import {
+  highestSpend,
   inputs,
   priceLevels,
   runWithdrawals,
   scenarioReturn,
   type Assumptions,
   type Basis,
+  type Guardrails,
   type ScenarioKey
 } from "./projection";
 
 /** How many market paths each simulation runs. */
 export const SIMULATION_PATHS = 1_000;
+
+/** The success rate the odds-based spend shortcut aims for. */
+export const SUCCESS_TARGET = 0.9;
 
 /** The seed used until someone draws new markets. Links carry the seed, so they replay the same paths. */
 export const DEFAULT_SEED = 1;
@@ -117,6 +122,8 @@ export interface SimulationRun {
   /** Each path's nominal balance by year (path p, year y at `p × (years + 1) + y`), when recorded. */
   balances: Float64Array | null;
   priceLevel: Float64Array;
+  /** With guardrails, how low each path's spending went before its money ran out, as a share of the starting spend. */
+  lowestSpend: Float64Array | null;
 }
 
 /** Runs one spending plan through every simulated path, using the same monthly loop as `project()`. */
@@ -124,12 +131,13 @@ export function runSimulation(
   markets: SimulatedMarkets,
   portfolio: number,
   spend: number,
-  { recordBalances = false } = {}
+  { recordBalances = false, guardrails = null }: { recordBalances?: boolean; guardrails?: Guardrails | null } = {}
 ): SimulationRun {
   const { paths, years, growth, priceLevel } = markets;
-  const plan = { portfolio, spend, years };
+  const plan = { portfolio, spend, years, guardrails };
   const fundedMonths = new Int32Array(paths);
   const balances = recordBalances ? new Float64Array(paths * (years + 1)) : null;
+  const lowestSpend = guardrails ? new Float64Array(paths) : null;
   let successes = 0;
 
   for (let path = 0; path < paths; path++) {
@@ -139,10 +147,92 @@ export function runSimulation(
       balances ? { balances, balancesStart: path * (years + 1) } : undefined
     );
     fundedMonths[path] = outcome.fundedMonths;
+    if (lowestSpend) lowestSpend[path] = outcome.lowestSpend;
     if (outcome.fundedMonths === years * 12) successes++;
   }
 
-  return { paths, years, successRate: successes / paths, fundedMonths, balances, priceLevel };
+  return { paths, years, successRate: successes / paths, fundedMonths, balances, priceLevel, lowestSpend };
+}
+
+/**
+ * The highest whole-dollar monthly spend whose success rate is at least `target` (0 to 1), searched by
+ * running the paths. Guardrails make each path's spending depend on its own balance, so the per-path
+ * formula behind `spendForSuccess` doesn't apply. The answer always reaches the target and a dollar more
+ * doesn't, checked against full runs.
+ */
+export function searchSpendForSuccess(
+  markets: SimulatedMarkets,
+  portfolio: number,
+  target: number,
+  guardrails: Guardrails | null
+): number {
+  const { paths, years, growth, priceLevel } = markets;
+  const needed = Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
+  const horizon = years * 12;
+  const lasts = (path: number, spend: number) =>
+    runWithdrawals({ portfolio, spend, years, guardrails }, { growth, growthStart: path * years, priceLevel })
+      .fundedMonths === horizon;
+
+  // Bisection that only reruns the paths still in doubt. A path that lasts at some spend should last at
+  // any lower one, so a path that lasts at the top of the range lasts across all of it (`sure`), and one
+  // that runs out at the bottom runs out across all of it (dropped).
+  let low = 0; // reaches the target: every path lasts at $0
+  let high = Math.ceil(portfolio); // doesn't: spending the whole portfolio in a month runs out in the second
+  let sure = 0;
+  let open = Array.from({ length: paths }, (_, path) => path);
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    const lastsAtMid: number[] = [];
+    const runsOutAtMid: number[] = [];
+    let next = 0;
+    // Stop once the answer at `mid` is certain; the paths not run yet stay in doubt.
+    while (
+      next < open.length &&
+      sure + lastsAtMid.length < needed &&
+      sure + lastsAtMid.length + open.length - next >= needed
+    ) {
+      const path = open[next++];
+      (lasts(path, mid) ? lastsAtMid : runsOutAtMid).push(path);
+    }
+    const notRun = open.slice(next);
+    if (sure + lastsAtMid.length >= needed) {
+      low = mid;
+      open = lastsAtMid.concat(notRun);
+    } else {
+      high = mid;
+      sure += lastsAtMid.length;
+      open = runsOutAtMid.concat(notRun);
+    }
+  }
+
+  // Check the answer with every path, in case some path breaks the rule that spending more never helps,
+  // and fall back to a plain search over full runs if one did.
+  const reachesTarget = (spend: number) => {
+    let funded = 0;
+    for (let path = 0; path < paths; path++) {
+      if (lasts(path, spend)) {
+        if (++funded >= needed) return true;
+      } else if (path + 1 - funded > paths - needed) {
+        return false;
+      }
+    }
+    return false;
+  };
+  if (reachesTarget(low) && !reachesTarget(low + 1)) return low;
+  return highestSpend(reachesTarget, portfolio);
+}
+
+/** With guardrails, the share of paths whose spending was ever trimmed, and the share cut all the way to the floor. */
+export function spendingCuts(run: SimulationRun, guardrails: Guardrails): { trimmed: number; atFloor: number } {
+  if (!run.lowestSpend) throw new Error("spendingCuts needs a run made with guardrails.");
+  const floor = 1 - guardrails.maxCut / 100;
+  let trimmed = 0;
+  let atFloor = 0;
+  for (const lowest of run.lowestSpend) {
+    if (lowest < 1 - 1e-9) trimmed++;
+    if (lowest <= floor + 1e-9) atFloor++;
+  }
+  return { trimmed: trimmed / run.paths, atFloor: atFloor / run.paths };
 }
 
 /**

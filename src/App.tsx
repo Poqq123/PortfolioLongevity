@@ -12,13 +12,16 @@ import {
   buildUrlSearch,
   calculateBenchmarks,
   defaults,
+  maxCutInput,
   parseUrlState,
   project,
   projectRuleComparison,
   rowsToCsv,
   scenarios,
+  shortcutSpends,
   type Assumptions,
   type Basis,
+  type Guardrails,
   type ScenarioKey,
   type YearPoint
 } from "./lib/projection";
@@ -29,8 +32,13 @@ import {
   fundedMonthsPercentile,
   randomSeed,
   runSimulation,
+  searchSpendForSuccess,
   simulateMarkets,
   SIMULATION_PATHS,
+  spendForSuccess,
+  spendingCuts,
+  SUCCESS_TARGET,
+  successAt,
   sustainableSpends
 } from "./lib/simulation";
 import { formatLasts, formatSuccess, successVerdict } from "./lib/format";
@@ -59,23 +67,27 @@ export default function App() {
   const [basis, setBasis] = useState<Basis>(initialUrlState.basis ?? "real");
   const [scenario, setScenario] = useState<ScenarioKey>(initialUrlState.scenario ?? "steady");
   const [seed, setSeed] = useState<number>(initialUrlState.seed ?? DEFAULT_SEED);
+  // The deepest cut is kept while guardrails are off, so switching them back on restores it.
+  const [flexible, setFlexible] = useState(initialUrlState.guardrails !== undefined);
+  const [maxCut, setMaxCut] = useState<number>(initialUrlState.guardrails?.maxCut ?? maxCutInput.initial);
+  const guardrails = useMemo<Guardrails | null>(() => (flexible ? { maxCut } : null), [flexible, maxCut]);
   const [view, setView] = useState<View>("chart");
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const search = buildUrlSearch(values, basis, scenario, seed);
+    const search = buildUrlSearch(values, basis, scenario, seed, guardrails);
     window.history.replaceState(null, "", window.location.pathname + search);
-  }, [values, basis, scenario, seed]);
+  }, [values, basis, scenario, seed, guardrails]);
 
-  const comparison = useMemo(() => projectRuleComparison(values, scenario), [values, scenario]);
+  const comparison = useMemo(() => projectRuleComparison(values, scenario, guardrails), [values, scenario, guardrails]);
   const { custom: projection, rule4, rule3, rule4MonthlySpend, rule3MonthlySpend } = comparison;
   const baselineProjection = useMemo(
-    () => (scenario === "steady" ? projection : project(values, "steady")),
-    [values, scenario, projection]
+    () => (scenario === "steady" ? projection : project(values, "steady", guardrails)),
+    [values, scenario, guardrails, projection]
   );
-  const benchmarks = useMemo(() => calculateBenchmarks(values, scenario), [values, scenario]);
+  const benchmarks = useMemo(() => calculateBenchmarks(values, scenario, guardrails), [values, scenario, guardrails]);
 
   // Simulations, memoized in layers so a slider only redoes the steps that depend on it:
   // the draws change with the seed, the markets with returns, inflation, horizon or scenario,
@@ -86,18 +98,42 @@ export default function App() {
     () => simulateMarkets(draws, { rate, volatility, inflation, years }, scenario),
     [draws, rate, volatility, inflation, years, scenario]
   );
-  const planRun = useMemo(() => runSimulation(markets, portfolio, spend, { recordBalances: true }), [markets, portfolio, spend]);
+  const planRun = useMemo(
+    () => runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails }),
+    [markets, portfolio, spend, guardrails]
+  );
   const planBands = useMemo(() => balanceBands(planRun), [planRun]);
   const worstDecileMonths = useMemo(() => fundedMonthsPercentile(planRun, 0.1), [planRun]);
+  const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
   const ruleSuccess = useMemo(
     () => ({
-      rule4: runSimulation(markets, portfolio, rule4MonthlySpend).successRate,
-      rule3: runSimulation(markets, portfolio, rule3MonthlySpend).successRate
+      rule4: runSimulation(markets, portfolio, rule4MonthlySpend, { guardrails }).successRate,
+      rule3: runSimulation(markets, portfolio, rule3MonthlySpend, { guardrails }).successRate
     }),
-    [markets, portfolio, rule4MonthlySpend, rule3MonthlySpend]
+    [markets, portfolio, rule4MonthlySpend, rule3MonthlySpend, guardrails]
   );
-  // Each path's highest sustainable spend, ascending: the spend shortcuts read their odds from it.
-  const sustainable = useMemo(() => sustainableSpends(markets, portfolio).sort(), [markets, portfolio]);
+
+  // With fixed spending, each path's highest sustainable spend (ascending) gives any spend's odds at once.
+  // Guardrails make every path's spending depend on its own balance, so then the paths are run instead.
+  const sustainable = useMemo(
+    () => (guardrails ? null : sustainableSpends(markets, portfolio).sort()),
+    [guardrails, markets, portfolio]
+  );
+  const successSpend = useMemo(
+    () =>
+      sustainable
+        ? spendForSuccess(sustainable, SUCCESS_TARGET)
+        : searchSpendForSuccess(markets, portfolio, SUCCESS_TARGET, guardrails),
+    [sustainable, markets, portfolio, guardrails]
+  );
+  // The odds beside each spend shortcut, worked out only when a shortcut's amount changes.
+  const { rule3: rule3Shortcut, rule4: rule4Shortcut, preserve: preserveShortcut, max: maxShortcut } = shortcutSpends(benchmarks);
+  const shortcutOdds = useMemo(() => {
+    const odds = (amount: number) =>
+      sustainable ? successAt(sustainable, amount) : runSimulation(markets, portfolio, amount, { guardrails }).successRate;
+    const amounts = [successSpend, rule3Shortcut, rule4Shortcut, preserveShortcut, maxShortcut];
+    return new Map(amounts.map(amount => [amount, odds(amount)]));
+  }, [sustainable, markets, portfolio, guardrails, successSpend, rule3Shortcut, rule4Shortcut, preserveShortcut, maxShortcut]);
 
   const { fundedMonths, fullyFunded, rows, depletionYear } = projection;
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
@@ -160,6 +196,8 @@ export default function App() {
     setScenario("steady");
     setBasis("real");
     setSeed(DEFAULT_SEED);
+    setFlexible(false);
+    setMaxCut(maxCutInput.initial);
   };
 
   const scrollToResults = () => {
@@ -204,8 +242,14 @@ export default function App() {
           <Inputs
             values={values}
             benchmarks={benchmarks}
-            sustainableSpends={sustainable}
+            successSpend={successSpend}
+            odds={shortcutOdds}
+            paths={SIMULATION_PATHS}
             scenario={activeScenario}
+            flexible={flexible}
+            maxCut={maxCut}
+            onFlexibleChange={setFlexible}
+            onMaxCutChange={setMaxCut}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
             onReset={handleReset}
             footer={
@@ -271,6 +315,7 @@ export default function App() {
               }}
               rule4={strategies[1]}
               rule3={strategies[2]}
+              guardrails={guardrails && cuts ? { maxCut: guardrails.maxCut, ...cuts } : null}
               simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, worstDecileMonths }}
               onRedraw={() => setSeed(randomSeed())}
             />
@@ -319,6 +364,7 @@ export default function App() {
               horizonYears={values.years}
               basis={basis}
               scenario={activeScenario}
+              guardrails={guardrails}
               paths={SIMULATION_PATHS}
             />
           </div>

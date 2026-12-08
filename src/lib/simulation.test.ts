@@ -16,9 +16,11 @@ import {
   logVolatility,
   mulberry32,
   runSimulation,
+  searchSpendForSuccess,
   simulateMarkets,
   SIMULATION_PATHS,
   spendForSuccess,
+  spendingCuts,
   successAt,
   sustainableSpends
 } from "./simulation";
@@ -248,5 +250,88 @@ describe("spend for a target success rate", () => {
         if (key === "steady") expect(sorted[0]).toBeCloseTo(maxSustainableSpend, 6);
       }
     }
+  });
+});
+
+describe("guardrails in the simulations", () => {
+  it("reproduce project() with guardrails exactly at 0% volatility, in every scenario", () => {
+    const guardrails = { maxCut: 25 };
+    const plans: Assumptions[] = [
+      { ...defaults, volatility: 0 },
+      { ...defaults, volatility: 0, spend: 9_000 },
+      { ...defaults, volatility: 0, spend: 16_000 }
+    ];
+    for (const plan of plans) {
+      for (const { key } of scenarios) {
+        const expected = project(plan, key, guardrails);
+        const markets = simulateMarkets(drawNormals(3, 20), plan, key);
+        const run = runSimulation(markets, plan.portfolio, plan.spend, { recordBalances: true, guardrails });
+        expect(Array.from(run.fundedMonths)).toEqual(Array(20).fill(expected.fundedMonths));
+        expect(balanceBands(run).real.p50).toEqual(expected.rows.map(row => row.balance.real));
+      }
+    }
+  });
+
+  it("give the same results for the same seed", () => {
+    const guardrails = { maxCut: 30 };
+    const markets = simulateMarkets(drawNormals(21), defaults);
+    const first = runSimulation(markets, defaults.portfolio, defaults.spend, { recordBalances: true, guardrails });
+    const second = runSimulation(simulateMarkets(drawNormals(21), defaults), defaults.portfolio, defaults.spend, { recordBalances: true, guardrails });
+    expect(second.fundedMonths).toEqual(first.fundedMonths);
+    expect(second.balances).toEqual(first.balances);
+    expect(second.lowestSpend).toEqual(first.lowestSpend);
+  });
+
+  it("find the spend for a target success rate: it reaches the target and a dollar more doesn't", () => {
+    for (const [values, scenario] of SPEND_CASES) {
+      const markets = simulateMarkets(drawNormals(13), values, scenario);
+      for (const maxCut of [10, 25, 50]) {
+        const guardrails = { maxCut };
+        for (const target of [0.5, 0.9]) {
+          const spend = searchSpendForSuccess(markets, values.portfolio, target, guardrails);
+          expect(Number.isInteger(spend)).toBe(true);
+          expect(runSimulation(markets, values.portfolio, spend, { guardrails }).successRate).toBeGreaterThanOrEqual(target);
+          expect(runSimulation(markets, values.portfolio, spend + 1, { guardrails }).successRate).toBeLessThan(target);
+        }
+      }
+    }
+  });
+
+  it("search to the same answer as the per-path formula when spending is fixed", () => {
+    for (const [values, scenario] of SPEND_CASES) {
+      const markets = simulateMarkets(drawNormals(14), values, scenario);
+      const sorted = sustainableSpends(markets, values.portfolio).sort();
+      for (const target of [0.5, 0.75, 0.9, 1]) {
+        expect(searchSpendForSuccess(markets, values.portfolio, target, null)).toBe(spendForSuccess(sorted, target));
+      }
+    }
+  });
+
+  it("never take spending below the floor, and count how often they cut it", () => {
+    const markets = simulateMarkets(drawNormals(15), defaults);
+    for (const maxCut of [5, 20, 50]) {
+      const guardrails = { maxCut };
+      const run = runSimulation(markets, defaults.portfolio, defaults.spend, { guardrails });
+      const lowest = Array.from(run.lowestSpend ?? []);
+      expect(lowest).toHaveLength(run.paths);
+      lowest.forEach(share => {
+        expect(share).toBeGreaterThanOrEqual(1 - maxCut / 100);
+        expect(share).toBeLessThanOrEqual(1);
+      });
+      const cuts = spendingCuts(run, guardrails);
+      expect(cuts.atFloor).toBeGreaterThan(0);
+      expect(cuts.atFloor).toBeLessThanOrEqual(cuts.trimmed);
+      expect(cuts.trimmed).toBeLessThan(1);
+    }
+    // Without guardrails nothing is recorded.
+    expect(runSimulation(markets, defaults.portfolio, defaults.spend).lowestSpend).toBeNull();
+  });
+
+  it("let the defaults spend more at 90% success than fixed spending", () => {
+    const markets = simulateMarkets(drawNormals(1), defaults);
+    const fixed = spendForSuccess(sustainableSpends(markets, defaults.portfolio).sort(), 0.9);
+    const flexible = searchSpendForSuccess(markets, defaults.portfolio, 0.9, { maxCut: 20 });
+    expect(fixed).toBe(7_670);
+    expect(flexible).toBe(8_945);
   });
 });

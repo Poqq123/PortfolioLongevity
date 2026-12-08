@@ -112,6 +112,31 @@ export const scenarios: readonly ScenarioDefinition[] = [
 
 export const defaults = Object.fromEntries(inputs.map(input => [input.key, input.initial])) as Assumptions;
 
+/**
+ * Flexible spending: Guyton–Klinger guardrails with a floor. Once a year, spending moves against the
+ * withdrawal rate (a year's spending over the balance) when it drifts too far from where it started.
+ */
+export interface Guardrails {
+  /** The deepest cut allowed, in percent below the starting spend in today's dollars. */
+  maxCut: number;
+}
+
+/** The deepest-cut slider. */
+export const maxCutInput = { min: 5, max: 50, step: 5, initial: 20 } as const;
+
+/**
+ * The guardrail settings (Guyton and Klinger, 2006): a withdrawal rate more than 20% above its starting
+ * value cuts spending 10%, one more than 20% below raises it 10%, and there are no cuts in the final 15 years.
+ */
+export const GUARDRAILS = { upper: 1.2, lower: 0.8, step: 0.1, noCutYears: 15 } as const;
+
+/** A deepest cut from a link or a stored value, kept on the slider's range and steps. */
+export function clampMaxCut(rawValue: number): number {
+  const { min, max, step, initial } = maxCutInput;
+  if (!Number.isFinite(rawValue)) return initial;
+  return Math.min(max, Math.max(min, Math.round(rawValue / step) * step));
+}
+
 export const currency = (amount: number) => amount.toLocaleString("en-US", {
   style: "currency", currency: "USD", maximumFractionDigits: 0
 });
@@ -174,7 +199,7 @@ export interface Benchmarks {
  * The highest whole-dollar monthly spend from 0 to `upper` for which `works` holds, or 0 if none
  * does. `works` must hold up to some spend and fail above it: spending more never helps.
  */
-function highestSpend(works: (monthlySpend: number) => boolean, upper: number): number {
+export function highestSpend(works: (monthlySpend: number) => boolean, upper: number): number {
   if (!works(0)) return 0;
   let low = 0;
   let high = Math.ceil(upper);
@@ -187,7 +212,11 @@ function highestSpend(works: (monthlySpend: number) => boolean, upper: number): 
   return low;
 }
 
-export function calculateBenchmarks(values: PlanInputs, scenario: ScenarioKey = "steady"): Benchmarks {
+export function calculateBenchmarks(
+  values: PlanInputs,
+  scenario: ScenarioKey = "steady",
+  guardrails: Guardrails | null = null
+): Benchmarks {
   const { portfolio, spend, rate, inflation, years } = values;
   const r = rate / 100;
   const g = inflation / 100;
@@ -215,11 +244,11 @@ export function calculateBenchmarks(values: PlanInputs, scenario: ScenarioKey = 
     ? (portfolio * (r - g)) / cashFlowFactor
     : 0;
 
-  // The closed forms above assume steady returns. A stress scenario changes returns and inflation
-  // year by year, so search its own projection instead. Spending the whole portfolio every month
-  // fails both tests, which bounds the search.
-  if (scenario !== "steady") {
-    const run = (monthlySpend: number) => project({ ...values, spend: monthlySpend }, scenario);
+  // The closed forms above assume steady returns and fixed spending. A stress scenario changes returns
+  // and inflation year by year, and guardrails change the spending, so search the projection instead.
+  // Spending the whole portfolio every month fails both tests, which bounds the search.
+  if (scenario !== "steady" || guardrails) {
+    const run = (monthlySpend: number) => project({ ...values, spend: monthlySpend }, scenario, guardrails);
     maxSustainableSpend = highestSpend(monthlySpend => run(monthlySpend).fullyFunded, portfolio);
     capitalPreservingSpend = highestSpend(
       monthlySpend => run(monthlySpend).rows[years].balance.real >= portfolio,
@@ -235,6 +264,19 @@ export function calculateBenchmarks(values: PlanInputs, scenario: ScenarioKey = 
     maxSustainableSpend,
     capitalPreservingSpend,
     spendDeltaToSustainable: maxSustainableSpend - spend
+  };
+}
+
+/**
+ * What each spend shortcut built on the benchmarks sets the monthly spend to. The rules round to the
+ * nearest dollar; the limits round down, since a dollar over either of them breaks it.
+ */
+export function shortcutSpends(benchmarks: Benchmarks) {
+  return {
+    rule3: Math.round(benchmarks.conservative3PercentSpend),
+    rule4: Math.round(benchmarks.standard4PercentSpend),
+    preserve: Math.max(0, Math.floor(benchmarks.capitalPreservingSpend)),
+    max: Math.floor(benchmarks.maxSustainableSpend)
   };
 }
 
@@ -292,10 +334,21 @@ export interface MarketPath {
   priceLevel: Float64Array;
 }
 
+/** What a withdrawal plan spends: the starting monthly spend, raised with inflation, and optionally guardrails. */
+export interface SpendingPlan extends Pick<PlanInputs, "portfolio" | "spend" | "years"> {
+  /** Null or missing keeps spending fixed in today's dollars. */
+  guardrails?: Guardrails | null;
+}
+
 export interface WithdrawalOutcome {
   fundedMonths: number;
   depletionYear: number | null;
   depletionMonthInYear: number | null;
+  /**
+   * How low guardrails took spending before the money ran out: the lowest year's monthly spend in today's
+   * dollars, as a share of the starting spend. Always 1 without guardrails.
+   */
+  lowestSpend: number;
 }
 
 /** What `runWithdrawals` writes down as it goes. Both are optional, so the simulations only pay for what they read. */
@@ -310,11 +363,11 @@ export interface WithdrawalRecord {
 /**
  * The monthly cash-flow loop behind every projection and every simulated path. The balance compounds
  * monthly and the withdrawal comes out at the end of each month. Spending steps up with inflation at the
- * start of each year. A month counts as funded only if the full withdrawal is covered; the first month
- * that isn't pays out whatever is left and marks when the money ran out.
+ * start of each year, and guardrails, if any, adjust it then too. A month counts as funded only if the full
+ * withdrawal is covered; the first month that isn't pays out whatever is left and marks when the money ran out.
  */
 export function runWithdrawals(
-  { portfolio, spend, years }: Pick<PlanInputs, "portfolio" | "spend" | "years">,
+  { portfolio, spend, years, guardrails = null }: SpendingPlan,
   { growth, growthStart = 0, priceLevel }: MarketPath,
   { rows, balances, balancesStart = 0 }: WithdrawalRecord = {}
 ): WithdrawalOutcome {
@@ -322,13 +375,41 @@ export function runWithdrawals(
   let fundedMonths = 0;
   let depletionYear: number | null = null;
   let depletionMonthInYear: number | null = null;
+  // Spending in today's dollars as a share of the starting spend: 1 unless guardrails move it.
+  let level = 1;
+  let lowestSpend = 1;
+  const floor = guardrails ? 1 - guardrails.maxCut / 100 : 1;
+  const startRate = (spend * 12) / portfolio;
   if (balances) balances[balancesStart] = portfolio;
 
   for (let year = 1; year <= years; year++) {
     const monthsBefore = (year - 1) * 12;
     const monthlyGrowth = growth[growthStart + year - 1];
     const startPrice = priceLevel[monthsBefore];
-    const target = spend * startPrice;
+
+    if (guardrails && year > 1) {
+      // This year's spending at the starting level, in future dollars, so the withdrawal rate is that
+      // times the level over what's left.
+      const yearlySpend = 12 * spend * startPrice;
+      // 1. After a year the market lost money, skip the inflation raise if the withdrawal rate is above
+      //    where it started: spending stays the same in future dollars.
+      const lastReturn = growth[growthStart + year - 2] ** 12 - 1;
+      if (lastReturn < 0 && (yearlySpend * level) / balance > startRate) {
+        level *= priceLevel[monthsBefore - 12] / startPrice;
+      }
+      // 2. The guardrails: cut spending when the withdrawal rate has climbed too far above where it
+      //    started (except near the end of the horizon), raise it when the rate has fallen too far below.
+      const rate = (yearlySpend * level) / balance;
+      if (rate > startRate * GUARDRAILS.upper) {
+        if (years - year + 1 > GUARDRAILS.noCutYears) level *= 1 - GUARDRAILS.step;
+      } else if (rate < startRate * GUARDRAILS.lower) {
+        level *= 1 + GUARDRAILS.step;
+      }
+      // 3. Never below the floor.
+      level = Math.max(level, floor);
+      if (depletionYear === null) lowestSpend = Math.min(lowestSpend, level);
+    }
+    const target = spend * startPrice * level;
     const startNominal = balance;
     let growthNominal = 0;
     let withdrawnNominal = 0;
@@ -360,8 +441,9 @@ export function runWithdrawals(
       rows.push({
         year,
         startBalance: { nominal: startNominal, real: startReal },
-        // Spending keeps pace with the price level, so its buying power stays at the starting amount.
-        monthlySpend: { nominal: target, real: spend },
+        // Spending keeps pace with the price level, so its buying power stays at the starting amount
+        // unless guardrails move it.
+        monthlySpend: { nominal: target, real: spend * level },
         growth: { nominal: growthNominal, real: endReal - startReal + withdrawnReal },
         withdrawn: { nominal: withdrawnNominal, real: withdrawnReal },
         balance: { nominal: balance, real: endReal },
@@ -370,7 +452,7 @@ export function runWithdrawals(
     }
   }
 
-  return { fundedMonths, depletionYear, depletionMonthInYear };
+  return { fundedMonths, depletionYear, depletionMonthInYear, lowestSpend };
 }
 
 /** The deterministic market for a scenario: the market return every year, except a stress scenario's fixed opening years. */
@@ -382,7 +464,7 @@ function scenarioMarket({ rate, inflation, years }: PlanInputs, scenario: Scenar
   return { growth, priceLevel: priceLevels(inflation, years, scenario) };
 }
 
-export function project(values: PlanInputs, scenario: ScenarioKey = "steady") {
+export function project(values: PlanInputs, scenario: ScenarioKey = "steady", guardrails: Guardrails | null = null) {
   const { portfolio, spend, years } = values;
   const rows: YearPoint[] = [{
     year: 0,
@@ -393,7 +475,11 @@ export function project(values: PlanInputs, scenario: ScenarioKey = "steady") {
     withdrawn: { nominal: 0, real: 0 },
     depletedMonth: null
   }];
-  const { fundedMonths, depletionYear, depletionMonthInYear } = runWithdrawals(values, scenarioMarket(values, scenario), { rows });
+  const { fundedMonths, depletionYear, depletionMonthInYear } = runWithdrawals(
+    { portfolio, spend, years, guardrails },
+    scenarioMarket(values, scenario),
+    { rows }
+  );
 
   const total = { nominal: 0, real: 0 };
   const totalGrowth = { nominal: 0, real: 0 };
@@ -426,13 +512,17 @@ export interface RuleComparisonProjections {
   rule3MonthlySpend: number;
 }
 
-export function projectRuleComparison(values: PlanInputs, scenario: ScenarioKey = "steady"): RuleComparisonProjections {
+export function projectRuleComparison(
+  values: PlanInputs,
+  scenario: ScenarioKey = "steady",
+  guardrails: Guardrails | null = null
+): RuleComparisonProjections {
   const rule4MonthlySpend = (values.portfolio * 0.04) / 12;
   const rule3MonthlySpend = (values.portfolio * 0.03) / 12;
   return {
-    custom: project(values, scenario),
-    rule4: project({ ...values, spend: rule4MonthlySpend }, scenario),
-    rule3: project({ ...values, spend: rule3MonthlySpend }, scenario),
+    custom: project(values, scenario, guardrails),
+    rule4: project({ ...values, spend: rule4MonthlySpend }, scenario, guardrails),
+    rule3: project({ ...values, spend: rule3MonthlySpend }, scenario, guardrails),
     rule4MonthlySpend,
     rule3MonthlySpend
   };
@@ -452,6 +542,8 @@ export function parseUrlState(search: string): {
   basis?: Basis;
   scenario?: ScenarioKey;
   seed?: number;
+  /** Only links made with guardrails on carry them. */
+  guardrails?: Guardrails;
 } {
   const params = new URLSearchParams(search);
   const values: Assumptions = { ...defaults };
@@ -476,11 +568,21 @@ export function parseUrlState(search: string): {
   const seed = rawSeed !== null && /^\d{1,10}$/.test(rawSeed) && Number(rawSeed) <= 0xffff_ffff
     ? Number(rawSeed)
     : undefined;
+  // Guardrails are on when the link names a deepest cut; anything that isn't a number leaves them off.
+  const rawCut = params.get("cut");
+  const cut = rawCut !== null && rawCut.trim() !== "" ? Number(rawCut) : Number.NaN;
+  const guardrails = Number.isFinite(cut) ? { maxCut: clampMaxCut(cut) } : undefined;
 
-  return { values, basis, scenario, seed };
+  return { values, basis, scenario, seed, guardrails };
 }
 
-export function buildUrlSearch(values: Assumptions, basis: Basis, scenario: ScenarioKey, seed: number): string {
+export function buildUrlSearch(
+  values: Assumptions,
+  basis: Basis,
+  scenario: ScenarioKey,
+  seed: number,
+  guardrails: Guardrails | null = null
+): string {
   const params = new URLSearchParams();
   (Object.keys(PARAM_MAP) as InputKey[]).forEach(key => {
     params.set(PARAM_MAP[key], String(values[key]));
@@ -490,6 +592,7 @@ export function buildUrlSearch(values: Assumptions, basis: Basis, scenario: Scen
   if (scenario !== "steady") params.set("scenario", scenario);
   // Always written too, so a shared link replays the same simulated markets.
   params.set("seed", String(seed));
+  if (guardrails) params.set("cut", String(guardrails.maxCut));
   return "?" + params.toString();
 }
 

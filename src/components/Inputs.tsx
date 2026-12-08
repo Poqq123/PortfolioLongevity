@@ -7,22 +7,33 @@ import {
   formatInput,
   inputConfig,
   inputs,
+  maxCutInput,
+  shortcutSpends,
   type Assumptions,
   type Benchmarks,
   type InputKey,
   type ScenarioDefinition
 } from "../lib/projection";
-import { spendForSuccess, successAt } from "../lib/simulation";
 import { formatSuccess, signedPercent, successVerdict, type Tone } from "../lib/format";
+import { Segmented } from "./Segmented";
 import { toneIcon } from "./toneIcon";
 
 interface Props {
   values: Assumptions;
-  /** Spend limits worked out for `scenario`. */
+  /** Spend limits worked out for `scenario` and the spending rule. */
   benchmarks: Benchmarks;
-  /** Every simulated path's highest sustainable spend, ascending, for the same markets as the results. */
-  sustainableSpends: Float64Array;
+  /** The 90% success shortcut's spend (`SUCCESS_TARGET`), in the same simulated markets and spending rule as the results. */
+  successSpend: number;
+  /** Each shortcut's success rate in those markets, keyed by the spend it sets. */
+  odds: ReadonlyMap<number, number>;
+  /** How many simulated markets the odds come from. */
+  paths: number;
   scenario: ScenarioDefinition;
+  /** Whether guardrails adjust the spending, and the deepest cut they may make, in percent. */
+  flexible: boolean;
+  maxCut: number;
+  onFlexibleChange: (on: boolean) => void;
+  onMaxCutChange: (percent: number) => void;
   onChange: (key: InputKey, value: number) => void;
   onReset: () => void;
   /** Rendered last inside the card (the sticky mobile summary). */
@@ -32,10 +43,26 @@ interface Props {
 /** Spending above this share of the max sustainable spend leaves little room for a bad year. */
 const NEAR_LIMIT = 0.9;
 
-/** The success rate the odds-based shortcut aims for. Its label and note below say 90%. */
-const SUCCESS_TARGET = 0.9;
+const ruleOptions = [
+  { value: "fixed", label: "Fixed", title: "Spending rises with inflation every year" },
+  { value: "guardrails", label: "Guardrails", title: "Spending is cut after bad markets and raised after good ones" }
+] as const;
 
-export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChange, onReset, footer }: Props) {
+export function Inputs({
+  values,
+  benchmarks,
+  successSpend,
+  odds,
+  paths: pathCount,
+  scenario,
+  flexible,
+  maxCut,
+  onFlexibleChange,
+  onMaxCutChange,
+  onChange,
+  onReset,
+  footer
+}: Props) {
   const [editing, setEditing] = useState<{ key: InputKey; draft: string } | null>(null);
   const cancelEdit = useRef(false);
   const focusingClick = useRef(false);
@@ -63,20 +90,21 @@ export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChan
   } = benchmarks;
   const maxSustainableRate = values.portfolio > 0 ? ((maxSustainableSpend * 12) / values.portfolio) * 100 : 0;
   const stress = scenario.key !== "steady";
-  const inScenario = stress ? ` in the ${scenario.shortLabel} scenario` : "";
+  // What the limits assume, for the guidance below: "in the Early crash scenario with guardrails".
+  const context = (stress ? ` in the ${scenario.shortLabel} scenario` : "") + (flexible ? " with guardrails" : "");
 
   let tone: Tone = "good";
   let guidance = "At or below the 3% rule, a wide margin of safety.";
   // Compare dollars, not rounded rates: even $1 over the max runs out before the horizon.
   if (values.spend > maxSustainableSpend) {
     tone = "crit";
-    guidance = `Above the sustainable rate${inScenario}. The money runs out before your horizon.`;
+    guidance = `Above the sustainable rate${context}. The money runs out before your horizon.`;
   } else if (initialWithdrawalRate > 4.05) {
     tone = "warn";
     guidance = "Above the 4% rule. This relies on strong market returns.";
   } else if (values.spend > NEAR_LIMIT * maxSustainableSpend) {
     tone = "warn";
-    guidance = `Close to the sustainable limit${inScenario}. Spending a bit more would run the money out early.`;
+    guidance = `Close to the sustainable limit${context}. Spending a bit more would run the money out early.`;
   } else if (initialWithdrawalRate > 3.05) {
     guidance = "Within the 4% rule guideline.";
   }
@@ -88,60 +116,65 @@ export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChan
   const align = (pct: number) => (pct < 10 ? "start" : pct > 90 ? "end" : "center");
   const maxAt = at(maxSustainableRate);
 
-  // `value` is exactly what a shortcut sets. The rules round to the nearest dollar; the limits round
-  // down, since a dollar over any of them breaks it.
-  const paths = sustainableSpends.length.toLocaleString("en-US");
+  // `value` is exactly what a shortcut sets, and the key its odds are stored under.
+  const shortcuts = shortcutSpends(benchmarks);
+  const paths = pathCount.toLocaleString("en-US");
+  const budget = flexible ? "starting monthly budget" : "monthly budget";
+  const withGuardrails = flexible ? ", with guardrails adjusting it each year" : "";
+  const thenSpend = flexible ? "then adjusted by the guardrails" : "raised with inflation";
   const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
     {
       id: "success",
       name: "90% success",
       note: stress ? `Lasts in 9 of 10 simulations (${scenario.shortLabel})` : "Lasts in 9 of 10 simulated markets",
-      value: spendForSuccess(sustainableSpends, SUCCESS_TARGET),
+      value: successSpend,
       unavailable: null,
       title: stress
-        ? `The highest monthly budget that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets, each opening with the ${scenario.shortLabel} scenario.`
-        : `The highest monthly budget that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets.`
+        ? `The highest ${budget} that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets, each opening with the ${scenario.shortLabel} scenario${withGuardrails}.`
+        : `The highest ${budget} that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets${withGuardrails}.`
     },
     {
       id: "rule3",
       name: "3% rule",
       note: "Conservative, built for 40+ years",
-      value: Math.round(conservative3PercentSpend),
+      value: shortcuts.rule3,
       unavailable: null,
-      title: `Withdraw 3% a year (${currency(Math.round(conservative3PercentSpend * 12))} in year 1), raised with inflation.`
+      title: `Withdraw 3% a year (${currency(Math.round(conservative3PercentSpend * 12))} in year 1), ${thenSpend}.`
     },
     {
       id: "rule4",
       name: "4% rule",
       note: "The classic 30-year guideline",
-      value: Math.round(standard4PercentSpend),
+      value: shortcuts.rule4,
       unavailable: null,
-      title: `Withdraw 4% a year (${currency(Math.round(standard4PercentSpend * 12))} in year 1), raised with inflation.`
+      title: `Withdraw 4% a year (${currency(Math.round(standard4PercentSpend * 12))} in year 1), ${thenSpend}.`
     },
     {
       id: "preserve",
       name: "Keep buying power",
       note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : "After-inflation gains only, with steady returns",
-      value: Math.max(0, Math.floor(capitalPreservingSpend)),
+      value: shortcuts.preserve,
       unavailable: capitalPreservingSpend < 1
         ? (stress ? "Out of reach in this scenario" : "Needs returns above inflation")
         : null,
       title: stress
-        ? `The highest monthly budget that still ends all ${values.years} years with your starting buying power, if markets follow the ${scenario.shortLabel} scenario.`
-        : "With steady returns, spends only post-inflation gains, so your starting buying power never shrinks."
+        ? `The highest ${budget} that still ends all ${values.years} years with your starting buying power, if markets follow the ${scenario.shortLabel} scenario${withGuardrails}.`
+        : `With steady returns, spends only post-inflation gains, so your starting buying power never shrinks${withGuardrails}.`
     },
     {
       id: "max",
       name: "Max sustainable",
       note: stress ? `Lasts exactly ${values.years} years (${scenario.shortLabel})` : `Lasts exactly ${values.years} years with steady returns`,
-      value: Math.floor(maxSustainableSpend),
+      value: shortcuts.max,
       unavailable: null,
       title: stress
-        ? `The highest monthly budget that lasts all ${values.years} years if markets follow the ${scenario.shortLabel} scenario.`
-        : `The highest monthly budget that lasts all ${values.years} years under steady returns.`
+        ? `The highest ${budget} that lasts all ${values.years} years if markets follow the ${scenario.shortLabel} scenario${withGuardrails}.`
+        : `The highest ${budget} that lasts all ${values.years} years under steady returns${withGuardrails}.`
     }
   ];
   const spendInput = inputConfig("spend");
+  const floorSpend = Math.round(values.spend * (1 - maxCut / 100));
+  const cutFill = ((maxCut - maxCutInput.min) / (maxCutInput.max - maxCutInput.min)) * 100;
 
   return (
     <section className="card inputs-card" aria-labelledby="inputs-title">
@@ -199,7 +232,11 @@ export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChan
                   }}
                 />
               </div>
-              <p className="field-hint" id={`${key}-hint`}>{hint}</p>
+              <p className="field-hint" id={`${key}-hint`}>
+                {key === "spend" && flexible
+                  ? "What you withdraw each month in year 1. It rises with inflation unless the guardrails below adjust it."
+                  : hint}
+              </p>
               <input
                 id={key}
                 className="range"
@@ -220,6 +257,53 @@ export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChan
             </div>
           );
         })}
+      </div>
+
+      <div className="rule-block">
+        <div className="rule-intro">
+          <div className="rule-head">
+            <h3 className="block-title" id="rule-title">Spending rule</h3>
+            <Segmented
+              labelledBy="rule-title"
+              value={flexible ? "guardrails" : "fixed"}
+              onChange={value => onFlexibleChange(value === "guardrails")}
+              options={ruleOptions}
+            />
+          </div>
+          <p className="field-hint">
+            {flexible
+              ? "Each year, spending drops 10% if your withdrawal rate has climbed 20% above where it started, and rises 10% if it has fallen 20% below. A losing year skips the next inflation raise."
+              : "Spending rises with inflation every year, whatever the markets do."}
+          </p>
+        </div>
+        {flexible && (
+          <div className="field">
+            <div className="field-head">
+              <label htmlFor="max-cut">Deepest cut</label>
+              <output className="field-output" htmlFor="max-cut">{maxCut}%</output>
+            </div>
+            <p className="field-hint" id="max-cut-hint">
+              Spending never drops below {currency(floorSpend)}/mo in today’s dollars.
+            </p>
+            <input
+              id="max-cut"
+              className="range"
+              type="range"
+              min={maxCutInput.min}
+              max={maxCutInput.max}
+              step={maxCutInput.step}
+              value={maxCut}
+              aria-valuetext={`${maxCut}%`}
+              aria-describedby="max-cut-hint"
+              style={{ "--fill": `${cutFill}%` } as CSSProperties}
+              onChange={event => onMaxCutChange(event.currentTarget.valueAsNumber)}
+            />
+            <div className="range-limits" aria-hidden="true">
+              <span>{maxCutInput.min}%</span>
+              <span>{maxCutInput.max}%</span>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="inputs-extras">
@@ -270,7 +354,7 @@ export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChan
               const blocked = target.unavailable ?? outOfRange;
               const isCurrent = blocked === null && values.spend === target.value;
               // Each shortcut's odds in the same simulated markets, so the steady-return limits can't pass for safe.
-              const odds = blocked === null ? successAt(sustainableSpends, target.value) : null;
+              const rate = blocked === null ? odds.get(target.value) ?? null : null;
               return (
                 <li key={target.id}>
                   <button
@@ -289,8 +373,8 @@ export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChan
                         {currency(target.value)}
                         <small>/mo</small>
                       </span>
-                      {odds !== null && (
-                        <span className={`target-odds tone-${successVerdict(odds).tone}`}>{formatSuccess(odds)} success</span>
+                      {rate !== null && (
+                        <span className={`target-odds tone-${successVerdict(rate).tone}`}>{formatSuccess(rate)} success</span>
                       )}
                     </span>
                     {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
