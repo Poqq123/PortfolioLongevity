@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { compactMoney, currency, type Basis } from "../lib/projection";
+import { compactMoney, currency, type Basis, type ScenarioDefinition } from "../lib/projection";
 import { formatLasts, formatSuccess, isFullHorizon } from "../lib/format";
 
 export interface StrategyRow {
@@ -17,19 +17,23 @@ interface Props {
   rows: StrategyRow[];
   horizonYears: number;
   basis: Basis;
+  /** The market the Lasts and Ending balance columns assume. */
+  scenario: ScenarioDefinition;
   /** How many simulated markets the success rates come from. */
   paths: number;
 }
 
-export function Comparison({ rows, horizonYears, basis, paths }: Props) {
+export function Comparison({ rows, horizonYears, basis, scenario, paths }: Props) {
+  const market = scenario.key === "steady" ? "assume steady returns" : `follow the ${scenario.shortLabel.toLowerCase()} scenario`;
   return (
     <section className="card compare-card" aria-labelledby="compare-title">
       <div className="card-head">
         <div>
           <h2 id="compare-title">Strategy comparison</h2>
           <p className="card-sub">
-            Same markets, same horizon. Only the spending changes. Balances in {basis === "real" ? "today’s" : "future"} dollars.
-            Success rate is the share of the same {paths.toLocaleString("en-US")} simulated markets that last all {horizonYears} years.
+            Same markets, same horizon. Only the spending changes. Lasts and ending balance {market}, in{" "}
+            {basis === "real" ? "today’s" : "future"} dollars. Success rate is the share of the same{" "}
+            {paths.toLocaleString("en-US")} simulated markets that last all {horizonYears} years.
           </p>
         </div>
       </div>

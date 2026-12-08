@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
-import { CircleAlert, CircleCheck, Dices, ShieldCheck, TrendingDown } from "lucide-react";
+import { Dices, ShieldCheck, TrendingDown } from "lucide-react";
 import { compactMoney, currency, type Basis, type ScenarioDefinition } from "../lib/projection";
-import { formatSpan, formatSuccess, isFullHorizon } from "../lib/format";
+import { formatSpan, formatSuccess, isFullHorizon, successVerdict } from "../lib/format";
+import { toneIcon } from "./toneIcon";
 
 interface StrategySummary {
   monthlySpend: number;
@@ -25,11 +26,7 @@ interface Props {
   /** Funded months under steady returns; null when the steady scenario is already showing. */
   baselineFundedMonths: number | null;
   withdrawalRate: number;
-  plan: StrategySummary & {
-    fullyFunded: boolean;
-    depletionYear: number | null;
-    depletionMonthInYear: number | null;
-  };
+  plan: StrategySummary & { fullyFunded: boolean };
   rule4: StrategySummary;
   rule3: StrategySummary;
   simulation: SimulationSummary;
@@ -59,12 +56,15 @@ export function Outlook({
   const lasts = (strategy: StrategySummary) =>
     isFullHorizon(strategy.fundedMonths, horizonYears) ? `the full ${horizonYears} years` : formatSpan(strategy.fundedMonths);
 
-  const StatusIcon = plan.fullyFunded ? CircleCheck : CircleAlert;
-  const status = plan.fullyFunded
-    ? "Fully funded"
-    : `Runs out in year ${plan.depletionYear ?? years + 1}${plan.depletionMonthInYear ? `, month ${plan.depletionMonthInYear}` : ""}`;
+  // The verdict follows the simulations. The steady (or stress-scenario) projection is a single fixed path
+  // through the markets, so it sets the headline figure but not how safe the plan reads.
+  const verdict = successVerdict(simulation.successRate);
+  const VerdictIcon = toneIcon[verdict.tone];
+  const paths = simulation.paths.toLocaleString("en-US");
 
-  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo (${withdrawalRate.toFixed(2)}% a year)`;
+  const scenarioActive = scenario.key !== "steady";
+  const market = scenarioActive ? `in the ${scenario.shortLabel.toLowerCase()} scenario` : "with steady returns";
+  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo (${withdrawalRate.toFixed(2)}% a year) ${market}`;
   const summary = plan.fullyFunded
     ? `${spendPhrase}, your portfolio covers all ${horizonYears} years and ends with ${compactMoney(plan.endingBalance)} in ${dollars}. The 4% rule would finish with ${compactMoney(rule4.endingBalance)}, the 3% rule with ${compactMoney(rule3.endingBalance)}.`
     : `${spendPhrase}, the money runs out ${formatSpan(horizonMonths - plan.fundedMonths)} before your ${horizonYears}-year horizon. The 4% rule (${currency(Math.round(rule4.monthlySpend))}/mo) lasts ${lasts(rule4)}; the 3% rule (${currency(Math.round(rule3.monthlySpend))}/mo) lasts ${lasts(rule3)}.`;
@@ -72,7 +72,6 @@ export function Outlook({
     ? ` In the worst 1 in 10 simulated markets, the money runs out within ${formatSpan(simulation.worstDecileMonths)}.`
     : "";
 
-  const scenarioActive = scenario.key !== "steady";
   const impact = !scenarioActive
     ? null
     : lostMonths > 0
@@ -91,9 +90,12 @@ export function Outlook({
         <div className="outlook-head">
           <h2 id="outlook-title" className="outlook-eyebrow">Your money lasts</h2>
           <div className="hero-chips">
-            <span className={`hero-chip ${plan.fullyFunded ? "is-good" : "is-crit"}`}>
-              <StatusIcon size={14} aria-hidden="true" />
-              {status}
+            <span
+              className={`hero-chip is-${verdict.tone}`}
+              title={`${formatSuccess(simulation.successRate)} of ${paths} simulated markets last all ${horizonYears} years. 90% or more reads as low risk, 75–89% as some risk, below 75% as high risk.`}
+            >
+              <VerdictIcon size={14} aria-hidden="true" />
+              {verdict.label}
             </span>
             {impact && (
               <span className={`hero-chip is-${impact.tone}`}>
@@ -135,13 +137,13 @@ export function Outlook({
             </p>
             <p className="figure-caption">
               <span>
-                {simulation.paths.toLocaleString("en-US")} random markets · {simulation.volatility.toFixed(1)}% volatility
+                {paths} random markets · {simulation.volatility.toFixed(1)}% volatility
               </span>
               <button
                 type="button"
                 className="hero-btn"
                 onClick={onRedraw}
-                title={`Simulate ${simulation.paths.toLocaleString("en-US")} new random markets`}
+                title={`Simulate ${paths} new random markets`}
               >
                 <Dices size={14} aria-hidden="true" />
                 New draw

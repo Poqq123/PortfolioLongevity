@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, BookOpen, ChartLine, Check, CircleAlert, CircleCheck, Download, Info, Link2, Table2 } from "lucide-react";
+import { ArrowDown, BookOpen, ChartLine, Check, Download, Info, Link2, Table2 } from "lucide-react";
 import { Inputs } from "./components/Inputs";
 import { Outlook } from "./components/Outlook";
 import { BalanceChart } from "./components/BalanceChart";
@@ -7,6 +7,7 @@ import { YearlyTable } from "./components/YearlyTable";
 import { Comparison, type StrategyRow } from "./components/Comparison";
 import { ModelGuide, type GuideTab } from "./components/ModelGuide";
 import { Segmented } from "./components/Segmented";
+import { toneIcon } from "./components/toneIcon";
 import {
   buildUrlSearch,
   calculateBenchmarks,
@@ -29,9 +30,10 @@ import {
   randomSeed,
   runSimulation,
   simulateMarkets,
-  SIMULATION_PATHS
+  SIMULATION_PATHS,
+  sustainableSpends
 } from "./lib/simulation";
-import { formatSpan, formatSuccess } from "./lib/format";
+import { formatLasts, formatSuccess, successVerdict } from "./lib/format";
 
 type View = "chart" | "table";
 
@@ -94,8 +96,10 @@ export default function App() {
     }),
     [markets, portfolio, rule4MonthlySpend, rule3MonthlySpend]
   );
+  // Each path's highest sustainable spend, ascending: the spend shortcuts read their odds from it.
+  const sustainable = useMemo(() => sustainableSpends(markets, portfolio).sort(), [markets, portfolio]);
 
-  const { fundedMonths, fullyFunded, rows, depletionYear, depletionMonthInYear } = projection;
+  const { fundedMonths, fullyFunded, rows, depletionYear } = projection;
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
   const endingBalance = (series: YearPoint[]) => series[series.length - 1].balance[basis];
 
@@ -163,7 +167,8 @@ export default function App() {
     document.getElementById("results")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   };
 
-  const StatusIcon = fullyFunded ? CircleCheck : CircleAlert;
+  const verdict = successVerdict(planRun.successRate);
+  const VerdictIcon = toneIcon[verdict.tone];
 
   return (
     <>
@@ -199,20 +204,17 @@ export default function App() {
           <Inputs
             values={values}
             benchmarks={benchmarks}
+            sustainableSpends={sustainable}
             scenario={activeScenario}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
             onReset={handleReset}
             footer={
-              <button
-                type="button"
-                className={fullyFunded ? "mini-result" : "mini-result is-short"}
-                onClick={scrollToResults}
-              >
-                <StatusIcon size={16} aria-hidden="true" />
+              <button type="button" className={`mini-result is-${verdict.tone}`} onClick={scrollToResults}>
+                <VerdictIcon size={16} aria-hidden="true" />
                 <span className="mini-text">
-                  <b>{fullyFunded ? `Lasts ${values.years}+ years` : `Lasts ${formatSpan(fundedMonths)}`}</b>
+                  <b>{formatSuccess(planRun.successRate)} success · {verdict.label}</b>
                   <span>
-                    {fullyFunded ? "Fully funded" : `Runs out in year ${depletionYear}`} · {formatSuccess(planRun.successRate)} success
+                    {scenario === "steady" ? "Steady returns" : activeScenario.shortLabel}: {formatLasts(fundedMonths, values.years)}
                   </span>
                 </span>
                 <span className="mini-cta">
@@ -265,9 +267,7 @@ export default function App() {
                 monthlySpend: values.spend,
                 fundedMonths,
                 endingBalance: strategies[0].endingBalance,
-                fullyFunded,
-                depletionYear,
-                depletionMonthInYear
+                fullyFunded
               }}
               rule4={strategies[1]}
               rule3={strategies[2]}
@@ -314,7 +314,13 @@ export default function App() {
               )}
             </section>
 
-            <Comparison rows={strategies} horizonYears={values.years} basis={basis} paths={SIMULATION_PATHS} />
+            <Comparison
+              rows={strategies}
+              horizonYears={values.years}
+              basis={basis}
+              scenario={activeScenario}
+              paths={SIMULATION_PATHS}
+            />
           </div>
         </div>
 

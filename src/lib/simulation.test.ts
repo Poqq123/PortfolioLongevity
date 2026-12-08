@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { defaults, inputs, project, scenarios, type Assumptions, type ScenarioKey } from "./projection";
+import {
+  calculateBenchmarks,
+  defaults,
+  inputs,
+  project,
+  runWithdrawals,
+  scenarios,
+  type Assumptions,
+  type ScenarioKey
+} from "./projection";
 import {
   balanceBands,
   drawNormals,
@@ -8,8 +17,19 @@ import {
   mulberry32,
   runSimulation,
   simulateMarkets,
-  SIMULATION_PATHS
+  SIMULATION_PATHS,
+  spendForSuccess,
+  successAt,
+  sustainableSpends
 } from "./simulation";
+
+/** Plans that run from comfortable to stretched, with a stress scenario each. */
+const SPEND_CASES: [Assumptions, ScenarioKey][] = [
+  [defaults, "steady"],
+  [{ ...defaults, volatility: 25, years: 40 }, "early_bear"],
+  [{ ...defaults, rate: 5, volatility: 6, inflation: 4 }, "stagflation"],
+  [{ portfolio: 800_000, spend: 3_000, rate: 6.5, volatility: 15, inflation: 2.5, years: 80 }, "lost_decade"]
+];
 
 function simulatePlan(values: Assumptions, seed: number, scenario: ScenarioKey = "steady", paths = SIMULATION_PATHS) {
   const markets = simulateMarkets(drawNormals(seed, paths), values, scenario);
@@ -168,6 +188,64 @@ describe("Monte Carlo simulation", () => {
             expect(p90[year]).toBeGreaterThanOrEqual(p50[year]);
           });
         }
+      }
+    }
+  });
+});
+
+describe("spend for a target success rate", () => {
+  it("finds each path's highest sustainable spend: a hair under it lasts, a hair over runs out", () => {
+    for (const [values, scenario] of SPEND_CASES) {
+      const markets = simulateMarkets(drawNormals(6, 200), values, scenario);
+      const spends = sustainableSpends(markets, values.portfolio);
+      const plan = (spend: number) => ({ portfolio: values.portfolio, spend, years: values.years });
+      for (let path = 0; path < markets.paths; path++) {
+        const market = { growth: markets.growth, growthStart: path * markets.years, priceLevel: markets.priceLevel };
+        const funded = (spend: number) => runWithdrawals(plan(spend), market).fundedMonths === values.years * 12;
+        expect(funded(spends[path] * (1 - 1e-9))).toBe(true);
+        expect(funded(spends[path] * (1 + 1e-9))).toBe(false);
+      }
+    }
+  });
+
+  it("gives the same success rate as running every path, at any spend", () => {
+    for (const [values, scenario] of SPEND_CASES) {
+      const markets = simulateMarkets(drawNormals(11), values, scenario);
+      const sorted = sustainableSpends(markets, values.portfolio).sort();
+      for (let spend = 500; spend <= 35_000; spend += 250) {
+        expect(successAt(sorted, spend)).toBe(runSimulation(markets, values.portfolio, spend).successRate);
+      }
+    }
+  });
+
+  it("solves the highest whole-dollar spend that reaches each target success rate", () => {
+    for (const [values, scenario] of SPEND_CASES) {
+      const markets = simulateMarkets(drawNormals(12), values, scenario);
+      const sorted = sustainableSpends(markets, values.portfolio).sort();
+      for (const target of [0.5, 0.75, 0.9, 0.95, 1]) {
+        const spend = spendForSuccess(sorted, target);
+        expect(Number.isInteger(spend)).toBe(true);
+        expect(runSimulation(markets, values.portfolio, spend).successRate).toBeGreaterThanOrEqual(target);
+        expect(runSimulation(markets, values.portfolio, spend + 1).successRate).toBeLessThan(target);
+      }
+    }
+  });
+
+  it("matches the max sustainable spend at 0% volatility, in every scenario", () => {
+    const plans: Assumptions[] = [
+      { ...defaults, volatility: 0 },
+      { portfolio: 2_500_000, spend: 10_500, rate: 7.5, volatility: 0, inflation: 2.8, years: 45 }
+    ];
+    for (const plan of plans) {
+      for (const { key } of scenarios) {
+        const markets = simulateMarkets(drawNormals(3, 20), plan, key);
+        const sorted = sustainableSpends(markets, plan.portfolio).sort();
+        // Every path is the same market, so they all share one limit.
+        expect(sorted[0]).toBe(sorted[sorted.length - 1]);
+        const { maxSustainableSpend } = calculateBenchmarks(plan, key);
+        // Steady is solved in closed form; a stress scenario is searched to whole dollars.
+        expect(spendForSuccess(sorted, 0.9)).toBe(Math.floor(maxSustainableSpend));
+        if (key === "steady") expect(sorted[0]).toBeCloseTo(maxSustainableSpend, 6);
       }
     }
   });

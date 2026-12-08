@@ -104,7 +104,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Max sustainable spend and keeping buying power</dt>
               <dd>
-                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon. <b>Keep buying power</b> spends only the after-inflation gains, so your starting portfolio never shrinks in real terms. With a market scenario selected, both are worked out for that scenario, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way.
+                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon if returns arrive steadily. <b>Keep buying power</b> spends only the after-inflation gains, so with steady returns your starting portfolio never shrinks in real terms. With a market scenario selected, both are worked out for that scenario, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way. Both follow one fixed path through the markets, so when returns swing they run out far more often. Each shortcut shows its success rate in the simulated markets.
+              </dd>
+              <dt>90% success</dt>
+              <dd>
+                The highest monthly budget that lasts your whole horizon in at least <b>9 of every 10</b> simulated markets. It allows for good and bad years, so it usually sits well below max sustainable, and it shifts a little with each <b>New draw</b>.
               </dd>
               <dt>Sequence-of-returns risk (market scenarios)</dt>
               <dd>
@@ -112,7 +116,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt><i className="key key-band" aria-hidden="true" />Volatility, success rate and the shaded band</dt>
               <dd>
-                Real markets don’t return the same amount every year. <b>Volatility</b> is how far yearly returns typically swing from the average. The simulator replays your plan through <b>1,000 random markets</b> with that volatility. The <b>success rate</b> is the share of them in which the money lasts your whole horizon. On the chart, the shaded band covers the middle 80% of those balances each year, and the dotted line is the median. Use <b>New draw</b> to try a different set of random markets.
+                Real markets don’t return the same amount every year. <b>Volatility</b> is how far yearly returns typically swing from the average. The simulator replays your plan through <b>1,000 random markets</b> with that volatility. The <b>success rate</b> is the share of them in which the money lasts your whole horizon. The badge at the top of your results reads <b>low risk</b> at 90% or more, <b>some risk</b> at 75–89% and <b>high risk</b> below 75%. On the chart, the shaded band covers the middle 80% of those balances each year, and the dotted line is the median. When the luckiest markets push the top of the band past the chart, it’s cut off so the lines stay readable; point at the chart to see the full range. Use <b>New draw</b> to try a different set of random markets.
               </dd>
             </dl>
           ) : (
@@ -139,7 +143,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Success rate and percentile band</dt>
               <dd>
-                Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+                Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
               </dd>
             </dl>
           )}

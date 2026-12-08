@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, Check, CircleAlert, CircleCheck, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, RotateCcw } from "lucide-react";
 import {
   clampInput,
   currency,
@@ -12,12 +12,16 @@ import {
   type InputKey,
   type ScenarioDefinition
 } from "../lib/projection";
-import { signedPercent } from "../lib/format";
+import { spendForSuccess, successAt } from "../lib/simulation";
+import { formatSuccess, signedPercent, successVerdict, type Tone } from "../lib/format";
+import { toneIcon } from "./toneIcon";
 
 interface Props {
   values: Assumptions;
   /** Spend limits worked out for `scenario`. */
   benchmarks: Benchmarks;
+  /** Every simulated path's highest sustainable spend, ascending, for the same markets as the results. */
+  sustainableSpends: Float64Array;
   scenario: ScenarioDefinition;
   onChange: (key: InputKey, value: number) => void;
   onReset: () => void;
@@ -25,12 +29,13 @@ interface Props {
   footer?: ReactNode;
 }
 
-type Tone = "good" | "warn" | "crit";
-
 /** Spending above this share of the max sustainable spend leaves little room for a bad year. */
 const NEAR_LIMIT = 0.9;
 
-export function Inputs({ values, benchmarks, scenario, onChange, onReset, footer }: Props) {
+/** The success rate the odds-based shortcut aims for. Its label and note below say 90%. */
+const SUCCESS_TARGET = 0.9;
+
+export function Inputs({ values, benchmarks, sustainableSpends, scenario, onChange, onReset, footer }: Props) {
   const [editing, setEditing] = useState<{ key: InputKey; draft: string } | null>(null);
   const cancelEdit = useRef(false);
   const focusingClick = useRef(false);
@@ -75,7 +80,7 @@ export function Inputs({ values, benchmarks, scenario, onChange, onReset, footer
   } else if (initialWithdrawalRate > 3.05) {
     guidance = "Within the 4% rule guideline.";
   }
-  const ToneIcon = tone === "good" ? CircleCheck : tone === "warn" ? TriangleAlert : CircleAlert;
+  const ToneIcon = toneIcon[tone];
 
   // Gauge scale: always shows 3% and 4%, stretches to fit your rate and the max sustainable rate.
   const scaleMax = Math.min(12, Math.max(6, Math.ceil(Math.max(initialWithdrawalRate, maxSustainableRate, 4) + 1)));
@@ -83,9 +88,20 @@ export function Inputs({ values, benchmarks, scenario, onChange, onReset, footer
   const align = (pct: number) => (pct < 10 ? "start" : pct > 90 ? "end" : "center");
   const maxAt = at(maxSustainableRate);
 
-  // `value` is exactly what a shortcut sets. The rules round to the nearest dollar; the two limits
-  // round down, since a dollar over either one breaks it.
+  // `value` is exactly what a shortcut sets. The rules round to the nearest dollar; the limits round
+  // down, since a dollar over any of them breaks it.
+  const paths = sustainableSpends.length.toLocaleString("en-US");
   const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
+    {
+      id: "success",
+      name: "90% success",
+      note: stress ? `Lasts in 9 of 10 simulations (${scenario.shortLabel})` : "Lasts in 9 of 10 simulated markets",
+      value: spendForSuccess(sustainableSpends, SUCCESS_TARGET),
+      unavailable: null,
+      title: stress
+        ? `The highest monthly budget that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets, each opening with the ${scenario.shortLabel} scenario.`
+        : `The highest monthly budget that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets.`
+    },
     {
       id: "rule3",
       name: "3% rule",
@@ -105,19 +121,19 @@ export function Inputs({ values, benchmarks, scenario, onChange, onReset, footer
     {
       id: "preserve",
       name: "Keep buying power",
-      note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : "Spend only after-inflation gains",
+      note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : "After-inflation gains only, with steady returns",
       value: Math.max(0, Math.floor(capitalPreservingSpend)),
       unavailable: capitalPreservingSpend < 1
         ? (stress ? "Out of reach in this scenario" : "Needs returns above inflation")
         : null,
       title: stress
         ? `The highest monthly budget that still ends all ${values.years} years with your starting buying power, if markets follow the ${scenario.shortLabel} scenario.`
-        : "Spends only post-inflation gains, so your starting buying power never shrinks."
+        : "With steady returns, spends only post-inflation gains, so your starting buying power never shrinks."
     },
     {
       id: "max",
       name: "Max sustainable",
-      note: stress ? `Lasts exactly ${values.years} years (${scenario.shortLabel})` : `Lasts exactly ${values.years} years, ending at $0`,
+      note: stress ? `Lasts exactly ${values.years} years (${scenario.shortLabel})` : `Lasts exactly ${values.years} years with steady returns`,
       value: Math.floor(maxSustainableSpend),
       unavailable: null,
       title: stress
@@ -253,6 +269,8 @@ export function Inputs({ values, benchmarks, scenario, onChange, onReset, footer
                   : null;
               const blocked = target.unavailable ?? outOfRange;
               const isCurrent = blocked === null && values.spend === target.value;
+              // Each shortcut's odds in the same simulated markets, so the steady-return limits can't pass for safe.
+              const odds = blocked === null ? successAt(sustainableSpends, target.value) : null;
               return (
                 <li key={target.id}>
                   <button
@@ -266,9 +284,14 @@ export function Inputs({ values, benchmarks, scenario, onChange, onReset, footer
                       <span className="target-name">{target.name}</span>
                       <span className="target-note">{blocked ?? target.note}</span>
                     </span>
-                    <span className="target-amount">
-                      {currency(target.value)}
-                      <small>/mo</small>
+                    <span className="target-figures">
+                      <span className="target-amount">
+                        {currency(target.value)}
+                        <small>/mo</small>
+                      </span>
+                      {odds !== null && (
+                        <span className={`target-odds tone-${successVerdict(odds).tone}`}>{formatSuccess(odds)} success</span>
+                      )}
                     </span>
                     {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
                     {isCurrent && <span className="sr-only"> (current spend)</span>}

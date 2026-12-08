@@ -145,6 +145,58 @@ export function runSimulation(
   return { paths, years, successRate: successes / paths, fundedMonths, balances, priceLevel };
 }
 
+/**
+ * The highest monthly spend each path can fund for the whole horizon, one per path in path order.
+ * Every withdrawal grows in step with the spend, so a path lasts exactly when the spend is at most the
+ * portfolio divided by the present value of spending $1 a month: each month's inflation-raised withdrawal,
+ * discounted by what the path has earned by then. Measured that way the balance only ever falls, so the
+ * last month decides: up to float rounding, `runSimulation` funds a path just when the spend is at most this.
+ */
+export function sustainableSpends(markets: SimulatedMarkets, portfolio: number): Float64Array {
+  const { paths, years, growth, priceLevel } = markets;
+  const spends = new Float64Array(paths);
+  for (let path = 0; path < paths; path++) {
+    let discount = 1;
+    let presentValue = 0;
+    for (let year = 1; year <= years; year++) {
+      // The same order as the monthly loop: a month's growth, then that month's withdrawal.
+      const shrink = 1 / growth[path * years + year - 1];
+      const withdrawal = priceLevel[(year - 1) * 12];
+      for (let month = 1; month <= 12; month++) {
+        discount *= shrink;
+        presentValue += withdrawal * discount;
+      }
+    }
+    spends[path] = portfolio / presentValue;
+  }
+  return spends;
+}
+
+/** The success rate at `spend` (0 to 1): the share of paths whose sustainable spend covers it. `sorted` is `sustainableSpends`, ascending. */
+export function successAt(sorted: Float64Array, spend: number): number {
+  // Binary search for the first path that can fund the spend.
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (sorted[mid] < spend) low = mid + 1;
+    else high = mid;
+  }
+  return (sorted.length - low) / sorted.length;
+}
+
+/**
+ * The highest whole-dollar monthly spend whose success rate is at least `target` (0 to 1).
+ * `sorted` is `sustainableSpends`, ascending.
+ */
+export function spendForSuccess(sorted: Float64Array, target: number): number {
+  const paths = sorted.length;
+  // How many paths must fund the spend. The small allowance stops float noise in target × paths, such as
+  // 0.9 × 1,000 coming out a hair over 900, from asking for one path too many.
+  const needed = Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
+  return Math.max(0, Math.floor(sorted[paths - needed]));
+}
+
 /** Linear interpolation between the closest ranks of an ascending array. */
 function percentile(sorted: ArrayLike<number>, p: number): number {
   const position = (sorted.length - 1) * p;

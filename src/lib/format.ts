@@ -28,6 +28,19 @@ export function formatSuccess(rate: number): string {
   return `${percent}%`;
 }
 
+export type Tone = "good" | "warn" | "crit";
+
+/**
+ * How risky a success rate reads, judged on the whole percentage `formatSuccess` shows so the colour always
+ * agrees with the number: 90% or more is low risk, 75–89% some risk, below 75% high risk.
+ */
+export function successVerdict(rate: number): { tone: Tone; label: string } {
+  const percent = Math.round(rate * 100);
+  if (percent >= 90) return { tone: "good", label: "Low risk" };
+  if (percent >= 75) return { tone: "warn", label: "Some risk" };
+  return { tone: "crit", label: "High risk" };
+}
+
 /** A signed percentage with a true minus sign: "+4.9%", "−1.2%". */
 export function signedPercent(value: number, digits = 1): string {
   return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(digits)}%`;

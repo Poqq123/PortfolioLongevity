@@ -57,7 +57,9 @@ export function BalanceChart({
   rule3MonthlySpend
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
-  const gradientId = "plan-fill-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const gradientId = "plan-fill-" + uid;
+  const clipId = "plot-clip-" + uid;
   const [width, setWidth] = useState(760);
   const [active, setActive] = useState<number | null>(null);
   const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({ custom: true, rule4: true, rule3: true });
@@ -97,11 +99,13 @@ export function BalanceChart({
   const shownBand = visible.custom && bandOn && band ? band : null;
   const shown = SERIES.filter(series => visible[series.key]);
 
+  // The axis fits the lines and the simulated median. The top of the band (the luckiest tenth of markets)
+  // can climb far above them, so it's clipped at the top instead of squashing the rest to the bottom.
   const maxValue = Math.max(
     1,
     ...shown.flatMap(series => values[series.key]),
     ...(showBaseline && baseline ? baseline : []),
-    ...(shownBand ? shownBand.p90 : [])
+    ...(shownBand ? shownBand.p50 : [])
   );
   const ticks = valueTicks(maxValue);
   const topTick = ticks[ticks.length - 1] || 1;
@@ -139,6 +143,11 @@ export function BalanceChart({
       }
     }
   }
+  // Where a clipped band finishes, pinned to the top of the axis, unless a line's label is already there.
+  const bandEnd =
+    showEndLabels && shownBand && shownBand.p90[last] > topTick && endLabels.every(label => Math.abs(label.y - top) >= 15)
+      ? shownBand.p90[last]
+      : null;
 
   const depletion =
     visible.custom && depletionYear !== null && depletionYear <= last
@@ -261,6 +270,9 @@ export function BalanceChart({
               <stop offset="0%" className="area-stop" stopOpacity="0.16" />
               <stop offset="100%" className="area-stop" stopOpacity="0.02" />
             </linearGradient>
+            <clipPath id={clipId}>
+              <rect x={left} y={top} width={right - left} height={bottom - top} />
+            </clipPath>
           </defs>
 
           {ticks.map(value => (
@@ -286,7 +298,7 @@ export function BalanceChart({
 
           {shownBand ? (
             <>
-              <path className="band-area" d={toArea(shownBand.p90, shownBand.p10)} />
+              <path className="band-area" d={toArea(shownBand.p90, shownBand.p10)} clipPath={`url(#${clipId})`} />
               <path className="series-line series-median" d={toPath(shownBand.p50)} />
             </>
           ) : (
@@ -326,6 +338,12 @@ export function BalanceChart({
               {compactMoney(label.value, 1)}
             </text>
           ))}
+          {bandEnd !== null && (
+            <text className="end-label band-end" x={right + 10} y={top + 4}>
+              <title>{`Top of the simulated range (90th percentile) in year ${last}: ${currency(bandEnd)}, above the chart`}</title>
+              ↑ {compactMoney(bandEnd, 1)}
+            </text>
+          )}
 
           {index !== null && (
             <g>
