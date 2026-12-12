@@ -3,6 +3,7 @@ import {
   buildUrlSearch,
   calculateBenchmarks,
   defaults,
+  hasUrlState,
   inputConfig,
   inputs,
   parseUrlState,
@@ -191,6 +192,15 @@ describe("portfolio projection", () => {
     expect(parseUrlState("?seed=4294967295").seed).toBe(4_294_967_295);
     for (const bad of ["-1", "1.5", "abc", "4294967296", "", "1e3", "12345678901"]) {
       expect(parseUrlState(`?seed=${bad}`).seed).toBeUndefined();
+    }
+  });
+
+  it("tells links to a plan apart from other query strings", () => {
+    expect(hasUrlState("")).toBe(false);
+    expect(hasUrlState("?utm_source=newsletter&ref=abc")).toBe(false);
+    expect(hasUrlState(buildUrlSearch(defaults, "real", "steady", 1))).toBe(true);
+    for (const key of ["p", "s", "r", "v", "i", "y", "basis", "scenario", "seed", "cut"]) {
+      expect(hasUrlState(`?${key}=1`)).toBe(true);
     }
   });
 

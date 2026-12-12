@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, BookOpen, ChartLine, Check, Download, Info, Link2, Table2 } from "lucide-react";
 import { Inputs } from "./components/Inputs";
 import { Outlook } from "./components/Outlook";
@@ -6,14 +6,12 @@ import { BalanceChart } from "./components/BalanceChart";
 import { YearlyTable } from "./components/YearlyTable";
 import { Comparison, type StrategyRow } from "./components/Comparison";
 import { ModelGuide, type GuideTab } from "./components/ModelGuide";
+import { SavedPlans } from "./components/SavedPlans";
 import { Segmented } from "./components/Segmented";
 import { toneIcon } from "./components/toneIcon";
 import {
   buildUrlSearch,
   calculateBenchmarks,
-  defaults,
-  maxCutInput,
-  parseUrlState,
   project,
   projectRuleComparison,
   rowsToCsv,
@@ -27,7 +25,6 @@ import {
 } from "./lib/projection";
 import {
   balanceBands,
-  DEFAULT_SEED,
   drawNormals,
   fundedMonthsPercentile,
   randomSeed,
@@ -42,6 +39,15 @@ import {
   sustainableSpends
 } from "./lib/simulation";
 import { formatLasts, formatSuccess, successVerdict } from "./lib/format";
+import {
+  browserStorage,
+  defaultSettings,
+  openingSettings,
+  remembersLatest,
+  samePlan,
+  saveLatestPlan,
+  type PlanSettings
+} from "./lib/storage";
 
 type View = "chart" | "table";
 
@@ -58,18 +64,21 @@ const viewOptions = [
 const scenarioOptions = scenarios.map(item => ({ value: item.key, label: item.shortLabel, title: item.label }));
 
 export default function App() {
-  const initialUrlState = useMemo(
-    () => (typeof window !== "undefined" ? parseUrlState(window.location.search) : { values: defaults }),
-    []
-  );
+  // This browser's storage (null when it's blocked) and the plan the page opens with: a link's if there is
+  // one, else the latest plan kept in this browser, else the defaults.
+  const [{ storage, opening }] = useState(() => {
+    if (typeof window === "undefined") return { storage: null, opening: defaultSettings };
+    const storage = browserStorage();
+    return { storage, opening: openingSettings(window.location.search, storage) };
+  });
 
-  const [values, setValues] = useState<Assumptions>(initialUrlState.values);
-  const [basis, setBasis] = useState<Basis>(initialUrlState.basis ?? "real");
-  const [scenario, setScenario] = useState<ScenarioKey>(initialUrlState.scenario ?? "steady");
-  const [seed, setSeed] = useState<number>(initialUrlState.seed ?? DEFAULT_SEED);
+  const [values, setValues] = useState<Assumptions>(opening.values);
+  const [basis, setBasis] = useState<Basis>(opening.basis);
+  const [scenario, setScenario] = useState<ScenarioKey>(opening.scenario);
+  const [seed, setSeed] = useState<number>(opening.seed);
   // The deepest cut is kept while guardrails are off, so switching them back on restores it.
-  const [flexible, setFlexible] = useState(initialUrlState.guardrails !== undefined);
-  const [maxCut, setMaxCut] = useState<number>(initialUrlState.guardrails?.maxCut ?? maxCutInput.initial);
+  const [flexible, setFlexible] = useState(opening.flexible);
+  const [maxCut, setMaxCut] = useState<number>(opening.maxCut);
   const guardrails = useMemo<Guardrails | null>(() => (flexible ? { maxCut } : null), [flexible, maxCut]);
   const [view, setView] = useState<View>("chart");
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
@@ -80,6 +89,24 @@ export default function App() {
     const search = buildUrlSearch(values, basis, scenario, seed, guardrails);
     window.history.replaceState(null, "", window.location.pathname + search);
   }, [values, basis, scenario, seed, guardrails]);
+
+  const settings = useMemo<PlanSettings>(
+    () => ({ values, basis, scenario, seed, flexible, maxCut }),
+    [values, basis, scenario, seed, flexible, maxCut]
+  );
+
+  // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
+  // replace the plan kept from last time.
+  const changed = useRef(false);
+  useEffect(() => {
+    if (!storage) return;
+    if (!changed.current) {
+      if (samePlan(settings, opening)) return;
+      changed.current = true;
+    }
+    // Asked afresh each time, since another tab can turn remembering off.
+    if (remembersLatest(storage)) saveLatestPlan(storage, settings);
+  }, [storage, opening, settings]);
 
   const comparison = useMemo(() => projectRuleComparison(values, scenario, guardrails), [values, scenario, guardrails]);
   const { custom: projection, rule4, rule3, rule4MonthlySpend, rule3MonthlySpend } = comparison;
@@ -191,14 +218,16 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleReset = () => {
-    setValues(defaults);
-    setScenario("steady");
-    setBasis("real");
-    setSeed(DEFAULT_SEED);
-    setFlexible(false);
-    setMaxCut(maxCutInput.initial);
+  const applySettings = (next: PlanSettings) => {
+    setValues(next.values);
+    setBasis(next.basis);
+    setScenario(next.scenario);
+    setSeed(next.seed);
+    setFlexible(next.flexible);
+    setMaxCut(next.maxCut);
   };
+
+  const handleReset = () => applySettings(defaultSettings);
 
   const scrollToResults = () => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -221,6 +250,7 @@ export default function App() {
               <BookOpen size={16} aria-hidden="true" />
               <span className="btn-label">Guide</span>
             </button>
+            <SavedPlans storage={storage} current={settings} onOpen={applySettings} />
             <button type="button" className="btn btn-outline" onClick={handleCopyLink} title="Copy a link to this exact scenario">
               {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
               <span className="btn-label">{copied ? "Link copied" : "Share"}</span>

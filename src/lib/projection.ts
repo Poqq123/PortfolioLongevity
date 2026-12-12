@@ -112,6 +112,16 @@ export const scenarios: readonly ScenarioDefinition[] = [
 
 export const defaults = Object.fromEntries(inputs.map(input => [input.key, input.initial])) as Assumptions;
 
+/** Whether a value names one of the market scenarios. */
+export function isScenarioKey(value: unknown): value is ScenarioKey {
+  return scenarios.some(item => item.key === value);
+}
+
+/** Whether a value can seed the simulations: any whole number that fits in 32 bits. */
+export function isSeed(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 0xffff_ffff;
+}
+
 /**
  * Flexible spending: Guyton–Klinger guardrails with a floor. Once a year, spending moves against the
  * withdrawal rate (a year's spending over the balance) when it drifts too far from where it started.
@@ -537,6 +547,18 @@ const PARAM_MAP: Record<InputKey, string> = {
   years: "y"
 };
 
+/** Every query parameter a link to a plan can carry. */
+const URL_KEYS = [...Object.values(PARAM_MAP), "basis", "scenario", "seed", "cut"];
+
+/**
+ * Whether a query string carries any part of a plan, so the page opens what the link says rather than
+ * a plan kept in the browser. Other parameters, such as a campaign tag, don't count.
+ */
+export function hasUrlState(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return URL_KEYS.some(key => params.has(key));
+}
+
 export function parseUrlState(search: string): {
   values: Assumptions;
   basis?: Basis;
@@ -559,13 +581,10 @@ export function parseUrlState(search: string): {
   const rawBasis = params.get("basis");
   const basis: Basis | undefined = rawBasis === "real" || rawBasis === "nominal" ? rawBasis : undefined;
   const rawScenario = params.get("scenario");
-  const validScenarios: ScenarioKey[] = ["steady", "early_bear", "stagflation", "lost_decade"];
-  const scenario = validScenarios.includes(rawScenario as ScenarioKey)
-    ? (rawScenario as ScenarioKey)
-    : undefined;
-  // The simulation seed is any whole number that fits in 32 bits.
+  const scenario = isScenarioKey(rawScenario) ? rawScenario : undefined;
+  // The simulation seed, written out in plain digits.
   const rawSeed = params.get("seed");
-  const seed = rawSeed !== null && /^\d{1,10}$/.test(rawSeed) && Number(rawSeed) <= 0xffff_ffff
+  const seed = rawSeed !== null && /^\d{1,10}$/.test(rawSeed) && isSeed(Number(rawSeed))
     ? Number(rawSeed)
     : undefined;
   // Guardrails are on when the link names a deepest cut; anything that isn't a number leaves them off.

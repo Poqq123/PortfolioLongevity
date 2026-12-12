@@ -1,0 +1,360 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Bookmark, Check, Trash2, X } from "lucide-react";
+import { compactMoney, currency, scenarios } from "../lib/projection";
+import {
+  cleanName,
+  findByName,
+  loadSavedPlans,
+  MAX_NAME_LENGTH,
+  remembersLatest,
+  removePlan,
+  restorePlan,
+  samePlan,
+  setRemembersLatest,
+  STORAGE_KEYS,
+  suggestName,
+  upsertPlan,
+  writeSavedPlans,
+  type PlanSettings,
+  type SavedPlan,
+  type StorageLike
+} from "../lib/storage";
+
+interface Props {
+  /** This browser's storage, or null when the browser won't let the page keep anything. */
+  storage: StorageLike | null;
+  /** The plan on screen. */
+  current: PlanSettings;
+  /** Puts a plan on screen. */
+  onOpen: (settings: PlanSettings) => void;
+}
+
+interface Status {
+  text: string;
+  error?: boolean;
+  undo?: () => void;
+}
+
+const WRITE_FAILED = "Couldn’t save: this browser’s storage is full or blocked.";
+
+/** One line on what a plan sets up: "$3M · $12,000/mo · 60 yrs · Early crash · guardrails". */
+function describePlan({ values, scenario, flexible }: PlanSettings): string {
+  const parts = [compactMoney(values.portfolio), `${currency(values.spend)}/mo`, `${values.years} yrs`];
+  if (scenario !== "steady") parts.push(scenarios.find(item => item.key === scenario)?.shortLabel ?? scenario);
+  if (flexible) parts.push("guardrails");
+  return parts.join(" · ");
+}
+
+/** The header button and panel for saving the plan on screen in this browser, and opening or deleting saved ones. */
+export function SavedPlans({ storage, current, onOpen }: Props) {
+  const [open, setOpen] = useState(false);
+  const [plans, setPlans] = useState<SavedPlan[]>(() => (storage ? loadSavedPlans(storage) : []));
+  const [remember, setRemember] = useState(() => (storage ? remembersLatest(storage) : false));
+  const [name, setName] = useState("");
+  // The plan last opened or saved here: the form offers its name, so saving again updates it.
+  const [activeId, setActiveId] = useState<string | null>(null);
+  // What the last action did, with a way to undo it until the panel closes.
+  const [status, setStatus] = useState<Status | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const id = useId();
+
+  // Another tab can save or delete plans, or stop remembering: keep this tab's list and checkbox in step.
+  useEffect(() => {
+    if (!storage) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === STORAGE_KEYS.saved) setPlans(loadSavedPlans(storage));
+      if (event.key === null || event.key === STORAGE_KEYS.remember) setRemember(remembersLatest(storage));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [storage]);
+
+  // While open, Escape closes the panel and puts focus back on its button; a press anywhere else just closes it.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      setOpen(false);
+      setStatus(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      close();
+      toggleRef.current?.focus();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) close();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [open]);
+
+  // Opening selects the suggested name, so typing replaces it and Enter saves it.
+  useEffect(() => {
+    if (!open) return;
+    nameRef.current?.focus();
+    nameRef.current?.select();
+  }, [open]);
+
+  const show = () => {
+    // Read afresh: another tab may have changed things while this panel was closed.
+    const latest = storage ? loadSavedPlans(storage) : [];
+    setPlans(latest);
+    if (storage) setRemember(remembersLatest(storage));
+    const active = latest.find(plan => plan.id === activeId) ?? latest.find(plan => samePlan(plan.settings, current));
+    setName(active?.name ?? suggestName(latest));
+    setStatus(null);
+    setOpen(true);
+  };
+
+  const hide = (returnFocus: boolean) => {
+    setOpen(false);
+    setStatus(null);
+    if (returnFocus) toggleRef.current?.focus();
+  };
+
+  /** Writes the list of saved plans, or says why it couldn't. */
+  const commit = (next: SavedPlan[]): boolean => {
+    if (!storage || !writeSavedPlans(storage, next)) {
+      setStatus({ text: WRITE_FAILED, error: true });
+      return false;
+    }
+    setPlans(next);
+    return true;
+  };
+
+  const cleaned = cleanName(name);
+  const match = findByName(plans, cleaned);
+  const upToDate = match !== undefined && samePlan(match.settings, current);
+
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!storage || cleaned === "" || upToDate) return;
+    const { plans: next, plan, index, replaced } = upsertPlan(loadSavedPlans(storage), cleaned, current, Date.now());
+    if (!commit(next)) return;
+    setActiveId(plan.id);
+    setName(plan.name);
+    setStatus(
+      replaced
+        ? {
+            text: `Updated “${plan.name}”.`,
+            undo: () => {
+              if (commit(restorePlan(loadSavedPlans(storage), replaced, index))) {
+                setStatus({ text: `Put back the earlier “${replaced.name}”.` });
+              }
+            }
+          }
+        : { text: `Saved “${plan.name}”.` }
+    );
+  };
+
+  const openPlan = (plan: SavedPlan) => {
+    if (samePlan(plan.settings, current)) return;
+    const before = { settings: current, activeId, name };
+    onOpen(plan.settings);
+    setActiveId(plan.id);
+    setName(plan.name);
+    setStatus({
+      text: `Opened “${plan.name}”.`,
+      undo: () => {
+        onOpen(before.settings);
+        setActiveId(before.activeId);
+        setName(before.name);
+        setStatus({ text: "Back to the plan you had before." });
+      }
+    });
+  };
+
+  const deletePlan = (plan: SavedPlan) => {
+    if (!storage) return;
+    const { plans: next, removed, index } = removePlan(loadSavedPlans(storage), plan.id);
+    if (!removed) {
+      // Another tab got there first.
+      setPlans(next);
+      return;
+    }
+    if (!commit(next)) return;
+    setStatus({
+      text: `Deleted “${removed.name}”.`,
+      undo: () => {
+        if (commit(restorePlan(loadSavedPlans(storage), removed, index))) setStatus({ text: `Restored “${removed.name}”.` });
+      }
+    });
+    // The row's buttons are gone, so keep focus in the panel rather than dropping it to the page.
+    panelRef.current?.focus();
+  };
+
+  const changeRemember = (on: boolean) => {
+    if (!storage) return;
+    if (setRemembersLatest(storage, on, current)) setRemember(on);
+    else setStatus({ text: "Couldn’t change this: this browser’s storage is full or blocked.", error: true });
+  };
+
+  const titleId = `${id}-title`;
+  const nameId = `${id}-name`;
+  const hintId = `${id}-hint`;
+  const rememberId = `${id}-remember`;
+  const replacing = match !== undefined && !upToDate;
+
+  return (
+    <div
+      className="plans"
+      ref={wrapRef}
+      onBlur={event => {
+        // Tabbing out of the panel closes it, as clicking outside does.
+        const next = event.relatedTarget;
+        if (open && next instanceof Node && !event.currentTarget.contains(next)) hide(false);
+      }}
+    >
+      <button
+        ref={toggleRef}
+        type="button"
+        className="btn btn-outline"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        title="Save this plan in your browser, or open one you saved"
+        onClick={() => (open ? hide(false) : show())}
+      >
+        <Bookmark size={16} aria-hidden="true" />
+        <span className="btn-label">Plans</span>
+      </button>
+
+      {open && (
+        <div id={id} ref={panelRef} className="plans-panel" role="dialog" aria-labelledby={titleId} tabIndex={-1}>
+          <div className="plans-head">
+            <div>
+              <h2 id={titleId}>Saved plans</h2>
+              <p className="plans-sub">Kept in this browser only. Nothing is uploaded.</p>
+            </div>
+            <button type="button" className="icon-btn" aria-label="Close saved plans" onClick={() => hide(true)}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+
+          {storage ? (
+            <>
+              <form className="plans-save" onSubmit={save}>
+                <label className="plans-label" htmlFor={nameId}>Save what’s on screen as</label>
+                <div className="plans-save-row">
+                  <input
+                    ref={nameRef}
+                    id={nameId}
+                    className="text-input"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={MAX_NAME_LENGTH}
+                    value={name}
+                    aria-describedby={replacing ? hintId : undefined}
+                    onChange={event => setName(event.currentTarget.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={cleaned === "" || upToDate}
+                    title={upToDate ? "Already saved with exactly what’s on screen" : undefined}
+                  >
+                    {upToDate && <Check size={15} aria-hidden="true" />}
+                    {upToDate ? "Saved" : replacing ? "Replace" : "Save"}
+                  </button>
+                </div>
+                {replacing && (
+                  <p className="plans-hint" id={hintId}>
+                    Replaces the plan you saved as “{match.name}”.
+                  </p>
+                )}
+              </form>
+
+              <div role="status">
+                {status && (
+                  <p className={status.error ? "plans-status is-error" : "plans-status"}>
+                    <span>{status.text}</span>
+                    {status.undo && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => {
+                          status.undo?.();
+                          panelRef.current?.focus();
+                        }}
+                      >
+                        Undo
+                      </button>
+                    )}
+                  </p>
+                )}
+              </div>
+
+              {plans.length > 0 ? (
+                <ul className="plans-list" aria-label="Your saved plans">
+                  {plans.map(plan => {
+                    const onScreen = samePlan(plan.settings, current);
+                    return (
+                      <li key={plan.id} className={onScreen ? "plan-row is-current" : "plan-row"}>
+                        <button
+                          type="button"
+                          className="plan-open"
+                          aria-current={onScreen ? "true" : undefined}
+                          title={onScreen ? "This plan is on screen" : `Open “${plan.name}”`}
+                          onClick={() => openPlan(plan)}
+                        >
+                          <span className="plan-name">{plan.name}</span>
+                          <span className="plan-meta">{describePlan(plan.settings)}</span>
+                          {onScreen && (
+                            <span className="plan-tag">
+                              <Check size={13} aria-hidden="true" />
+                              On screen
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn plan-delete"
+                          aria-label={`Delete “${plan.name}”`}
+                          title="Delete"
+                          onClick={() => deletePlan(plan)}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="plans-empty">No saved plans yet. Name the plan on screen and save it to come back to it any time.</p>
+              )}
+
+              <div className="plans-remember">
+                <input
+                  id={rememberId}
+                  type="checkbox"
+                  checked={remember}
+                  aria-describedby={`${rememberId}-note`}
+                  onChange={event => changeRemember(event.currentTarget.checked)}
+                />
+                <div>
+                  <label htmlFor={rememberId}>Remember my latest changes</label>
+                  <p className="plans-remember-note" id={`${rememberId}-note`}>
+                    {remember
+                      ? "Opening Longview without a link picks up where you left off."
+                      : "Nothing is kept between visits except the plans you save."}
+                  </p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className="plans-empty">
+              This browser isn’t letting Longview keep anything, as happens in some private modes. Use Share to keep a link to this plan instead.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
