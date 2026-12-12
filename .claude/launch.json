@@ -3,7 +3,7 @@
   "configurations": [
     {
       "name": "dev",
-      "runtimeExecutable": "/Users/AndyWongGeneral/Library/Application Support/Codex/artifact-sessions/runtime-generations/generation-Qdqtes/runtime/bin/node",
+      "runtimeExecutable": "/Users/AndyWongGeneral/Library/Application Support/Codex/artifact-sessions/runtime-generations/generation-4OV5gA/runtime/bin/node",
       "runtimeArgs": ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
       "port": 5173
     }
