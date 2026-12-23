@@ -10,6 +10,9 @@ interface Props {
 export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
   const depletionIndex = rows.findIndex(row => row.depletedMonth !== null);
 
+  // Income gets a column only when there is some.
+  const hasIncome = rows.some(row => row.income.nominal > 0);
+
   return (
     <div className="table-scroll" tabIndex={0} role="region" aria-label="Year-by-year balances (scrollable)">
       <table className="data-table">
@@ -21,6 +24,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
           <tr>
             <th scope="col">Year</th>
             <th scope="col">Spend / mo</th>
+            {hasIncome && <th scope="col">Income</th>}
             <th scope="col">Growth</th>
             <th scope="col">Withdrawn</th>
             <th scope="col">
@@ -45,12 +49,15 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
                   {row.year === 0 ? "Start" : `Year ${row.year}`}
                   {isDepletion && <span className="row-flag">Runs out · mo {row.depletedMonth}</span>}
                 </th>
-                <td>{currency(row.monthlySpend[basis])}</td>
-                <td className={growth < 0 ? "is-neg" : undefined}>
+                <td className="own">{currency(row.monthlySpend[basis])}</td>
+                {hasIncome && <td className="own">{row.year === 0 ? "—" : currency(row.income[basis])}</td>}
+                <td className={growth < 0 ? "own is-neg" : "own"}>
                   {row.year === 0 ? "—" : `${growth >= 0 ? "+" : "−"}${currency(Math.abs(growth))}`}
                 </td>
-                <td>{row.year === 0 ? "—" : currency(row.withdrawn[basis])}</td>
-                <td className="col-balance">{currency(row.balance[basis])}</td>
+                <td className="own">
+                  {row.year === 0 ? "—" : row.withdrawn[basis] < 0 ? `+${currency(-row.withdrawn[basis])} invested` : currency(row.withdrawn[basis])}
+                </td>
+                <td className="own col-balance">{currency(row.balance[basis])}</td>
                 <td>{currency(rule4Rows[index]?.balance[basis] ?? 0)}</td>
                 <td>{currency(rule3Rows[index]?.balance[basis] ?? 0)}</td>
               </tr>

@@ -193,6 +193,15 @@ export default function App() {
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
   const endingBalance = (series: YearPoint[]) => series[series.length - 1].balance[basis];
 
+  // Income keeps arriving after the savings are gone. The year after they run out is the first whole one without them.
+  const yearAfter = depletionYear === null ? null : rows[Math.min(depletionYear + 1, years)];
+  const incomeAfter = yearAfter && yearAfter.income.nominal > 0
+    ? {
+        covers: (yearAfter.income.nominal / 12 / yearAfter.monthlySpend.nominal) * yearAfter.monthlySpend[basis],
+        spending: yearAfter.monthlySpend[basis]
+      }
+    : null;
+
   const strategies: StrategyRow[] = [
     {
       key: "custom",
@@ -372,6 +381,7 @@ export default function App() {
               baselineFundedMonths={scenario === "steady" ? null : baselineProjection.fundedMonths}
               withdrawalRate={benchmarks.initialWithdrawalRate}
               extras={describeExtras(extras)}
+              incomeAfter={incomeAfter}
               plan={{
                 monthlySpend: values.spend,
                 fundedMonths,
@@ -436,7 +446,7 @@ export default function App() {
         </div>
 
         <footer className="app-footer">
-          <p>Educational model, not financial advice. It leaves out taxes, Social Security and pensions.</p>
+          <p>Educational model, not financial advice. It leaves out taxes.</p>
           <button type="button" className="link-btn" onClick={event => setGuide({ tab: "math", opener: event.currentTarget })}>
             How the math works
           </button>

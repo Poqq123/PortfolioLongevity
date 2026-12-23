@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampFee, describeExtras, noExtras, returnAfterFee, sameExtras, type Extras } from "./extras";
+import { clampFee, describeExtras, noExtras, readExtras, returnAfterFee, sameExtras, type Extras, type Income } from "./extras";
 import {
   buildUrlSearch,
   calculateBenchmarks,
@@ -7,10 +7,12 @@ import {
   hasUrlState,
   parseUrlState,
   project,
+  projectRuleComparison,
+  rowsToCsv,
   type Assumptions,
   type ScenarioKey
 } from "./projection";
-import { drawNormals, runSimulation, searchSpendForSuccess, simulateMarkets, spendForSuccess, sustainableSpends } from "./simulation";
+import { drawNormals, runSimulation, searchSpendForSuccess, simulateMarkets, spendForSuccess, successAt, sustainableSpends } from "./simulation";
 import { defaultSettings, readSettings, samePlan } from "./storage";
 
 const PLANS: [Assumptions, ScenarioKey][] = [
@@ -115,5 +117,115 @@ describe("annual fee", () => {
     expect(readSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
     expect(samePlan(settings, defaultSettings)).toBe(false);
     expect(sameExtras(withFee(0.5), withFee(0.5))).toBe(true);
+  });
+});
+
+describe("income", () => {
+  const income = (monthly: number, from: number, more: Partial<Income> = {}): Income => ({ name: "", monthly, from, to: null, rises: true, ...more });
+  const withIncome = (...incomes: Income[]): Extras => ({ ...noExtras, incomes });
+  const CASES: Extras[] = [
+    withIncome(income(4_000, 21)),
+    withIncome(income(9_000, 11)),
+    withIncome(income(2_000, 1, { to: 8 }), income(3_000, 15, { rises: false })),
+    { ...withIncome(income(15_000, 5, { to: 20 })), fee: 0.5 }
+  ];
+
+  it("raises the odds and the 90% spend by what an independent run of the same markets found", () => {
+    for (const [from, odds, spend] of [[21, 0.681, 9_527], [11, 0.78, 10_469]]) {
+      const markets = simulateMarkets(drawNormals(1), defaults, "steady", withIncome(income(4_000, from)));
+      expect(runSimulation(markets, 3_000_000, 12_000).successRate).toBe(odds);
+      expect(spendForSuccess(sustainableSpends(markets, 3_000_000).sort(), 0.9)).toBe(spend);
+    }
+  });
+
+  it("gives the same odds from the per-path formula as from running every path", () => {
+    for (const [values, scenario] of PLANS) {
+      for (const extras of CASES) {
+        const markets = simulateMarkets(drawNormals(11, 300), values, scenario, extras);
+        const sorted = sustainableSpends(markets, values.portfolio).sort();
+        for (let spend = 500; spend <= 40_000; spend += 750) {
+          expect(successAt(sorted, spend)).toBe(runSimulation(markets, values.portfolio, spend).successRate);
+        }
+        expect(searchSpendForSuccess(markets, values.portfolio, 0.9, null)).toBe(spendForSuccess(sorted, 0.9));
+      }
+    }
+  });
+
+  it("pays for spending first, invests what's left over, and accounts for every dollar", () => {
+    const { rows } = project({ ...defaults, spend: 5_000 }, "steady", null, withIncome(income(8_000, 3, { to: 4 })));
+    expect(rows[2].income.nominal).toBe(0);
+    expect(rows[3].income.nominal).toBeCloseTo(12 * 8_000 * 1.03 ** 2, 6);
+    expect(rows[3].withdrawn.nominal).toBeCloseTo(-12 * 3_000 * 1.03 ** 2, 6);
+    expect(rows[5].income.nominal).toBe(0);
+    for (const basis of ["nominal", "real"] as const) {
+      for (const row of rows) {
+        expect(row.startBalance[basis] + row.growth[basis] - row.withdrawn[basis]).toBeCloseTo(row.balance[basis], 4);
+      }
+    }
+    // A fixed pension pays the same dollars whatever prices do.
+    const fixed = project(defaults, "steady", null, withIncome(income(1_000, 1, { rises: false }))).rows;
+    expect(fixed[30].income.nominal).toBe(12_000);
+  });
+
+  it("ends the plan the first time the money runs out, even if later income covers everything", () => {
+    const values = { ...defaults, portfolio: 500_000, spend: 10_000, years: 30 };
+    const result = project(values, "steady", null, withIncome(income(12_000, 15)));
+    const alone = project(values);
+    expect(result.depletionYear).toBe(alone.depletionYear);
+    expect(result.fundedMonths).toBe(alone.fundedMonths);
+    expect(result.rows[30].balance.nominal).toBe(0);
+    expect(result.rows[30].income.nominal).toBeGreaterThan(0);
+  });
+
+  it("finds spend limits that hold to the dollar", () => {
+    for (const [values, scenario] of PLANS) {
+      for (const extras of CASES) {
+        const limits = calculateBenchmarks(values, scenario, null, extras);
+        const lasts = (spend: number) => project({ ...values, spend }, scenario, null, extras).fullyFunded;
+        expect(lasts(limits.maxSustainableSpend)).toBe(true);
+        expect(lasts(limits.maxSustainableSpend + 1)).toBe(false);
+      }
+    }
+  });
+
+  it("measures withdrawal rates and the 4% rule by what leaves the portfolio", () => {
+    const extras = withIncome(income(3_000, 1), income(4_000, 10));
+    const limits = calculateBenchmarks(defaults, "steady", null, extras);
+    expect(limits.initialWithdrawalRate).toBeCloseTo(3.6, 10);
+    expect(limits.standard4PercentSpend).toBe(13_000);
+    expect(projectRuleComparison(defaults, "steady", null, extras).rule4.rows[1].withdrawn.nominal).toBeCloseTo(120_000, 6);
+    expect(calculateBenchmarks({ ...defaults, spend: 2_000 }, "steady", null, extras).initialWithdrawalRate).toBe(0);
+  });
+
+  it("doesn't read planned income as a windfall under guardrails", () => {
+    const { rows } = project(defaults, "steady", { maxCut: 20 }, withIncome(income(4_000, 11)));
+    for (const year of [10, 11, 12, 15]) expect(rows[year].monthlySpend.real).toBe(12_000);
+  });
+
+  it("searches the 90% spend under guardrails to the dollar", () => {
+    const guardrails = { maxCut: 20 };
+    const markets = simulateMarkets(drawNormals(3, 400), defaults, "steady", CASES[0]);
+    const spend = searchSpendForSuccess(markets, 3_000_000, 0.9, guardrails);
+    expect(runSimulation(markets, 3_000_000, spend, { guardrails }).successRate).toBeGreaterThanOrEqual(0.9);
+    expect(runSimulation(markets, 3_000_000, spend + 1, { guardrails }).successRate).toBeLessThan(0.9);
+  });
+
+  it("travels in links and saved plans, and shrugs off anything malformed", () => {
+    const extras = withIncome(income(4_000, 21, { name: "Social Security" }), income(1_500, 6, { to: 15, rises: false, name: "Rent_& more" }));
+    expect(roundTrip(extras)).toEqual(extras);
+    expect(readExtras(JSON.parse(JSON.stringify(extras)))).toEqual(extras);
+    expect(parseUrlState("?inc=abc&inc=500_0_c&inc=99999999_90-2_f_x&inc=-5_1_c").extras.incomes).toEqual([
+      income(500, 1),
+      income(50_000, 80, { to: 80, rises: false, name: "x" })
+    ]);
+    expect(readExtras({ incomes: [null, 3, { monthly: "4000", from: 1 }, { monthly: 100, from: 2 }] }).incomes).toEqual([income(100, 2)]);
+    expect(parseUrlState("?" + "inc=1_1_c&".repeat(9)).extras.incomes).toHaveLength(5);
+    expect(sameExtras(extras, withIncome(extras.incomes[0]))).toBe(false);
+  });
+
+  it("adds a column to the CSV only when there is some", () => {
+    const { rows } = project(defaults, "steady", null, CASES[0]);
+    expect(rowsToCsv(rows, "nominal").split("\n")[0]).toContain("Annual Income");
+    expect(rowsToCsv(project(defaults).rows, "nominal")).not.toContain("Annual Income");
   });
 });

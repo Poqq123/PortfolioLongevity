@@ -403,8 +403,14 @@ export function BalanceChart({
             </div>
             {visible.custom && index > 0 && (
               <div className="tooltip-foot">
+                {activeRow.income[basis] > 0 && (
+                  <span>
+                    Income <b>{currency(activeRow.income[basis])}</b>
+                  </span>
+                )}
                 <span>
-                  You withdrew <b>{currency(activeRow.withdrawn[basis])}</b>
+                  {activeRow.withdrawn[basis] < 0 ? "You invested " : "You withdrew "}
+                  <b>{currency(Math.abs(activeRow.withdrawn[basis]))}</b>
                 </span>
                 <span>
                   Growth{" "}

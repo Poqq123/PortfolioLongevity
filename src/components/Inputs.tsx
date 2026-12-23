@@ -14,7 +14,8 @@ import {
   type InputKey,
   type ScenarioDefinition
 } from "../lib/projection";
-import type { Extras } from "../lib/extras";
+import { firstYearIncome } from "../lib/cashflow";
+import { hasCashFlow, type Extras } from "../lib/extras";
 import { formatSuccess, signedPercent, spendGuidance, successVerdict } from "../lib/format";
 import { MoreInputs } from "./MoreInputs";
 import { Segmented } from "./Segmented";
@@ -81,13 +82,13 @@ export function Inputs({
 
   const {
     initialWithdrawalRate,
+    maxWithdrawalRate,
     realReturnRate,
-    standard4PercentSpend,
-    conservative3PercentSpend,
     maxSustainableSpend,
     capitalPreservingSpend
   } = benchmarks;
-  const maxSustainableRate = values.portfolio > 0 ? ((maxSustainableSpend * 12) / values.portfolio) * 100 : 0;
+  const earlyIncome = firstYearIncome(extras) > 0;
+  const withIncome = hasCashFlow(extras);
   const stress = scenario.key !== "steady";
   // What the limits assume, for the guidance below: "in the Early crash scenario with guardrails".
   const context = (stress ? ` in the ${scenario.shortLabel} scenario` : "") + (flexible ? " with guardrails" : "");
@@ -103,10 +104,10 @@ export function Inputs({
   const ToneIcon = toneIcon[tone];
 
   // Gauge scale: always shows 3% and 4%, stretches to fit your rate and the max sustainable rate.
-  const scaleMax = Math.min(12, Math.max(6, Math.ceil(Math.max(initialWithdrawalRate, maxSustainableRate, 4) + 1)));
+  const scaleMax = Math.min(12, Math.max(6, Math.ceil(Math.max(initialWithdrawalRate, maxWithdrawalRate, 4) + 1)));
   const at = (rate: number) => Math.min(100, Math.max(0, (rate / scaleMax) * 100));
   const align = (pct: number) => (pct < 10 ? "start" : pct > 90 ? "end" : "center");
-  const maxAt = at(maxSustainableRate);
+  const maxAt = at(maxWithdrawalRate);
 
   // `value` is exactly what a shortcut sets, and the key its odds are stored under.
   const shortcuts = shortcutSpends(benchmarks);
@@ -114,6 +115,7 @@ export function Inputs({
   const budget = flexible ? "starting monthly budget" : "monthly budget";
   const withGuardrails = flexible ? ", with guardrails adjusting it each year" : "";
   const thenSpend = flexible ? "then adjusted by the guardrails" : "raised with inflation";
+  const onTop = earlyIncome ? " on top of the income you start with" : "";
   const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
     {
       id: "success",
@@ -131,7 +133,7 @@ export function Inputs({
       note: "Conservative, built for 40+ years",
       value: shortcuts.rule3,
       unavailable: null,
-      title: `Withdraw 3% a year (${currency(Math.round(conservative3PercentSpend * 12))} in year 1), ${thenSpend}.`
+      title: `Withdraw 3% a year (${currency(Math.round(values.portfolio * 0.03))} in year 1)${onTop}, ${thenSpend}.`
     },
     {
       id: "rule4",
@@ -139,19 +141,21 @@ export function Inputs({
       note: "The classic 30-year guideline",
       value: shortcuts.rule4,
       unavailable: null,
-      title: `Withdraw 4% a year (${currency(Math.round(standard4PercentSpend * 12))} in year 1), ${thenSpend}.`
+      title: `Withdraw 4% a year (${currency(Math.round(values.portfolio * 0.04))} in year 1)${onTop}, ${thenSpend}.`
     },
     {
       id: "preserve",
       name: "Keep buying power",
-      note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : "After-inflation gains only, with steady returns",
+      note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : withIncome ? "Ends with today’s buying power, with steady returns" : "After-inflation gains only, with steady returns",
       value: shortcuts.preserve,
       unavailable: capitalPreservingSpend < 1
-        ? (stress ? "Out of reach in this scenario" : "Needs returns above inflation")
+        ? (stress ? "Out of reach in this scenario" : "Out of reach with these returns")
         : null,
       title: stress
         ? `The highest ${budget} that still ends all ${values.years} years with your starting buying power, if markets follow the ${scenario.shortLabel} scenario${withGuardrails}.`
-        : `With steady returns, spends only post-inflation gains, so your starting buying power never shrinks${withGuardrails}.`
+        : withIncome
+          ? `The highest ${budget} that still ends all ${values.years} years with your starting buying power, under steady returns${withGuardrails}.`
+          : `With steady returns, spends only post-inflation gains, so your starting buying power never shrinks${withGuardrails}.`
     },
     {
       id: "max",
@@ -212,7 +216,7 @@ export function Inputs({
               </div>
               <p className="field-hint" id={`${key}-hint`}>
                 {key === "spend" && flexible
-                  ? "What you withdraw each month in year 1. It rises with inflation unless the guardrails below adjust it."
+                  ? "What you spend each month in year 1. It rises with inflation unless the guardrails below adjust it."
                   : hint}
               </p>
               <FieldNote id={`${key}-note`} text={note} />
@@ -238,7 +242,7 @@ export function Inputs({
         })}
       </div>
 
-      <MoreInputs extras={extras} onChange={onExtrasChange} />
+      <MoreInputs extras={extras} horizonYears={values.years} onChange={onExtrasChange} />
 
       <div className="rule-block">
         <div className="rule-intro">
@@ -298,7 +302,7 @@ export function Inputs({
 
           <div className="gauge" aria-hidden="true">
             <span className={`gauge-max align-${align(maxAt)}`} style={{ left: `${maxAt}%` }}>
-              Max {maxSustainableRate.toFixed(1)}%
+              Max {maxWithdrawalRate.toFixed(1)}%
             </span>
             <div className="gauge-track">
               <span className="gauge-fill" style={{ width: `${at(initialWithdrawalRate)}%` }} />

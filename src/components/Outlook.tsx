@@ -36,6 +36,8 @@ interface Props {
   withdrawalRate: number;
   /** The optional parts of the plan that are on, as short phrases. */
   extras: string[];
+  /** What income pays once the savings have run out, and the spending it goes towards, a month. Null when there's none. */
+  incomeAfter: { covers: number; spending: number } | null;
   plan: StrategySummary & { fullyFunded: boolean };
   rule4: StrategySummary;
   rule3: StrategySummary;
@@ -55,6 +57,7 @@ export function Outlook({
   baselineFundedMonths,
   withdrawalRate,
   extras,
+  incomeAfter,
   plan,
   rule4,
   rule3,
@@ -81,7 +84,7 @@ export function Outlook({
   const scenarioActive = scenario.key !== "steady";
   const market = scenarioActive ? `in the ${scenario.shortLabel.toLowerCase()} scenario` : "with steady returns";
   const rule = guardrails ? (scenarioActive ? " with guardrails" : " and guardrails") : "";
-  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo${guardrails ? " to start" : ""} (${withdrawalRate.toFixed(2)}% a year) ${market}${rule}`;
+  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo${guardrails ? " to start" : ""} (${withdrawalRate.toFixed(2)}%${extras.length > 0 ? " of your savings in year 1" : " a year"}) ${market}${rule}`;
   const summary = plan.fullyFunded
     ? `${spendPhrase}, your portfolio covers all ${horizonYears} years and ends with ${compactMoney(plan.endingBalance)} in ${dollars}. The 4% rule would finish with ${compactMoney(rule4.endingBalance)}, the 3% rule with ${compactMoney(rule3.endingBalance)}.`
     : `${spendPhrase}, the money runs out ${formatSpan(horizonMonths - plan.fundedMonths)} before your ${horizonYears}-year horizon. The 4% rule (${currency(Math.round(rule4.monthlySpend))}/mo) lasts ${lasts(rule4)}; the 3% rule (${currency(Math.round(rule3.monthlySpend))}/mo) lasts ${lasts(rule3)}.`;
@@ -98,6 +101,11 @@ export function Outlook({
           : `, never down to the floor (${floor}/mo in today’s dollars).`);
   }
   const extrasNote = extras.length > 0 ? ` All of this counts ${allOf.format(extras)}.` : "";
+  const incomeNote = incomeAfter
+    ? incomeAfter.covers >= incomeAfter.spending
+      ? " Once your savings run out, income covers all of your spending."
+      : ` Once your savings run out, income covers ${currency(Math.round(incomeAfter.covers))} of your ${currency(Math.round(incomeAfter.spending))}/mo.`
+    : "";
   const worstDecile = simulation.worstDecileMonths < horizonMonths
     ? ` In the worst 1 in 10 simulated markets, the money runs out within ${formatSpan(simulation.worstDecileMonths)}.`
     : "";
@@ -194,7 +202,7 @@ export function Outlook({
           </div>
         </div>
 
-        <p className="outlook-summary">{summary}{guardrailNote}{worstDecile}{extrasNote}</p>
+        <p className="outlook-summary">{summary}{incomeNote}{guardrailNote}{worstDecile}{extrasNote}</p>
       </div>
     </section>
   );

@@ -1,3 +1,4 @@
+import { buildCashFlow, type CashFlow } from "./cashflow";
 import { feeKeeps, noExtras, type Extras } from "./extras";
 import {
   highestSpend,
@@ -75,13 +76,14 @@ export function logVolatility(rate: number, volatility: number): number {
   return Math.sqrt(Math.log((1 + Math.sqrt(1 + 4 * ratio * ratio)) / 2));
 }
 
-/** Monthly growth factors for every simulated path, plus the price path they all share. */
+/** Monthly growth factors for every simulated path, plus the price path and the income they all share. */
 export interface SimulatedMarkets {
   paths: number;
   years: number;
   /** Path p, year y (from 1) sits at `growth[p × years + y − 1]`. */
   growth: Float64Array;
   priceLevel: Float64Array;
+  flow: CashFlow | null;
 }
 
 /**
@@ -113,7 +115,8 @@ export function simulateMarkets(
     }
   }
 
-  return { paths, years, growth, priceLevel: priceLevels(inflation, years, scenario) };
+  const priceLevel = priceLevels(inflation, years, scenario);
+  return { paths, years, growth, priceLevel, flow: buildCashFlow(extras, rate, priceLevel, years) };
 }
 
 export interface SimulationRun {
@@ -137,7 +140,7 @@ export function runSimulation(
   spend: number,
   { recordBalances = false, guardrails = null }: { recordBalances?: boolean; guardrails?: Guardrails | null } = {}
 ): SimulationRun {
-  const { paths, years, growth, priceLevel } = markets;
+  const { paths, years, growth, priceLevel, flow } = markets;
   const plan = { portfolio, spend, years, guardrails };
   const fundedMonths = new Int32Array(paths);
   const balances = recordBalances ? new Float64Array(paths * (years + 1)) : null;
@@ -147,7 +150,7 @@ export function runSimulation(
   for (let path = 0; path < paths; path++) {
     const outcome = runWithdrawals(
       plan,
-      { growth, growthStart: path * years, priceLevel },
+      { growth, growthStart: path * years, priceLevel, flow },
       balances ? { balances, balancesStart: path * (years + 1) } : undefined
     );
     fundedMonths[path] = outcome.fundedMonths;
@@ -170,18 +173,20 @@ export function searchSpendForSuccess(
   target: number,
   guardrails: Guardrails | null
 ): number {
-  const { paths, years, growth, priceLevel } = markets;
+  const { paths, years, growth, priceLevel, flow } = markets;
   const needed = Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
   const horizon = years * 12;
   const lasts = (path: number, spend: number) =>
-    runWithdrawals({ portfolio, spend, years, guardrails }, { growth, growthStart: path * years, priceLevel })
+    runWithdrawals({ portfolio, spend, years, guardrails }, { growth, growthStart: path * years, priceLevel, flow })
       .fundedMonths === horizon;
 
   // Bisection that only reruns the paths still in doubt. A path that lasts at some spend should last at
   // any lower one, so a path that lasts at the top of the range lasts across all of it (`sure`), and one
   // that runs out at the bottom runs out across all of it (dropped).
   let low = 0; // reaches the target: every path lasts at $0
-  let high = Math.ceil(portfolio); // doesn't: spending the whole portfolio in a month runs out in the second
+  // Doesn't: spending the whole portfolio in a month, on top of any income, runs out in the second.
+  const ceiling = Math.ceil(portfolio + (flow ? flow.income[0] : 0));
+  let high = ceiling;
   let sure = 0;
   let open = Array.from({ length: paths }, (_, path) => path);
   while (high - low > 1) {
@@ -223,7 +228,7 @@ export function searchSpendForSuccess(
     return false;
   };
   if (reachesTarget(low) && !reachesTarget(low + 1)) return low;
-  return highestSpend(reachesTarget, portfolio);
+  return highestSpend(reachesTarget, ceiling);
 }
 
 /** With guardrails, the share of paths whose spending was ever trimmed, and the share cut all the way to the floor. */
@@ -245,13 +250,18 @@ export function spendingCuts(run: SimulationRun, guardrails: Guardrails): { trim
  * portfolio divided by the present value of spending $1 a month: each month's inflation-raised withdrawal,
  * discounted by what the path has earned by then. Measured that way the balance only ever falls, so the
  * last month decides: up to float rounding, `runSimulation` funds a path just when the spend is at most this.
+ *
+ * Income adds its own present value to the portfolio, and can make the balance rise again, so then every month
+ * has to be covered by what has arrived so far: the limit is the lowest of the ones each month sets.
  */
 export function sustainableSpends(markets: SimulatedMarkets, portfolio: number): Float64Array {
-  const { paths, years, growth, priceLevel } = markets;
+  const { paths, years, growth, priceLevel, flow } = markets;
   const spends = new Float64Array(paths);
   for (let path = 0; path < paths; path++) {
     let discount = 1;
     let presentValue = 0;
+    let incomeValue = 0;
+    let lowest = Infinity;
     for (let year = 1; year <= years; year++) {
       // The same order as the monthly loop: a month's growth, then that month's withdrawal.
       const shrink = 1 / growth[path * years + year - 1];
@@ -259,9 +269,13 @@ export function sustainableSpends(markets: SimulatedMarkets, portfolio: number):
       for (let month = 1; month <= 12; month++) {
         discount *= shrink;
         presentValue += withdrawal * discount;
+        if (flow) {
+          incomeValue += flow.income[year - 1] * discount;
+          lowest = Math.min(lowest, (portfolio + incomeValue) / presentValue);
+        }
       }
     }
-    spends[path] = portfolio / presentValue;
+    spends[path] = flow ? lowest : portfolio / presentValue;
   }
   return spends;
 }

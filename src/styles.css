@@ -224,7 +224,20 @@ svg { flex-shrink: 0; }
 .more[open] summary svg { transform: rotate(180deg); }
 .more summary .block-title { display: block; }
 .more-sub { display: block; margin-top: 1px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
-.more-body { margin-top: 16px; }
+.more-body { align-items: start; margin-top: 16px; }
+.flows .btn { margin-top: 10px; }
+.flow { display: grid; gap: 10px; margin-top: 10px; padding: 10px 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.flow-head { display: flex; align-items: center; gap: 4px; }
+.flow-head .text-input { height: 32px; border-color: var(--line); border-radius: 8px; font-size: 13.5px; font-weight: 560; }
+.flow-boxes { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.flow-box { display: grid; flex: 1 1 64px; gap: 3px; min-width: 0; color: var(--ink-3); font-size: 12px; font-weight: 560; }
+.flow-monthly { flex-grow: 2; flex-basis: 96px; }
+.flow-box .field-value { width: 100%; }
+.flow .field-note, .flow .field-hint { margin-top: 0; }
+.flow > [role="status"]:empty { display: none; }
+.flow-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink-2); font-size: 12.5px; }
+.flow-checks label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.flow-checks input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); cursor: pointer; }
 
 .rule-block { display: grid; gap: 16px; padding-top: 18px; border-top: 1px solid var(--line); }
 .rule-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -401,7 +414,7 @@ svg { flex-shrink: 0; }
 .data-table .col-balance { color: var(--ink); font-weight: 650; }
 .data-table .is-neg { color: var(--crit-ink); }
 .data-table .is-depletion > * { background: var(--crit-tint); }
-.data-table .is-after > :nth-child(-n + 5):not(:first-child) { color: var(--ink-3); font-weight: 400; }
+.data-table .is-after > .own { color: var(--ink-3); font-weight: 400; }
 .th-key { display: inline-flex; align-items: center; gap: 6px; }
 .row-flag { margin-left: 8px; padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--crit) 30%, transparent); border-radius: 99px; background: var(--surface); color: var(--crit-ink); font-size: 11px; font-weight: 600; }
 

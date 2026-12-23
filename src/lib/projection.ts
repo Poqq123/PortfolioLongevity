@@ -1,4 +1,5 @@
-import { EXTRA_URL_KEYS, feeKeeps, noExtras, parseExtras, returnAfterFee, writeExtras, type Extras } from "./extras";
+import { buildCashFlow, firstYearIncome, type CashFlow } from "./cashflow";
+import { EXTRA_URL_KEYS, feeKeeps, hasCashFlow, noExtras, parseExtras, returnAfterFee, writeExtras, type Extras } from "./extras";
 
 export const inputs = [
   {
@@ -15,7 +16,7 @@ export const inputs = [
   {
     key: "spend",
     label: "Monthly spend",
-    hint: "What you withdraw each month in year 1. It rises with inflation every year.",
+    hint: "What you spend each month in year 1. It rises with inflation every year.",
     // Wide enough that the 3% rule on the smallest portfolio and the max sustainable spend on the
     // largest (at default returns) both fit, so the spend shortcuts never fall outside it.
     min: 100,
@@ -221,15 +222,22 @@ export interface YearPoint {
   startBalance: Record<Basis, number>;
   monthlySpend: Record<Basis, number>;
   growth: Record<Basis, number>;
+  /** What came out of the portfolio. Negative when income beyond the spending was invested. */
   withdrawn: Record<Basis, number>;
+  /** What came in from outside the portfolio. */
+  income: Record<Basis, number>;
   balance: Record<Basis, number>;
   depletedMonth: number | null;
 }
 
 export interface Benchmarks {
+  /** What year 1 takes out of the portfolio, after income, in percent of it. */
   initialWithdrawalRate: number;
+  /** The same rate at the max sustainable spend. */
+  maxWithdrawalRate: number;
   /** The yearly return after inflation and fees, in percent. */
   realReturnRate: number;
+  /** Monthly spending that withdraws 4% (or 3%) of the portfolio in year 1, on top of any income by then. */
   standard4PercentSpend: number;
   conservative3PercentSpend: number;
   /**
@@ -262,6 +270,11 @@ export function highestSpend(works: (monthlySpend: number) => boolean, upper: nu
   return low;
 }
 
+/** The monthly spend a withdrawal rule starts from: its share of the portfolio, plus the income year 1 already has. */
+function ruleSpend(portfolio: number, percent: 3 | 4, extras: Extras): number {
+  return (portfolio * (percent / 100)) / 12 + firstYearIncome(extras);
+}
+
 export function calculateBenchmarks(
   values: PlanInputs,
   scenario: ScenarioKey = "steady",
@@ -272,11 +285,13 @@ export function calculateBenchmarks(
   const rate = returnAfterFee(values.rate, extras.fee);
   const r = rate / 100;
   const g = inflation / 100;
-  const initialWithdrawalRate = portfolio > 0 ? (spend * 12 / portfolio) * 100 : 0;
+  const income = firstYearIncome(extras);
+  const withdrawalRate = (monthlySpend: number) =>
+    portfolio > 0 ? (Math.max(0, monthlySpend - income) * 12 / portfolio) * 100 : 0;
   const realReturnRate = ((1 + r) / (1 + g) - 1) * 100;
 
-  const standard4PercentSpend = (portfolio * 0.04) / 12;
-  const conservative3PercentSpend = (portfolio * 0.03) / 12;
+  const standard4PercentSpend = ruleSpend(portfolio, 4, extras);
+  const conservative3PercentSpend = ruleSpend(portfolio, 3, extras);
 
   const monthlyRate = (1 + r) ** (1 / 12) - 1;
   const cashFlowFactor = Math.abs(r) < 1e-9 ? 12 : r / monthlyRate;
@@ -296,20 +311,22 @@ export function calculateBenchmarks(
     ? (portfolio * (r - g)) / cashFlowFactor
     : 0;
 
-  // The closed forms above assume steady returns and fixed spending. A stress scenario changes returns
-  // and inflation year by year, and guardrails change the spending, so search the projection instead.
-  // Spending the whole portfolio every month fails both tests, which bounds the search.
-  if (scenario !== "steady" || guardrails) {
+  // The closed forms above assume steady returns and fixed spending paid for by the portfolio alone. A stress
+  // scenario changes returns and inflation year by year, guardrails change the spending, and income pays part
+  // of it, so search the projection instead. Spending the whole portfolio every month on top of the income
+  // fails both tests, which bounds the search.
+  if (scenario !== "steady" || guardrails || hasCashFlow(extras)) {
     const run = (monthlySpend: number) => project({ ...values, spend: monthlySpend }, scenario, guardrails, extras);
-    maxSustainableSpend = highestSpend(monthlySpend => run(monthlySpend).fullyFunded, portfolio);
+    maxSustainableSpend = highestSpend(monthlySpend => run(monthlySpend).fullyFunded, portfolio + income);
     capitalPreservingSpend = highestSpend(
       monthlySpend => run(monthlySpend).rows[years].balance.real >= portfolio,
-      portfolio
+      portfolio + income
     );
   }
 
   return {
-    initialWithdrawalRate,
+    initialWithdrawalRate: withdrawalRate(spend),
+    maxWithdrawalRate: withdrawalRate(maxSustainableSpend),
     realReturnRate,
     standard4PercentSpend,
     conservative3PercentSpend,
@@ -384,6 +401,8 @@ export interface MarketPath {
   growthStart?: number;
   /** Cumulative price level after each month, as built by `priceLevels`. */
   priceLevel: Float64Array;
+  /** Income along the way. Null or missing leaves the portfolio to pay for everything. */
+  flow?: CashFlow | null;
 }
 
 /** What a withdrawal plan spends: the starting monthly spend, raised with inflation, and optionally guardrails. */
@@ -417,10 +436,13 @@ export interface WithdrawalRecord {
  * monthly and the withdrawal comes out at the end of each month. Spending steps up with inflation at the
  * start of each year, and guardrails, if any, adjust it then too. A month counts as funded only if the full
  * withdrawal is covered; the first month that isn't pays out whatever is left and marks when the money ran out.
+ *
+ * Income pays for spending before the portfolio does, and what's left over is invested. Once the money has
+ * run out the plan has failed: income still arrives, but no later month counts as funded.
  */
 export function runWithdrawals(
   { portfolio, spend, years, guardrails = null }: SpendingPlan,
-  { growth, growthStart = 0, priceLevel }: MarketPath,
+  { growth, growthStart = 0, priceLevel, flow = null }: MarketPath,
   { rows, balances, balancesStart = 0 }: WithdrawalRecord = {}
 ): WithdrawalOutcome {
   let balance = portfolio;
@@ -431,7 +453,7 @@ export function runWithdrawals(
   let level = 1;
   let lowestSpend = 1;
   const floor = guardrails ? 1 - guardrails.maxCut / 100 : 1;
-  const startRate = (spend * 12) / portfolio;
+  const startRate = (spend * 12) / (flow ? portfolio + flow.ahead[0] : portfolio);
   if (balances) balances[balancesStart] = portfolio;
 
   for (let year = 1; year <= years; year++) {
@@ -443,15 +465,16 @@ export function runWithdrawals(
       // This year's spending at the starting level, in future dollars, so the withdrawal rate is that
       // times the level over what's left.
       const yearlySpend = 12 * spend * startPrice;
+      const resources = flow ? balance + flow.ahead[year - 1] : balance;
       // 1. After a year the market lost money, skip the inflation raise if the withdrawal rate is above
       //    where it started: spending stays the same in future dollars.
       const lastReturn = growth[growthStart + year - 2] ** 12 - 1;
-      if (lastReturn < 0 && (yearlySpend * level) / balance > startRate) {
+      if (lastReturn < 0 && (yearlySpend * level) / resources > startRate) {
         level *= priceLevel[monthsBefore - 12] / startPrice;
       }
       // 2. The guardrails: cut spending when the withdrawal rate has climbed too far above where it
       //    started (except near the end of the horizon), raise it when the rate has fallen too far below.
-      const rate = (yearlySpend * level) / balance;
+      const rate = (yearlySpend * level) / resources;
       if (rate > startRate * GUARDRAILS.upper) {
         if (years - year + 1 > GUARDRAILS.noCutYears) level *= 1 - GUARDRAILS.step;
       } else if (rate < startRate * GUARDRAILS.lower) {
@@ -462,10 +485,14 @@ export function runWithdrawals(
       if (depletionYear === null) lowestSpend = Math.min(lowestSpend, level);
     }
     const target = spend * startPrice * level;
+    const income = flow ? flow.income[year - 1] : 0;
+    // What the portfolio has to pay each month; below zero, the month adds to it.
+    const draw = target - income;
     const startNominal = balance;
     let growthNominal = 0;
     let withdrawnNominal = 0;
     let withdrawnReal = 0;
+    let incomeReal = 0;
     let depletedMonth: number | null = null;
 
     for (let month = 1; month <= 12; month++) {
@@ -473,17 +500,22 @@ export function runWithdrawals(
       balance *= monthlyGrowth;
       growthNominal += balance - beforeGrowth;
 
-      const payment = Math.min(target, balance);
-      if (payment + 0.000001 >= target) {
+      const payment = depletionYear === null ? Math.min(draw, balance) : 0;
+      if (depletionYear !== null) {
+        // Already run out: nothing is left to draw on.
+      } else if (payment + 0.000001 >= draw) {
         fundedMonths++;
-      } else if (depletionYear === null) {
+      } else {
         depletionYear = year;
         depletionMonthInYear = month;
         depletedMonth = month;
       }
       balance -= payment;
       withdrawnNominal += payment;
-      if (rows) withdrawnReal += payment / priceLevel[monthsBefore + month];
+      if (rows) {
+        withdrawnReal += payment / priceLevel[monthsBefore + month];
+        incomeReal += income / priceLevel[monthsBefore + month];
+      }
     }
 
     if (balances) balances[balancesStart + year] = balance;
@@ -498,6 +530,7 @@ export function runWithdrawals(
         monthlySpend: { nominal: target, real: spend * level },
         growth: { nominal: growthNominal, real: endReal - startReal + withdrawnReal },
         withdrawn: { nominal: withdrawnNominal, real: withdrawnReal },
+        income: { nominal: income * 12, real: incomeReal },
         balance: { nominal: balance, real: endReal },
         depletedMonth
       });
@@ -514,7 +547,8 @@ function scenarioMarket({ rate, inflation, years }: PlanInputs, scenario: Scenar
   for (let year = 1; year <= years; year++) {
     growth[year - 1] = ((1 + (scenarioReturn(scenario, year) ?? rate) / 100) * keeps) ** (1 / 12);
   }
-  return { growth, priceLevel: priceLevels(inflation, years, scenario) };
+  const priceLevel = priceLevels(inflation, years, scenario);
+  return { growth, priceLevel, flow: buildCashFlow(extras, rate, priceLevel, years) };
 }
 
 export function project(
@@ -531,6 +565,7 @@ export function project(
     growth: { nominal: 0, real: 0 },
     balance: { nominal: portfolio, real: portfolio },
     withdrawn: { nominal: 0, real: 0 },
+    income: { nominal: 0, real: 0 },
     depletedMonth: null
   }];
   const { fundedMonths, depletionYear, depletionMonthInYear } = runWithdrawals(
@@ -576,8 +611,8 @@ export function projectRuleComparison(
   guardrails: Guardrails | null = null,
   extras: Extras = noExtras
 ): RuleComparisonProjections {
-  const rule4MonthlySpend = (values.portfolio * 0.04) / 12;
-  const rule3MonthlySpend = (values.portfolio * 0.03) / 12;
+  const rule4MonthlySpend = ruleSpend(values.portfolio, 4, extras);
+  const rule3MonthlySpend = ruleSpend(values.portfolio, 3, extras);
   return {
     custom: project(values, scenario, guardrails, extras),
     rule4: project({ ...values, spend: rule4MonthlySpend }, scenario, guardrails, extras),
@@ -675,10 +710,13 @@ export function rowsToCsv(
   rule3Rows?: YearPoint[]
 ): string {
   const basisLabel = basis === "real" ? "Today's Dollars (Real)" : "Future Dollars (Nominal)";
+  // Income gets a column only when there is some.
+  const hasIncome = rows.some(row => row.income.nominal > 0);
   const columns = [
     "Year",
     `Starting Balance (${basisLabel})`,
     `Custom Monthly Spend (${basisLabel})`,
+    ...(hasIncome ? [`Annual Income (${basisLabel})`] : []),
     `Investment Growth (${basisLabel})`,
     `Annual Withdrawn (${basisLabel})`,
     `Custom Ending Balance (${basisLabel})`
@@ -701,6 +739,7 @@ export function rowsToCsv(
       row.year === 0 ? "Start" : row.year,
       Math.round(row.startBalance[basis]),
       Math.round(row.monthlySpend[basis]),
+      ...(hasIncome ? [Math.round(row.income[basis])] : []),
       Math.round(row.growth[basis]),
       Math.round(row.withdrawn[basis]),
       Math.round(row.balance[basis])

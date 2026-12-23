@@ -112,7 +112,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Annual fee</dt>
               <dd>
-                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Fees</b> in the inputs.
+                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Income and fees</b> in the inputs.
+              </dd>
+              <dt>Income</dt>
+              <dd>
+                Money from outside your portfolio, such as Social Security, a pension or part-time work, in the years you choose. It pays for your spending first, so you withdraw less, and anything over your spending is invested. Income that <b>rises with inflation</b> is in today’s dollars; a fixed pension pays the same number of dollars every year, so it buys less over time. The 4% and 3% rules set what year 1 takes <b>out of your portfolio</b>, on top of any income you already have then. Income that starts later lowers their withdrawals just as it lowers yours. If your savings run out, the plan counts as failed even though the income carries on, and the summary says how much of your spending it still covers.
               </dd>
               <dt>Guardrails (flexible spending)</dt>
               <dd>
@@ -141,6 +145,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 Each year’s growth is multiplied by <code>1 − fee</code> before it’s split into months: <code>(1 + r) × (1 − fee) − 1</code>. That applies to every strategy, to a stress scenario’s fixed years and to every simulated market.
               </dd>
+              <dt>Income</dt>
+              <dd>
+                Each month withdraws <code>spending − income</code>, and a negative withdrawal is added to the balance. Income steps up at the start of each year if it rises with inflation. Every simulated market gets the same income. A path’s highest sustainable spend is then the lowest, over every month, of the portfolio plus the present value of income so far, divided by the present value of $1 a month so far. With <b>guardrails</b>, the withdrawal rate is spending divided by the balance <b>plus what your remaining income is worth today</b> at your market return, so planned income doesn’t trigger a raise in the year it starts.
+              </dd>
               <dt>Annual inflation step-ups</dt>
               <dd>
                 Monthly spending is constant during year 1. At the start of each later year, all three strategies raise their withdrawal by that year’s inflation rate to keep the same buying power. With guardrails on, they can skip that raise or change the spending, as described below.
@@ -166,7 +174,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
         </div>
 
         <p className="guide-note">
-          This is an educational planning model, not financial advice. It leaves out taxes and other income such as Social Security or pensions.
+          This is an educational planning model, not financial advice. It leaves out taxes.
         </p>
       </div>
     </dialog>
