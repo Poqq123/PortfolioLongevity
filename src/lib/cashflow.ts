@@ -1,7 +1,9 @@
-import { feeKeeps, hasCashFlow, type Extras, type Income } from "./extras";
+import { feeKeeps, hasCashFlow, taxKeeps, type Extras, type Income } from "./extras";
 
 /** Money that moves in a plan besides its starting spend, in future dollars. */
 export interface CashFlow {
+  /** The share of each dollar left after tax. Income is before tax; spending and costs are after it. */
+  keeps: number;
   /** Year y's planned spending as a share of the starting spend in today's dollars, at `share[y − 1]`. */
   share: Float64Array;
   /** What comes in each month of year y, at `income[y − 1]`. */
@@ -9,8 +11,8 @@ export interface CashFlow {
   /** One-off costs in year y, paid with its first month, at `cost[y − 1]`. */
   cost: Float64Array;
   /**
-   * What everything still to come in, less the one-off costs still to pay, is worth at the start of year y,
-   * at `ahead[y − 1]`, discounted at the expected return. Guardrails count it as part of what's left, so
+   * What everything still to come in, less the one-off costs still to pay with their tax, is worth at
+   * the start of year y, at `ahead[y − 1]`, discounted at the expected return. Guardrails count it as part of what's left, so
    * income that was planned all along doesn't look like a windfall in the year it starts.
    */
   ahead: Float64Array;
@@ -25,9 +27,18 @@ export interface CashFlow {
 /** Whether income pays out in this plan year. */
 const paysIn = ({ from, to }: Income, year: number) => year >= from && (to === null || year <= to);
 
-/** The income coming in each month of year 1, in today's dollars. */
+/** The income coming in each month of year 1, before tax and in today's dollars. */
 export function firstYearIncome(extras: Extras): number {
   return extras.incomes.reduce((sum, income) => sum + (paysIn(income, 1) ? income.monthly : 0), 0);
+}
+
+/**
+ * What the portfolio has to pay in a month with `due` to spend after tax and `income` coming in before it.
+ * A shortfall is withdrawn with the tax on top. Below zero, the income left after tax and spending is invested.
+ */
+export function drawFor(due: number, income: number, keeps: number): number {
+  const short = due - income * keeps;
+  return short > 0 ? short / keeps : short;
 }
 
 /**
@@ -38,6 +49,7 @@ export function firstYearIncome(extras: Extras): number {
 export function buildCashFlow(extras: Extras, rate: number, priceLevel: Float64Array, years: number): CashFlow | null {
   if (!hasCashFlow(extras)) return null;
   const { incomes, costs, change } = extras;
+  const keeps = taxKeeps(extras.tax);
   const share = new Float64Array(years).fill(1);
   const income = new Float64Array(years);
   const cost = new Float64Array(years);
@@ -65,11 +77,11 @@ export function buildCashFlow(extras: Extras, rate: number, priceLevel: Float64A
   let steadySpending = 0;
   for (let year = years; year >= 1; year--) {
     const price = priceLevel[(year - 1) * 12];
-    worth = worth / yearly + income[year - 1] * yearOfDollars - cost[year - 1] / monthly;
+    worth = worth / yearly + income[year - 1] * yearOfDollars - cost[year - 1] / keeps / monthly;
     spending = spending / yearly + share[year - 1] * price * yearOfDollars;
     steadySpending = steadySpending / yearly + price * yearOfDollars;
     ahead[year - 1] = worth;
     shareAhead[year - 1] = spending / steadySpending;
   }
-  return { share, income, cost, ahead, shareAhead };
+  return { keeps, share, income, cost, ahead, shareAhead };
 }

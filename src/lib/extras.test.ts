@@ -12,7 +12,7 @@ import {
   type Assumptions,
   type ScenarioKey
 } from "./projection";
-import { drawNormals, runSimulation, searchSpendForSuccess, simulateMarkets, spendForSuccess, successAt, sustainableSpends } from "./simulation";
+import { drawNormals, hasPathFormula, runSimulation, searchSpendForSuccess, simulateMarkets, spendForSuccess, successAt, sustainableSpends } from "./simulation";
 import { defaultSettings, readSettings, samePlan } from "./storage";
 
 const PLANS: [Assumptions, ScenarioKey][] = [
@@ -238,7 +238,7 @@ describe("later spending and one-off costs", () => {
     less,
     roof,
     { ...noExtras, change: { percent: 40, from: 8 }, costs: [cost(50_000, 1), cost(300_000, 12)] },
-    { fee: 0.5, change: { percent: -30, from: 15 }, costs: [cost(100_000, 9)], incomes: [{ name: "", monthly: 4_000, from: 12, to: null, rises: true }] }
+    { fee: 0.5, tax: 0, change: { percent: -30, from: 15 }, costs: [cost(100_000, 9)], incomes: [{ name: "", monthly: 4_000, from: 12, to: null, rises: true }] }
   ];
 
   it("move the odds and the 90% spend by what an independent run of the same markets found", () => {
@@ -306,5 +306,76 @@ describe("later spending and one-off costs", () => {
     expect(readExtras({ change: { percent: "-20", from: 3 }, costs: [{ amount: 5 }] })).toEqual(noExtras);
     expect(sameExtras(less, noExtras)).toBe(false);
     expect(hasUrlState("?chg=-20_21")).toBe(true);
+  });
+});
+
+describe("tax rate", () => {
+  const taxed = (tax: number, more: Partial<Extras> = {}): Extras => ({ ...noExtras, tax, ...more });
+  const pension: Income = { name: "", monthly: 9_000, from: 6, to: null, rises: true };
+
+  it("lowers the odds and the 90% spend by what an independent run of the same markets found", () => {
+    const markets = simulateMarkets(drawNormals(1), defaults, "steady", taxed(15));
+    expect(runSimulation(markets, 3_000_000, 12_000).successRate).toBe(0.346);
+    expect(spendForSuccess(sustainableSpends(markets, 3_000_000).sort(), 0.9)).toBe(6_519);
+  });
+
+  it("without income, works like spending that much more", () => {
+    const plain = project({ ...defaults, spend: 12_500 });
+    const { rows, fundedMonths } = project({ ...defaults, spend: 10_000 }, "steady", null, taxed(20));
+    expect(fundedMonths).toBe(plain.fundedMonths);
+    rows.forEach((row, year) => expect(row.balance.nominal).toBeCloseTo(plain.rows[year].balance.nominal, 1));
+    expect(rows[1].monthlySpend.nominal).toBe(10_000);
+    expect(rows[1].withdrawn.nominal).toBeCloseTo(150_000, 6);
+    expect(rows[1].tax.nominal).toBeCloseTo(30_000, 6);
+  });
+
+  it("taxes income too, including what's invested, and accounts for every dollar", () => {
+    const { rows } = project({ ...defaults, spend: 5_000, inflation: 0 }, "steady", null, taxed(20, { incomes: [pension] }));
+    // $9,000 a month is $7,200 after tax: $5,000 is spent and $2,200 invested.
+    expect(rows[6].withdrawn.nominal).toBeCloseTo(-12 * 2_200, 6);
+    expect(rows[6].tax.nominal).toBeCloseTo(12 * 1_800, 6);
+    for (const spend of [5_000, 8_000, 12_000]) {
+      for (const row of project({ ...defaults, spend }, "steady", null, taxed(20, { incomes: [pension] })).rows.slice(1)) {
+        // Everything that came in went to spending or tax.
+        expect(row.withdrawn.nominal + row.income.nominal).toBeCloseTo(row.monthlySpend.nominal * 12 + row.tax.nominal, 4);
+        expect(row.startBalance.nominal + row.growth.nominal - row.withdrawn.nominal).toBeCloseTo(row.balance.nominal, 4);
+      }
+    }
+  });
+
+  it("uses the per-path formula only where it holds, and the search everywhere", () => {
+    const costs = [{ name: "", amount: 80_000, year: 3 }];
+    for (const [values, scenario] of PLANS) {
+      const markets = simulateMarkets(drawNormals(5, 300), values, scenario, taxed(18, { costs }));
+      expect(hasPathFormula(markets)).toBe(true);
+      const sorted = sustainableSpends(markets, values.portfolio).sort();
+      for (let spend = 500; spend <= 30_000; spend += 750) {
+        expect(successAt(sorted, spend)).toBe(runSimulation(markets, values.portfolio, spend).successRate);
+      }
+
+      const both = simulateMarkets(drawNormals(5, 300), values, scenario, taxed(18, { incomes: [pension] }));
+      expect(hasPathFormula(both)).toBe(false);
+      expect(() => sustainableSpends(both, values.portfolio)).toThrow();
+      const spend = searchSpendForSuccess(both, values.portfolio, 0.9, null);
+      expect(runSimulation(both, values.portfolio, spend).successRate).toBeGreaterThanOrEqual(0.9);
+      expect(runSimulation(both, values.portfolio, spend + 1).successRate).toBeLessThan(0.9);
+    }
+  });
+
+  it("starts the 4% rule from a 4% withdrawal, and spends what's left after tax", () => {
+    const extras = taxed(25, { incomes: [{ ...pension, monthly: 2_000, from: 1 }] });
+    const limits = calculateBenchmarks(defaults, "steady", null, extras);
+    expect(limits.standard4PercentSpend).toBe(9_000);
+    const { rule4 } = projectRuleComparison(defaults, "steady", null, extras);
+    expect(rule4.rows[1].withdrawn.nominal).toBeCloseTo(120_000, 6);
+    expect(calculateBenchmarks({ ...defaults, spend: 9_000 }, "steady", null, extras).initialWithdrawalRate).toBeCloseTo(4, 10);
+  });
+
+  it("travels in links and saved plans", () => {
+    expect(roundTrip(taxed(12.5))).toEqual(taxed(12.5));
+    expect(readExtras({ tax: 12.5 })).toEqual(taxed(12.5));
+    expect(parseUrlState("?tax=90").extras.tax).toBe(50);
+    expect(parseUrlState("?tax=").extras.tax).toBe(0);
+    expect(rowsToCsv(project(defaults, "steady", null, taxed(10)).rows, "real")).toContain("Annual Taxes");
   });
 });

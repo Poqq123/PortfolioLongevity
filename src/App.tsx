@@ -29,6 +29,7 @@ import {
   balanceBands,
   drawNormals,
   fundedMonthsPercentile,
+  hasPathFormula,
   randomSeed,
   runSimulation,
   searchSpendForSuccess,
@@ -168,9 +169,10 @@ export default function App() {
   );
 
   // With fixed spending, each path's highest sustainable spend (ascending) gives any spend's odds at once.
-  // Guardrails make every path's spending depend on its own balance, so then the paths are run instead.
+  // Guardrails make every path's spending depend on its own balance, and tax on top of income breaks the
+  // formula too, so then the paths are run instead.
   const sustainable = useMemo(
-    () => (guardrails ? null : sustainableSpends(markets, portfolio).sort()),
+    () => (guardrails || !hasPathFormula(markets) ? null : sustainableSpends(markets, portfolio).sort()),
     [guardrails, markets, portfolio]
   );
   const successSpend = useMemo(
@@ -197,7 +199,7 @@ export default function App() {
   const yearAfter = depletionYear === null ? null : rows[Math.min(depletionYear + 1, years)];
   const incomeAfter = yearAfter && yearAfter.income.nominal > 0
     ? {
-        covers: (yearAfter.income.nominal / 12 / yearAfter.monthlySpend.nominal) * yearAfter.monthlySpend[basis],
+        covers: ((yearAfter.income.nominal - yearAfter.tax.nominal) / 12 / yearAfter.monthlySpend.nominal) * yearAfter.monthlySpend[basis],
         spending: yearAfter.monthlySpend[basis]
       }
     : null;
@@ -447,7 +449,7 @@ export default function App() {
         </div>
 
         <footer className="app-footer">
-          <p>Educational model, not financial advice. It leaves out taxes.</p>
+          <p>Educational model, not financial or tax advice. Taxes are one overall rate you set, not brackets or account types.</p>
           <button type="button" className="link-btn" onClick={event => setGuide({ tab: "math", opener: event.currentTarget })}>
             How the math works
           </button>

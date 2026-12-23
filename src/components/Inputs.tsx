@@ -87,6 +87,7 @@ export function Inputs({
     maxSustainableSpend,
     capitalPreservingSpend
   } = benchmarks;
+  const afterTax = extras.tax > 0 ? ", after tax" : "";
   const earlyIncome = firstYearIncome(extras) > 0;
   const moving = hasCashFlow(extras);
   const stress = scenario.key !== "steady";
@@ -115,6 +116,7 @@ export function Inputs({
   const budget = flexible ? "starting monthly budget" : "monthly budget";
   const withGuardrails = flexible ? ", with guardrails adjusting it each year" : "";
   const thenSpend = flexible ? "then adjusted by the guardrails" : "raised with inflation";
+  const beforeTax = extras.tax > 0 ? " before tax" : "";
   const onTop = earlyIncome ? " on top of the income you start with" : "";
   const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
     {
@@ -133,7 +135,7 @@ export function Inputs({
       note: "Conservative, built for 40+ years",
       value: shortcuts.rule3,
       unavailable: null,
-      title: `Withdraw 3% a year (${currency(Math.round(values.portfolio * 0.03))} in year 1)${onTop}, ${thenSpend}.`
+      title: `Withdraw 3% a year (${currency(Math.round(values.portfolio * 0.03))}${beforeTax} in year 1)${onTop}, ${thenSpend}.`
     },
     {
       id: "rule4",
@@ -141,7 +143,7 @@ export function Inputs({
       note: "The classic 30-year guideline",
       value: shortcuts.rule4,
       unavailable: null,
-      title: `Withdraw 4% a year (${currency(Math.round(values.portfolio * 0.04))} in year 1)${onTop}, ${thenSpend}.`
+      title: `Withdraw 4% a year (${currency(Math.round(values.portfolio * 0.04))}${beforeTax} in year 1)${onTop}, ${thenSpend}.`
     },
     {
       id: "preserve",
@@ -216,8 +218,10 @@ export function Inputs({
               </div>
               <p className="field-hint" id={`${key}-hint`}>
                 {key === "spend" && flexible
-                  ? "What you spend each month in year 1. It rises with inflation unless the guardrails below adjust it."
-                  : hint}
+                  ? `What you spend each month in year 1${afterTax}. It rises with inflation unless the guardrails below adjust it.`
+                  : key === "spend" && afterTax
+                    ? `What you spend each month in year 1${afterTax}. It rises with inflation every year.`
+                    : hint}
               </p>
               <FieldNote id={`${key}-note`} text={note} />
               <input

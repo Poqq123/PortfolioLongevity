@@ -5,6 +5,11 @@
 export interface Extras {
   /** Advisory and fund fees, in percent of the balance per year. */
   fee: number;
+  /**
+   * One overall tax rate, in percent, on everything that comes out of the portfolio and every income. With
+   * one, monthly spend and one-off costs are what's paid after tax.
+   */
+  tax: number;
   /** Money from outside the portfolio. It pays for spending first, and anything over that is invested. */
   incomes: Income[];
   /** A lasting change in spending partway through, or null for none. */
@@ -39,7 +44,7 @@ export interface Income {
   rises: boolean;
 }
 
-export const noExtras: Extras = { fee: 0, incomes: [], change: null, costs: [] };
+export const noExtras: Extras = { fee: 0, tax: 0, incomes: [], change: null, costs: [] };
 
 /** How many sources of income a plan can have. */
 export const MAX_INCOMES = 5;
@@ -64,6 +69,17 @@ export function clampFee(rawValue: number): number {
   if (!Number.isFinite(rawValue)) return noExtras.fee;
   return Math.round(Math.min(feeInput.max, Math.max(feeInput.min, rawValue)) * 100) / 100;
 }
+
+export const taxInput = { min: 0, max: 50, step: 1, low: "0%", high: "50%" } as const;
+
+/** A tax rate on its slider's range, to one decimal like the other rates. */
+export function clampTax(rawValue: number): number {
+  if (!Number.isFinite(rawValue)) return noExtras.tax;
+  return Math.round(Math.min(taxInput.max, Math.max(taxInput.min, rawValue)) * 10) / 10;
+}
+
+/** The share of a dollar left after tax. Exactly 1 without any. */
+export const taxKeeps = (tax: number) => 1 - tax / 100;
 
 /** The share of the balance left after a year's fee. Exactly 1 without one. */
 export const feeKeeps = (fee: number) => 1 - fee / 100;
@@ -105,8 +121,8 @@ export function cleanChange({ percent, from }: SpendingChange): SpendingChange |
 }
 
 /** Whether anything besides steady spending moves money, so the plain formulas no longer cover the plan. */
-export const hasCashFlow = ({ incomes, change, costs }: Extras) =>
-  change !== null || incomes.some(income => income.monthly > 0) || costs.some(cost => cost.amount > 0);
+export const hasCashFlow = ({ tax, incomes, change, costs }: Extras) =>
+  tax > 0 || change !== null || incomes.some(income => income.monthly > 0) || costs.some(cost => cost.amount > 0);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -120,6 +136,7 @@ export function readExtras(raw: unknown): Extras {
   const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
   return {
     fee: isNumber(raw.fee) ? clampFee(raw.fee) : noExtras.fee,
+    tax: isNumber(raw.tax) ? clampTax(raw.tax) : noExtras.tax,
     incomes: list(raw.incomes).slice(0, MAX_INCOMES).flatMap(({ name, monthly, from, to, rises }) =>
       isNumber(monthly) && isNumber(from)
         ? [cleanIncome({ name: text(name), monthly, from, to: isNumber(to) ? to : null, rises: rises !== false })]
@@ -135,10 +152,11 @@ export function readExtras(raw: unknown): Extras {
 }
 
 /** The link parameters that carry extras. A link only names the ones that are on. */
-export const EXTRA_URL_KEYS = ["fee", "inc", "chg", "cost"] as const;
+export const EXTRA_URL_KEYS = ["fee", "tax", "inc", "chg", "cost"] as const;
 
 export function writeExtras(params: URLSearchParams, extras: Extras): void {
   if (extras.fee > 0) params.set("fee", String(extras.fee));
+  if (extras.tax > 0) params.set("tax", String(extras.tax));
   // One per source: dollars a month, first year (and last), c for a cost-of-living raise or f for a fixed
   // amount, then the name, as in inc=4000_21_c_Social+Security or inc=1500_6-15_f_Pension.
   for (const { name, monthly, from, to, rises } of extras.incomes) {
@@ -151,10 +169,12 @@ export function writeExtras(params: URLSearchParams, extras: Extras): void {
 }
 
 export function parseExtras(params: URLSearchParams): Extras {
-  const fee = params.get("fee");
+  /** A missing or blank parameter isn't a number, rather than a zero. */
+  const number = (key: string) => (params.get(key)?.trim() ? Number(params.get(key)) : Number.NaN);
   const change = /^(-?\d+(?:\.\d+)?)_(\d+)$/.exec(params.get("chg") ?? "");
   return {
-    fee: fee !== null && fee.trim() !== "" ? clampFee(Number(fee)) : noExtras.fee,
+    fee: clampFee(number("fee")),
+    tax: clampTax(number("tax")),
     incomes: params.getAll("inc").slice(0, MAX_INCOMES).flatMap(text => {
       const match = /^(\d+(?:\.\d+)?)_(\d+)(?:-(\d+))?_([cf])(?:_(.*))?$/s.exec(text);
       if (!match) return [];
@@ -185,6 +205,7 @@ const dollars = (amount: number) => amount.toLocaleString("en-US", { style: "cur
 export function describeExtras(extras: Extras): string[] {
   const parts: string[] = [];
   if (extras.fee > 0) parts.push(`a ${extras.fee}% annual fee`);
+  if (extras.tax > 0) parts.push(`${extras.tax}% tax`);
   const incomes = extras.incomes.filter(income => income.monthly > 0);
   if (incomes.length === 1) {
     const [{ name, monthly, from, to }] = incomes;

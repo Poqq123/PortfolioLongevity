@@ -4,6 +4,7 @@ import {
   changeInput,
   changeYearInput,
   clampFee,
+  clampTax,
   clampWhole,
   cleanChange,
   cleanLabel,
@@ -15,6 +16,7 @@ import {
   MAX_INCOMES,
   MAX_LABEL_LENGTH,
   planYearInput,
+  taxInput,
   type Extras,
   type Income,
   type OneOffCost
@@ -65,61 +67,20 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
     change({ change: cleanChange({ percent: to === "less" ? -size : size, from }) });
   const startYear = Math.min(21, Math.max(2, Math.round(horizonYears / 2) + 1));
 
-  const formatFee = (fee: number) => `${fee.toFixed(2)}%`;
-  const feeNote = noteFor("fee", extras.fee);
-
   return (
     <details className="more" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>
         <span>
-          <span className="block-title">Income, spending changes and fees</span>
+          <span className="block-title">Income, costs, taxes and fees</span>
           <span className="more-sub">{inUse.length > 0 ? capitalize(inUse.join(" · ")) : "None added"}</span>
         </span>
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
       <div className="more-body fields">
-        <div className="field">
-          <div className="field-head">
-            <label htmlFor="fee">Annual fee</label>
-            <ValueBox
-              {...feeInput}
-              value={extras.fee}
-              format={formatFee}
-              kind="percent"
-              clamp={clampFee}
-              onChange={fee => change({ fee })}
-              onNotice={next => setNotice(next && { key: "fee", ...next })}
-              label="Annual fee, exact value"
-              describedBy={feeNote ? "fee-note" : undefined}
-            />
-          </div>
-          <p className="field-hint" id="fee-hint">
-            Fund and adviser fees, taken from the balance every year. Index funds charge ~0.03–0.2%, an adviser ~1% more.
-          </p>
-          <FieldNote id="fee-note" text={feeNote} />
-          <input
-            id="fee"
-            className="range"
-            type="range"
-            min={feeInput.min}
-            max={feeInput.max}
-            step={feeInput.step}
-            value={extras.fee}
-            aria-valuetext={formatFee(extras.fee)}
-            aria-describedby="fee-hint"
-            style={{ "--fill": `${(extras.fee / feeInput.max) * 100}%` } as CSSProperties}
-            onChange={event => change({ fee: clampFee(event.currentTarget.valueAsNumber) })}
-          />
-          <div className="range-limits" aria-hidden="true">
-            <span>{feeInput.low}</span>
-            <span>{feeInput.high}</span>
-          </div>
-        </div>
-
         <div className="field flows">
           <h3 className="block-title">Income</h3>
           <p className="field-hint">
-            Social Security, a pension, rent or part-time work. It pays for your spending first, and anything over that is invested.
+            Social Security, a pension, rent or part-time work. It pays for your spending first, and anything over that is invested. Enter it before tax.
           </p>
           {extras.incomes.map((income, index) => {
             const { monthly, from, to, rises } = income;
@@ -179,37 +140,6 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
         </div>
 
         <div className="field flows">
-          <div className="field-head">
-            <h3 className="block-title" id="later-title">Later spending</h3>
-            <Segmented
-              labelledBy="later-title"
-              value={direction}
-              onChange={next => {
-                if (next === "same") change({ change: null });
-                else setLater(Math.abs(later?.percent ?? 20), later?.from ?? startYear, next);
-              }}
-              options={laterOptions}
-            />
-          </div>
-          <p className="field-hint">Many people spend less as they age. The change lasts for the rest of the plan, and spending still rises with inflation.</p>
-          {later && direction !== "same" && (
-            <Boxes
-              id="later"
-              called="Later spending"
-              noteFor={noteFor}
-              onNotice={setNotice}
-              boxes={[
-                { key: "amount", label: direction === "less" ? "Less by" : "More by", value: Math.abs(later.percent), kind: "percent", range: changeInput[direction], set: value => setLater(value, later.from, direction) },
-                { key: "from", label: "From year", value: later.from, kind: "years", range: changeYearInput, set: value => setLater(Math.abs(later.percent), value, direction) }
-              ]}
-            />
-          )}
-          {later && later.from > horizonYears && (
-            <p className="field-hint">Comes after your {horizonYears}-year horizon, so it doesn’t count yet.</p>
-          )}
-        </div>
-
-        <div className="field flows">
           <h3 className="block-title">One-off costs</h3>
           <p className="field-hint">A roof, a car, a wedding: paid once, on top of your monthly spend. In today’s dollars.</p>
           {extras.costs.map((cost, index) => (
@@ -241,8 +171,115 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
             </button>
           )}
         </div>
+
+        <div className="field field-wide flows">
+          <div className="field-head">
+            <h3 className="block-title" id="later-title">Later spending</h3>
+            <Segmented
+              labelledBy="later-title"
+              value={direction}
+              onChange={next => {
+                if (next === "same") change({ change: null });
+                else setLater(Math.abs(later?.percent ?? 20), later?.from ?? startYear, next);
+              }}
+              options={laterOptions}
+            />
+          </div>
+          <p className="field-hint">Many people spend less as they age. The change lasts for the rest of the plan, and spending still rises with inflation.</p>
+          {later && direction !== "same" && (
+            <Boxes
+              id="later"
+              called="Later spending"
+              noteFor={noteFor}
+              onNotice={setNotice}
+              boxes={[
+                { key: "amount", label: direction === "less" ? "Less by" : "More by", value: Math.abs(later.percent), kind: "percent", range: changeInput[direction], set: value => setLater(value, later.from, direction) },
+                { key: "from", label: "From year", value: later.from, kind: "years", range: changeYearInput, set: value => setLater(Math.abs(later.percent), value, direction) }
+              ]}
+            />
+          )}
+          {later && later.from > horizonYears && (
+            <p className="field-hint">Comes after your {horizonYears}-year horizon, so it doesn’t count yet.</p>
+          )}
+        </div>
+
+        <RateField
+          id="tax"
+          label="Tax rate"
+          hint="One overall rate on withdrawals and income. With one, monthly spend is what you spend after tax. Many retirees pay ~5–20% overall."
+          value={extras.tax}
+          range={taxInput}
+          format={tax => `${tax.toFixed(1)}%`}
+          clamp={clampTax}
+          note={noteFor("tax", extras.tax)}
+          onNotice={setNotice}
+          onChange={tax => change({ tax })}
+        />
+        <RateField
+          id="fee"
+          label="Annual fee"
+          hint="Fund and adviser fees, taken from the balance every year. Index funds charge ~0.03–0.2%, an adviser ~1% more."
+          value={extras.fee}
+          range={feeInput}
+          format={fee => `${fee.toFixed(2)}%`}
+          clamp={clampFee}
+          note={noteFor("fee", extras.fee)}
+          onNotice={setNotice}
+          onChange={fee => change({ fee })}
+        />
       </div>
     </details>
+  );
+}
+
+interface RateFieldProps {
+  id: string;
+  label: string;
+  hint: string;
+  value: number;
+  range: { min: number; max: number; step: number; low: string; high: string };
+  format: (value: number) => string;
+  clamp: (value: number) => number;
+  note: string | null;
+  onNotice: (notice: Notice) => void;
+  onChange: (value: number) => void;
+}
+
+/** A yearly rate with a box and a slider, like the main inputs. */
+function RateField({ id, label, hint, value, range, format, clamp, note, onNotice, onChange }: RateFieldProps) {
+  const { min, max, step, low, high } = range;
+  return (
+    <div className="field">
+      <div className="field-head">
+        <label htmlFor={id}>{label}</label>
+        <ValueBox
+          {...{ min, max, low, high, value, format, clamp, onChange }}
+          kind="percent"
+          onNotice={next => onNotice(next && { key: id, ...next })}
+          label={`${label}, exact value`}
+          describedBy={note ? `${id}-note` : undefined}
+        />
+      </div>
+      <p className="field-hint" id={`${id}-hint`}>{hint}</p>
+      <FieldNote id={`${id}-note`} text={note} />
+      <input
+        id={id}
+        className="range"
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-valuetext={format(value)}
+        aria-describedby={`${id}-hint`}
+        style={{ "--fill": `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
+        onChange={event => onChange(clamp(event.currentTarget.valueAsNumber))}
+      />
+      <div className="range-limits" aria-hidden="true">
+        <span>{low}</span>
+        <span>{high}</span>
+      </div>
+    </div>
   );
 }
 

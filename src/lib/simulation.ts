@@ -245,6 +245,15 @@ export function spendingCuts(run: SimulationRun, guardrails: Guardrails): { trim
 }
 
 /**
+ * Whether `sustainableSpends` covers these markets. It needs every withdrawal to grow in step with the spend,
+ * and with both income and tax it doesn't: income is taxed at once when it's invested, but tax on a withdrawal
+ * depends on how much of the spending income already pays for.
+ */
+export function hasPathFormula({ flow }: SimulatedMarkets): boolean {
+  return !flow || flow.keeps === 1 || flow.income.every(amount => amount === 0);
+}
+
+/**
  * The highest monthly spend each path can fund for the whole horizon, one per path in path order.
  * Every withdrawal grows in step with the spend, so a path lasts exactly when the spend is at most the
  * portfolio divided by the present value of spending $1 a month: each month's inflation-raised withdrawal,
@@ -256,7 +265,9 @@ export function spendingCuts(run: SimulationRun, guardrails: Guardrails): { trim
  * ones each month sets, and it's below zero when the costs alone run the money out.
  */
 export function sustainableSpends(markets: SimulatedMarkets, portfolio: number): Float64Array {
+  if (!hasPathFormula(markets)) throw new Error("With both income and tax, search for the spend instead.");
   const { paths, years, growth, priceLevel, flow } = markets;
+  const keeps = flow ? flow.keeps : 1;
   const spends = new Float64Array(paths);
   for (let path = 0; path < paths; path++) {
     let discount = 1;
@@ -266,12 +277,12 @@ export function sustainableSpends(markets: SimulatedMarkets, portfolio: number):
     for (let year = 1; year <= years; year++) {
       // The same order as the monthly loop: a month's growth, then that month's withdrawal.
       const shrink = 1 / growth[path * years + year - 1];
-      const withdrawal = priceLevel[(year - 1) * 12] * (flow ? flow.share[year - 1] : 1);
+      const withdrawal = priceLevel[(year - 1) * 12] * (flow ? flow.share[year - 1] / keeps : 1);
       for (let month = 1; month <= 12; month++) {
         discount *= shrink;
         presentValue += withdrawal * discount;
         if (flow) {
-          otherValue += (flow.income[year - 1] - (month === 1 ? flow.cost[year - 1] : 0)) * discount;
+          otherValue += (flow.income[year - 1] - (month === 1 ? flow.cost[year - 1] / keeps : 0)) * discount;
           lowest = Math.min(lowest, (portfolio + otherValue) / presentValue);
         }
       }

@@ -1,5 +1,5 @@
-import { buildCashFlow, firstYearIncome, type CashFlow } from "./cashflow";
-import { EXTRA_URL_KEYS, feeKeeps, hasCashFlow, noExtras, parseExtras, returnAfterFee, writeExtras, type Extras } from "./extras";
+import { buildCashFlow, drawFor, firstYearIncome, type CashFlow } from "./cashflow";
+import { EXTRA_URL_KEYS, feeKeeps, hasCashFlow, noExtras, parseExtras, returnAfterFee, taxKeeps, writeExtras, type Extras } from "./extras";
 
 export const inputs = [
   {
@@ -228,6 +228,8 @@ export interface YearPoint {
   income: Record<Basis, number>;
   /** One-off costs due, on top of the monthly spending. */
   cost: Record<Basis, number>;
+  /** Tax on the year's withdrawals and income. */
+  tax: Record<Basis, number>;
   balance: Record<Basis, number>;
   depletedMonth: number | null;
 }
@@ -272,9 +274,9 @@ export function highestSpend(works: (monthlySpend: number) => boolean, upper: nu
   return low;
 }
 
-/** The monthly spend a withdrawal rule starts from: its share of the portfolio, plus the income year 1 already has. */
+/** The monthly spend a withdrawal rule starts from: its share of the portfolio plus the income year 1 already has, after tax. */
 function ruleSpend(portfolio: number, percent: 3 | 4, extras: Extras): number {
-  return (portfolio * (percent / 100)) / 12 + firstYearIncome(extras);
+  return ((portfolio * (percent / 100)) / 12 + firstYearIncome(extras)) * taxKeeps(extras.tax);
 }
 
 export function calculateBenchmarks(
@@ -289,7 +291,7 @@ export function calculateBenchmarks(
   const g = inflation / 100;
   const income = firstYearIncome(extras);
   const withdrawalRate = (monthlySpend: number) =>
-    portfolio > 0 ? (Math.max(0, monthlySpend - income) * 12 / portfolio) * 100 : 0;
+    portfolio > 0 ? (Math.max(0, drawFor(monthlySpend, income, taxKeeps(extras.tax))) * 12 / portfolio) * 100 : 0;
   const realReturnRate = ((1 + r) / (1 + g) - 1) * 100;
 
   const standard4PercentSpend = ruleSpend(portfolio, 4, extras);
@@ -440,7 +442,8 @@ export interface WithdrawalRecord {
  * withdrawal is covered; the first month that isn't pays out whatever is left and marks when the money ran out.
  *
  * A planned change moves spending from its year on, and guardrails work from that new level. One-off costs
- * are due with the first month of their year. Income pays for spending before the portfolio does, and what's left over is invested. Once the money has
+ * are due with the first month of their year. Tax comes on top of what the portfolio pays out, and out of
+ * income before it's spent. Income pays for spending before the portfolio does, and what's left over is invested. Once the money has
  * run out the plan has failed: income still arrives, but no later month counts as funded.
  */
 export function runWithdrawals(
@@ -497,11 +500,14 @@ export function runWithdrawals(
     const target = spend * startPrice * level * share;
     const income = flow ? flow.income[year - 1] : 0;
     const cost = flow ? flow.cost[year - 1] : 0;
+    const keeps = flow ? flow.keeps : 1;
     const startNominal = balance;
     let growthNominal = 0;
     let withdrawnNominal = 0;
     let withdrawnReal = 0;
     let incomeReal = 0;
+    let taxNominal = 0;
+    let taxReal = 0;
     let depletedMonth: number | null = null;
 
     for (let month = 1; month <= 12; month++) {
@@ -510,7 +516,7 @@ export function runWithdrawals(
       growthNominal += balance - beforeGrowth;
 
       // What the portfolio has to pay this month; below zero, the month adds to it.
-      const draw = (month === 1 ? target + cost : target) - income;
+      const draw = drawFor(month === 1 ? target + cost : target, income, keeps);
       const payment = depletionYear === null ? Math.min(draw, balance) : 0;
       if (depletionYear !== null) {
         // Already run out: nothing is left to draw on.
@@ -526,6 +532,9 @@ export function runWithdrawals(
       if (rows) {
         withdrawnReal += payment / priceLevel[monthsBefore + month];
         incomeReal += income / priceLevel[monthsBefore + month];
+        const tax = (income + Math.max(0, payment)) * (1 - keeps);
+        taxNominal += tax;
+        taxReal += tax / priceLevel[monthsBefore + month];
       }
     }
 
@@ -543,6 +552,7 @@ export function runWithdrawals(
         withdrawn: { nominal: withdrawnNominal, real: withdrawnReal },
         income: { nominal: income * 12, real: incomeReal },
         cost: { nominal: cost, real: cost / startPrice },
+        tax: { nominal: taxNominal, real: taxReal },
         balance: { nominal: balance, real: endReal },
         depletedMonth
       });
@@ -579,6 +589,7 @@ export function project(
     withdrawn: { nominal: 0, real: 0 },
     income: { nominal: 0, real: 0 },
     cost: { nominal: 0, real: 0 },
+    tax: { nominal: 0, real: 0 },
     depletedMonth: null
   }];
   const { fundedMonths, depletionYear, depletionMonthInYear } = runWithdrawals(
@@ -723,15 +734,17 @@ export function rowsToCsv(
   rule3Rows?: YearPoint[]
 ): string {
   const basisLabel = basis === "real" ? "Today's Dollars (Real)" : "Future Dollars (Nominal)";
-  // Income and one-off costs get a column only when there are some.
+  // Income, one-off costs and taxes get a column only when there are some.
   const hasIncome = rows.some(row => row.income.nominal > 0);
   const hasCosts = rows.some(row => row.cost.nominal > 0);
+  const hasTax = rows.some(row => row.tax.nominal > 0);
   const columns = [
     "Year",
     `Starting Balance (${basisLabel})`,
     `Custom Monthly Spend (${basisLabel})`,
     ...(hasIncome ? [`Annual Income (${basisLabel})`] : []),
     ...(hasCosts ? [`One-off Costs (${basisLabel})`] : []),
+    ...(hasTax ? [`Annual Taxes (${basisLabel})`] : []),
     `Investment Growth (${basisLabel})`,
     `Annual Withdrawn (${basisLabel})`,
     `Custom Ending Balance (${basisLabel})`
@@ -756,6 +769,7 @@ export function rowsToCsv(
       Math.round(row.monthlySpend[basis]),
       ...(hasIncome ? [Math.round(row.income[basis])] : []),
       ...(hasCosts ? [Math.round(row.cost[basis])] : []),
+      ...(hasTax ? [Math.round(row.tax[basis])] : []),
       Math.round(row.growth[basis]),
       Math.round(row.withdrawn[basis]),
       Math.round(row.balance[basis])
