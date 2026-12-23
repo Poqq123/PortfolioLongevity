@@ -43,8 +43,10 @@ export function HandoffNote({ handoff: { filled, missing, adjusted }, onDismiss 
         ))}
         {filled.includes("spend") && (
           <p>
-            Monthly spend is what leaves your savings in year 1, with taxes added and other income taken off. It only
-            rises with inflation here, so later changes, such as Social Security starting, aren’t counted.
+            Monthly spend is what leaves your savings in year 1. Taxes are already added and the income you have then is
+            already taken off, so don’t enter either one again under <b>Income, costs, taxes and fees</b>. Income that
+            starts later, such as Social Security, isn’t counted yet: add what you’d keep of it after tax, with the
+            year it starts.
           </p>
         )}
       </div>
