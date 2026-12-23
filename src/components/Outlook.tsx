@@ -34,6 +34,8 @@ interface Props {
   /** Funded months under steady returns; null when the steady scenario is already showing. */
   baselineFundedMonths: number | null;
   withdrawalRate: number;
+  /** The optional parts of the plan that are on, as short phrases. */
+  extras: string[];
   plan: StrategySummary & { fullyFunded: boolean };
   rule4: StrategySummary;
   rule3: StrategySummary;
@@ -44,12 +46,15 @@ interface Props {
   onRedraw: () => void;
 }
 
+const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
+
 export function Outlook({
   horizonYears,
   basis,
   scenario,
   baselineFundedMonths,
   withdrawalRate,
+  extras,
   plan,
   rule4,
   rule3,
@@ -92,6 +97,7 @@ export function Outlook({
           ? ` and cut it to the floor (${floor}/mo in today’s dollars) in ${formatSuccess(guardrails.atFloor)}.`
           : `, never down to the floor (${floor}/mo in today’s dollars).`);
   }
+  const extrasNote = extras.length > 0 ? ` All of this counts ${allOf.format(extras)}.` : "";
   const worstDecile = simulation.worstDecileMonths < horizonMonths
     ? ` In the worst 1 in 10 simulated markets, the money runs out within ${formatSpan(simulation.worstDecileMonths)}.`
     : "";
@@ -188,7 +194,7 @@ export function Outlook({
           </div>
         </div>
 
-        <p className="outlook-summary">{summary}{guardrailNote}{worstDecile}</p>
+        <p className="outlook-summary">{summary}{guardrailNote}{worstDecile}{extrasNote}</p>
       </div>
     </section>
   );

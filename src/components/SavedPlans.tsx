@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Bookmark, Check, Trash2, X } from "lucide-react";
+import { describeExtras } from "../lib/extras";
 import { compactMoney, currency, scenarios } from "../lib/projection";
 import {
   cleanName,
@@ -38,10 +39,11 @@ interface Status {
 const WRITE_FAILED = "Couldn’t save: this browser’s storage is full or blocked.";
 
 /** One line on what a plan sets up: "$3M · $12,000/mo · 60 yrs · Early crash · guardrails". */
-function describePlan({ values, scenario, flexible }: PlanSettings): string {
+function describePlan({ values, scenario, flexible, extras }: PlanSettings): string {
   const parts = [compactMoney(values.portfolio), `${currency(values.spend)}/mo`, `${values.years} yrs`];
   if (scenario !== "steady") parts.push(scenarios.find(item => item.key === scenario)?.shortLabel ?? scenario);
   if (flexible) parts.push("guardrails");
+  parts.push(...describeExtras(extras));
   return parts.join(" · ");
 }
 

@@ -216,6 +216,16 @@ svg { flex-shrink: 0; }
 .range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus) 40%, transparent); }
 .range-limits { display: flex; justify-content: space-between; margin-top: 1px; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 
+.more { padding-top: 18px; border-top: 1px solid var(--line); }
+.more summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -8px; padding: 8px; border-radius: 10px; cursor: pointer; list-style: none; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary:hover { background: var(--surface-2); }
+.more summary svg { color: var(--ink-3); transition: transform 0.15s; }
+.more[open] summary svg { transform: rotate(180deg); }
+.more summary .block-title { display: block; }
+.more-sub { display: block; margin-top: 1px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
+.more-body { margin-top: 16px; }
+
 .rule-block { display: grid; gap: 16px; padding-top: 18px; border-top: 1px solid var(--line); }
 .rule-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rule-head + .field-hint { margin-top: 6px; }

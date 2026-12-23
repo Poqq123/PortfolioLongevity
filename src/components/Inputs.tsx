@@ -1,23 +1,25 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { flushSync } from "react-dom";
-import { ArrowRight, Check, RotateCcw, TriangleAlert } from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowRight, Check, RotateCcw } from "lucide-react";
 import {
   clampInput,
   currency,
   formatInput,
   inputConfig,
+  inputKind,
   inputs,
   maxCutInput,
-  parseInput,
   shortcutSpends,
   type Assumptions,
   type Benchmarks,
   type InputKey,
   type ScenarioDefinition
 } from "../lib/projection";
+import type { Extras } from "../lib/extras";
 import { formatSuccess, signedPercent, spendGuidance, successVerdict } from "../lib/format";
+import { MoreInputs } from "./MoreInputs";
 import { Segmented } from "./Segmented";
 import { toneIcon } from "./toneIcon";
+import { FieldNote, ValueBox } from "./ValueBox";
 
 interface Props {
   values: Assumptions;
@@ -35,6 +37,8 @@ interface Props {
   /** Whether guardrails adjust the spending, and the deepest cut they may make, in percent. */
   flexible: boolean;
   maxCut: number;
+  extras: Extras;
+  onExtrasChange: (extras: Extras) => void;
   onFlexibleChange: (on: boolean) => void;
   onMaxCutChange: (percent: number) => void;
   onChange: (key: InputKey, value: number) => void;
@@ -58,40 +62,16 @@ export function Inputs({
   scenario,
   flexible,
   maxCut,
+  extras,
+  onExtrasChange,
   onFlexibleChange,
   onMaxCutChange,
   onChange,
   onReset,
   footer
 }: Props) {
-  const [editing, setEditing] = useState<{ key: InputKey; draft: string } | null>(null);
   // Why a box doesn't show what was typed into it, until that input changes or is edited again.
   const [notice, setNotice] = useState<{ key: InputKey; text: string; value: number } | null>(null);
-  const cancelEdit = useRef(false);
-  const focusingClick = useRef(false);
-
-  const commit = (key: InputKey) => {
-    if (cancelEdit.current) {
-      cancelEdit.current = false;
-      setEditing(null);
-      return;
-    }
-    if (editing && editing.key === key && editing.draft.trim() !== "") {
-      const typed = `“${editing.draft.trim()}”`;
-      const parsed = parseInput(key, editing.draft);
-      const { min, max, low, high } = inputConfig(key);
-      if (parsed === null) {
-        const value = values[key];
-        setNotice({ key, value, text: `Couldn’t read ${typed}, so this is still ${formatInput(key, value)}.` });
-      } else {
-        const value = clampInput(key, parsed);
-        onChange(key, value);
-        if (parsed < min) setNotice({ key, value, text: `${typed} is below the ${low} minimum, so this is set to ${formatInput(key, value)}.` });
-        if (parsed > max) setNotice({ key, value, text: `${typed} is above the ${high} maximum, so this is set to ${formatInput(key, value)}.` });
-      }
-    }
-    setEditing(null);
-  };
 
   /** A change made any other way than typing leaves nothing to explain. */
   const change = (key: InputKey, value: number) => {
@@ -219,40 +199,15 @@ export function Inputs({
             <div className="field" key={key}>
               <div className="field-head">
                 <label htmlFor={key}>{label}</label>
-                <input
-                  className="field-value"
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label={`${label}, exact value`}
-                  aria-describedby={note ? `${key}-note` : undefined}
-                  title={`Type an exact value between ${low} and ${high}`}
-                  value={editing?.key === key ? editing.draft : formatted}
-                  onFocus={event => {
-                    // Swap the formatted text for the raw number, then select it so typing replaces it.
-                    const field = event.currentTarget;
-                    setNotice(null);
-                    flushSync(() => setEditing({ key, draft: String(value) }));
-                    field.select();
-                  }}
-                  onMouseDown={event => {
-                    focusingClick.current = document.activeElement !== event.currentTarget;
-                  }}
-                  onMouseUp={event => {
-                    // The click that focused the field shouldn't collapse that selection to a caret.
-                    if (focusingClick.current) event.preventDefault();
-                    focusingClick.current = false;
-                  }}
-                  onChange={event => setEditing({ key, draft: event.currentTarget.value })}
-                  onBlur={() => commit(key)}
-                  onKeyDown={event => {
-                    if (event.key === "Enter") event.currentTarget.blur();
-                    if (event.key === "Escape") {
-                      cancelEdit.current = true;
-                      event.currentTarget.blur();
-                    }
-                  }}
+                <ValueBox
+                  {...{ min, max, low, high, value }}
+                  format={next => formatInput(key, next)}
+                  kind={inputKind(key)}
+                  clamp={next => clampInput(key, next)}
+                  onChange={next => onChange(key, next)}
+                  onNotice={next => setNotice(next && { key, ...next })}
+                  label={`${label}, exact value`}
+                  describedBy={note ? `${key}-note` : undefined}
                 />
               </div>
               <p className="field-hint" id={`${key}-hint`}>
@@ -260,14 +215,7 @@ export function Inputs({
                   ? "What you withdraw each month in year 1. It rises with inflation unless the guardrails below adjust it."
                   : hint}
               </p>
-              <div role="status">
-                {note && (
-                  <p className="field-note" id={`${key}-note`}>
-                    <TriangleAlert size={13} aria-hidden="true" />
-                    <span>{note}</span>
-                  </p>
-                )}
-              </div>
+              <FieldNote id={`${key}-note`} text={note} />
               <input
                 id={key}
                 className="range"
@@ -289,6 +237,8 @@ export function Inputs({
           );
         })}
       </div>
+
+      <MoreInputs extras={extras} onChange={onExtrasChange} />
 
       <div className="rule-block">
         <div className="rule-intro">
@@ -367,7 +317,7 @@ export function Inputs({
             <span>{guidance}</span>
           </p>
           <p className="rate-meta">
-            <span>Real return after inflation</span>
+            <span>Real return after inflation{extras.fee > 0 && " and fees"}</span>
             <b>{signedPercent(realReturnRate)}/yr</b>
           </p>
         </div>

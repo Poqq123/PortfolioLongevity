@@ -1,3 +1,5 @@
+import { EXTRA_URL_KEYS, feeKeeps, noExtras, parseExtras, returnAfterFee, writeExtras, type Extras } from "./extras";
+
 export const inputs = [
   {
     key: "portfolio",
@@ -26,7 +28,7 @@ export const inputs = [
   {
     key: "rate",
     label: "Market return",
-    hint: "Long-run compound growth per year, before inflation. Stock/bond mixes have historically earned ~7–10%.",
+    hint: "Long-run compound growth per year, before inflation and fees. Stock/bond mixes have historically earned ~7–10%.",
     min: 0,
     max: 15,
     step: 0.1,
@@ -179,16 +181,20 @@ export function clampInput(key: InputKey, rawValue: number): number {
 
 const MONEY_UNITS: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mil: 1e6, million: 1e6 };
 
+export type AmountKind = "money" | "years" | "percent";
+
 /** What can follow the number in each kind of box. */
-const MONEY_SUFFIX = /^(k|thousand|mm|mil|million|m)?(?:\/mo|\/month)?$/;
-const YEARS_SUFFIX = /^(?:y|yrs?|years?)?$/;
-const PERCENT_SUFFIX = /^(?:%|percent)?$/;
+const SUFFIX: Record<AmountKind, RegExp> = {
+  money: /^(k|thousand|mm|mil|million|m)?(?:\/mo|\/month)?$/,
+  years: /^(?:y|yrs?|years?)?$/,
+  percent: /^(?:%|percent)?$/
+};
 
 /**
- * The number typed into an input's box, before it's fitted to the slider: "$1.5M", "250k", "1,500,000",
+ * The number typed into a box, before it's fitted to the slider: "$1.5M", "250k", "1,500,000",
  * "7.5%", "30 years". Null when it can't be read for certain, so a typo never passes for another amount.
  */
-export function parseInput(key: InputKey, text: string): number | null {
+export function parseAmount(kind: AmountKind, text: string): number | null {
   const compact = text.toLowerCase().replace(/\s+/g, "").replace(/\u2212/g, "-");
   // Commas only count as thousands separators, so "1,5" isn't taken for 15.
   const match = /^(-?)(\$?)(-?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(.*)$/.exec(compact);
@@ -196,13 +202,18 @@ export function parseInput(key: InputKey, text: string): number | null {
   const [, minus, dollar, innerMinus, digits, suffix] = match;
   if (minus && innerMinus) return null;
 
-  const isMoney = key === "portfolio" || key === "spend";
-  if (dollar && !isMoney) return null;
-  const unit = (isMoney ? MONEY_SUFFIX : key === "years" ? YEARS_SUFFIX : PERCENT_SUFFIX).exec(suffix);
+  if (dollar && kind !== "money") return null;
+  const unit = SUFFIX[kind].exec(suffix);
   if (!unit) return null;
 
   const amount = Number(digits.replace(/,/g, "")) * (unit[1] ? MONEY_UNITS[unit[1]] : 1);
   return minus || innerMinus ? -amount : amount;
+}
+
+/** What kind of amount an input's box holds. */
+export function inputKind(key: InputKey): AmountKind {
+  if (key === "portfolio" || key === "spend") return "money";
+  return key === "years" ? "years" : "percent";
 }
 
 export interface YearPoint {
@@ -217,6 +228,7 @@ export interface YearPoint {
 
 export interface Benchmarks {
   initialWithdrawalRate: number;
+  /** The yearly return after inflation and fees, in percent. */
   realReturnRate: number;
   standard4PercentSpend: number;
   conservative3PercentSpend: number;
@@ -253,9 +265,11 @@ export function highestSpend(works: (monthlySpend: number) => boolean, upper: nu
 export function calculateBenchmarks(
   values: PlanInputs,
   scenario: ScenarioKey = "steady",
-  guardrails: Guardrails | null = null
+  guardrails: Guardrails | null = null,
+  extras: Extras = noExtras
 ): Benchmarks {
-  const { portfolio, spend, rate, inflation, years } = values;
+  const { portfolio, spend, inflation, years } = values;
+  const rate = returnAfterFee(values.rate, extras.fee);
   const r = rate / 100;
   const g = inflation / 100;
   const initialWithdrawalRate = portfolio > 0 ? (spend * 12 / portfolio) * 100 : 0;
@@ -286,7 +300,7 @@ export function calculateBenchmarks(
   // and inflation year by year, and guardrails change the spending, so search the projection instead.
   // Spending the whole portfolio every month fails both tests, which bounds the search.
   if (scenario !== "steady" || guardrails) {
-    const run = (monthlySpend: number) => project({ ...values, spend: monthlySpend }, scenario, guardrails);
+    const run = (monthlySpend: number) => project({ ...values, spend: monthlySpend }, scenario, guardrails, extras);
     maxSustainableSpend = highestSpend(monthlySpend => run(monthlySpend).fullyFunded, portfolio);
     capitalPreservingSpend = highestSpend(
       monthlySpend => run(monthlySpend).rows[years].balance.real >= portfolio,
@@ -493,16 +507,22 @@ export function runWithdrawals(
   return { fundedMonths, depletionYear, depletionMonthInYear, lowestSpend };
 }
 
-/** The deterministic market for a scenario: the market return every year, except a stress scenario's fixed opening years. */
-function scenarioMarket({ rate, inflation, years }: PlanInputs, scenario: ScenarioKey): MarketPath {
+/** The deterministic market for a scenario: the market return every year, except a stress scenario's fixed opening years, less the fee. */
+function scenarioMarket({ rate, inflation, years }: PlanInputs, scenario: ScenarioKey, extras: Extras): MarketPath {
   const growth = new Float64Array(years);
+  const keeps = feeKeeps(extras.fee);
   for (let year = 1; year <= years; year++) {
-    growth[year - 1] = (1 + (scenarioReturn(scenario, year) ?? rate) / 100) ** (1 / 12);
+    growth[year - 1] = ((1 + (scenarioReturn(scenario, year) ?? rate) / 100) * keeps) ** (1 / 12);
   }
   return { growth, priceLevel: priceLevels(inflation, years, scenario) };
 }
 
-export function project(values: PlanInputs, scenario: ScenarioKey = "steady", guardrails: Guardrails | null = null) {
+export function project(
+  values: PlanInputs,
+  scenario: ScenarioKey = "steady",
+  guardrails: Guardrails | null = null,
+  extras: Extras = noExtras
+) {
   const { portfolio, spend, years } = values;
   const rows: YearPoint[] = [{
     year: 0,
@@ -515,7 +535,7 @@ export function project(values: PlanInputs, scenario: ScenarioKey = "steady", gu
   }];
   const { fundedMonths, depletionYear, depletionMonthInYear } = runWithdrawals(
     { portfolio, spend, years, guardrails },
-    scenarioMarket(values, scenario),
+    scenarioMarket(values, scenario, extras),
     { rows }
   );
 
@@ -553,14 +573,15 @@ export interface RuleComparisonProjections {
 export function projectRuleComparison(
   values: PlanInputs,
   scenario: ScenarioKey = "steady",
-  guardrails: Guardrails | null = null
+  guardrails: Guardrails | null = null,
+  extras: Extras = noExtras
 ): RuleComparisonProjections {
   const rule4MonthlySpend = (values.portfolio * 0.04) / 12;
   const rule3MonthlySpend = (values.portfolio * 0.03) / 12;
   return {
-    custom: project(values, scenario, guardrails),
-    rule4: project({ ...values, spend: rule4MonthlySpend }, scenario, guardrails),
-    rule3: project({ ...values, spend: rule3MonthlySpend }, scenario, guardrails),
+    custom: project(values, scenario, guardrails, extras),
+    rule4: project({ ...values, spend: rule4MonthlySpend }, scenario, guardrails, extras),
+    rule3: project({ ...values, spend: rule3MonthlySpend }, scenario, guardrails, extras),
     rule4MonthlySpend,
     rule3MonthlySpend
   };
@@ -577,7 +598,7 @@ export const PARAM_MAP: Record<InputKey, string> = {
 };
 
 /** Every query parameter a link to a plan can carry. */
-const URL_KEYS = [...Object.values(PARAM_MAP), "basis", "scenario", "seed", "cut"];
+const URL_KEYS = [...Object.values(PARAM_MAP), "basis", "scenario", "seed", "cut", ...EXTRA_URL_KEYS];
 
 /**
  * Whether a query string carries any part of a plan, so the page opens what the link says rather than
@@ -595,6 +616,7 @@ export function parseUrlState(search: string): {
   seed?: number;
   /** Only links made with guardrails on carry them. */
   guardrails?: Guardrails;
+  extras: Extras;
 } {
   const params = new URLSearchParams(search);
   const values: Assumptions = { ...defaults };
@@ -621,7 +643,7 @@ export function parseUrlState(search: string): {
   const cut = rawCut !== null && rawCut.trim() !== "" ? Number(rawCut) : Number.NaN;
   const guardrails = Number.isFinite(cut) ? { maxCut: clampMaxCut(cut) } : undefined;
 
-  return { values, basis, scenario, seed, guardrails };
+  return { values, basis, scenario, seed, guardrails, extras: parseExtras(params) };
 }
 
 export function buildUrlSearch(
@@ -629,7 +651,8 @@ export function buildUrlSearch(
   basis: Basis,
   scenario: ScenarioKey,
   seed: number,
-  guardrails: Guardrails | null = null
+  guardrails: Guardrails | null = null,
+  extras: Extras = noExtras
 ): string {
   const params = new URLSearchParams();
   (Object.keys(PARAM_MAP) as InputKey[]).forEach(key => {
@@ -641,6 +664,7 @@ export function buildUrlSearch(
   // Always written too, so a shared link replays the same simulated markets.
   params.set("seed", String(seed));
   if (guardrails) params.set("cut", String(guardrails.maxCut));
+  writeExtras(params, extras);
   return "?" + params.toString();
 }
 

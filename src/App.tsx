@@ -10,6 +10,7 @@ import { HandoffNote } from "./components/HandoffNote";
 import { SavedPlans } from "./components/SavedPlans";
 import { Segmented } from "./components/Segmented";
 import { toneIcon } from "./components/toneIcon";
+import { describeExtras, type Extras } from "./lib/extras";
 import {
   buildUrlSearch,
   calculateBenchmarks,
@@ -84,14 +85,15 @@ export default function App() {
   // The deepest cut is kept while guardrails are off, so switching them back on restores it.
   const [flexible, setFlexible] = useState(opening.flexible);
   const [maxCut, setMaxCut] = useState<number>(opening.maxCut);
+  const [extras, setExtras] = useState<Extras>(opening.extras);
   const guardrails = useMemo<Guardrails | null>(() => (flexible ? { maxCut } : null), [flexible, maxCut]);
   const [view, setView] = useState<View>("chart");
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const settings = useMemo<PlanSettings>(
-    () => ({ values, basis, scenario, seed, flexible, maxCut }),
-    [values, basis, scenario, seed, flexible, maxCut]
+    () => ({ values, basis, scenario, seed, flexible, maxCut, extras }),
+    [values, basis, scenario, seed, flexible, maxCut, extras]
   );
 
   // Keep the address in step with the plan. A plan that arrived after "#" stays there, out of what the
@@ -100,7 +102,7 @@ export default function App() {
   useEffect(() => {
     const plan = handoff && samePlan(settings, opening)
       ? "#" + link.query
-      : buildUrlSearch(values, basis, scenario, seed, guardrails).replace("?", link.isPrivate ? "#" : "?");
+      : buildUrlSearch(values, basis, scenario, seed, guardrails, extras).replace("?", link.isPrivate ? "#" : "?");
     const showPlan = () => window.history.replaceState(null, "", window.location.pathname + plan);
     showPlan();
 
@@ -112,7 +114,7 @@ export default function App() {
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [values, basis, scenario, seed, guardrails, settings, opening, link, handoff]);
+  }, [values, basis, scenario, seed, guardrails, extras, settings, opening, link, handoff]);
 
   // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
   // replace the plan kept from last time.
@@ -127,22 +129,28 @@ export default function App() {
     if (remembersLatest(storage)) saveLatestPlan(storage, settings);
   }, [storage, opening, settings]);
 
-  const comparison = useMemo(() => projectRuleComparison(values, scenario, guardrails), [values, scenario, guardrails]);
+  const comparison = useMemo(
+    () => projectRuleComparison(values, scenario, guardrails, extras),
+    [values, scenario, guardrails, extras]
+  );
   const { custom: projection, rule4, rule3, rule4MonthlySpend, rule3MonthlySpend } = comparison;
   const baselineProjection = useMemo(
-    () => (scenario === "steady" ? projection : project(values, "steady", guardrails)),
-    [values, scenario, guardrails, projection]
+    () => (scenario === "steady" ? projection : project(values, "steady", guardrails, extras)),
+    [values, scenario, guardrails, extras, projection]
   );
-  const benchmarks = useMemo(() => calculateBenchmarks(values, scenario, guardrails), [values, scenario, guardrails]);
+  const benchmarks = useMemo(
+    () => calculateBenchmarks(values, scenario, guardrails, extras),
+    [values, scenario, guardrails, extras]
+  );
 
   // Simulations, memoized in layers so a slider only redoes the steps that depend on it:
-  // the draws change with the seed, the markets with returns, inflation, horizon or scenario,
+  // the draws change with the seed, the markets with returns, inflation, horizon, scenario or extras,
   // and the runs with the spending. Dragging the spend slider leaves the 4% and 3% rules alone.
   const { portfolio, spend, rate, volatility, inflation, years } = values;
   const draws = useMemo(() => drawNormals(seed), [seed]);
   const markets = useMemo(
-    () => simulateMarkets(draws, { rate, volatility, inflation, years }, scenario),
-    [draws, rate, volatility, inflation, years, scenario]
+    () => simulateMarkets(draws, { rate, volatility, inflation, years }, scenario, extras),
+    [draws, rate, volatility, inflation, years, scenario, extras]
   );
   const planRun = useMemo(
     () => runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails }),
@@ -245,6 +253,7 @@ export default function App() {
     setSeed(next.seed);
     setFlexible(next.flexible);
     setMaxCut(next.maxCut);
+    setExtras(next.extras);
   };
 
   const handleReset = () => applySettings(defaultSettings);
@@ -301,6 +310,8 @@ export default function App() {
             scenario={activeScenario}
             flexible={flexible}
             maxCut={maxCut}
+            extras={extras}
+            onExtrasChange={setExtras}
             onFlexibleChange={setFlexible}
             onMaxCutChange={setMaxCut}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
@@ -360,6 +371,7 @@ export default function App() {
               scenario={activeScenario}
               baselineFundedMonths={scenario === "steady" ? null : baselineProjection.fundedMonths}
               withdrawalRate={benchmarks.initialWithdrawalRate}
+              extras={describeExtras(extras)}
               plan={{
                 monthlySpend: values.spend,
                 fundedMonths,
@@ -424,7 +436,7 @@ export default function App() {
         </div>
 
         <footer className="app-footer">
-          <p>Educational model, not financial advice. It leaves out taxes, fees, Social Security and pensions.</p>
+          <p>Educational model, not financial advice. It leaves out taxes, Social Security and pensions.</p>
           <button type="button" className="link-btn" onClick={event => setGuide({ tab: "math", opener: event.currentTarget })}>
             How the math works
           </button>

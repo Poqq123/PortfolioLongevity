@@ -110,6 +110,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 The highest monthly budget that lasts your whole horizon in at least <b>9 of every 10</b> simulated markets. It allows for good and bad years, so it usually sits well below max sustainable, and it shifts a little with each <b>New draw</b>.
               </dd>
+              <dt>Annual fee</dt>
+              <dd>
+                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Fees</b> in the inputs.
+              </dd>
               <dt>Guardrails (flexible spending)</dt>
               <dd>
                 With <b>Guardrails</b> on, your spending responds to the markets instead of only rising with inflation. Once a year it compares your <b>withdrawal rate</b> (a year’s spending divided by what’s left) with where it started. If the rate has climbed more than 20% above its start, spending drops 10%; if it has fallen more than 20% below, spending rises 10%. After a year in which the markets lost money, the next inflation raise is skipped. The <b>deepest cut</b> sets a floor: spending never falls further than that below where it started, in today’s dollars. The success rate then counts the markets where the money lasts with spending at or above that floor, and the summary says how often the guardrails trim your spending and how often they cut it all the way to the floor. Being willing to cut usually lets you start higher at the same success rate.
@@ -132,6 +136,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Three projections side by side</dt>
               <dd>
                 The simulator runs three monthly cash-flow projections with the same return, inflation and market scenario: <b>your plan</b>, the <b>4% rule</b> (<code>0.04 × portfolio ÷ 12</code> in year 1) and the <b>3% rule</b> (<code>0.03 × portfolio ÷ 12</code> in year 1).
+              </dd>
+              <dt>Annual fee</dt>
+              <dd>
+                Each year’s growth is multiplied by <code>1 − fee</code> before it’s split into months: <code>(1 + r) × (1 − fee) − 1</code>. That applies to every strategy, to a stress scenario’s fixed years and to every simulated market.
               </dd>
               <dt>Annual inflation step-ups</dt>
               <dd>
@@ -158,7 +166,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
         </div>
 
         <p className="guide-note">
-          This is an educational planning model, not financial advice. It leaves out taxes, advisory fees and other income such as Social Security or pensions.
+          This is an educational planning model, not financial advice. It leaves out taxes and other income such as Social Security or pensions.
         </p>
       </div>
     </dialog>

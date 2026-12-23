@@ -1,3 +1,4 @@
+import { noExtras, readExtras, sameExtras, type Extras } from "./extras";
 import {
   clampInput,
   clampMaxCut,
@@ -27,6 +28,8 @@ export interface PlanSettings {
   flexible: boolean;
   /** The deepest cut the guardrails may make, in percent. */
   maxCut: number;
+  /** Fees and the other optional parts of a plan. */
+  extras: Extras;
 }
 
 export const defaultSettings: PlanSettings = {
@@ -35,19 +38,21 @@ export const defaultSettings: PlanSettings = {
   scenario: "steady",
   seed: DEFAULT_SEED,
   flexible: false,
-  maxCut: maxCutInput.initial
+  maxCut: maxCutInput.initial,
+  extras: noExtras
 };
 
 /** The plan a link opens. Anything the link leaves out takes its default, as in links made before it existed. */
 export function settingsFromUrl(search: string): PlanSettings {
-  const { values, basis, scenario, seed, guardrails } = parseUrlState(search);
+  const { values, basis, scenario, seed, guardrails, extras } = parseUrlState(search);
   return {
     values,
     basis: basis ?? defaultSettings.basis,
     scenario: scenario ?? defaultSettings.scenario,
     seed: seed ?? defaultSettings.seed,
     flexible: guardrails !== undefined,
-    maxCut: guardrails?.maxCut ?? defaultSettings.maxCut
+    maxCut: guardrails?.maxCut ?? defaultSettings.maxCut,
+    extras
   };
 }
 
@@ -59,7 +64,8 @@ export function samePlan(a: PlanSettings, b: PlanSettings): boolean {
     a.scenario === b.scenario &&
     a.seed === b.seed &&
     a.flexible === b.flexible &&
-    a.maxCut === b.maxCut
+    a.maxCut === b.maxCut &&
+    sameExtras(a.extras, b.extras)
   );
 }
 
@@ -85,7 +91,8 @@ export function readSettings(raw: unknown): PlanSettings | null {
     scenario: isScenarioKey(raw.scenario) ? raw.scenario : defaultSettings.scenario,
     seed: isSeed(raw.seed) ? raw.seed : defaultSettings.seed,
     flexible: raw.flexible === true,
-    maxCut: typeof raw.maxCut === "number" ? clampMaxCut(raw.maxCut) : defaultSettings.maxCut
+    maxCut: typeof raw.maxCut === "number" ? clampMaxCut(raw.maxCut) : defaultSettings.maxCut,
+    extras: readExtras(raw.extras)
   };
 }
 

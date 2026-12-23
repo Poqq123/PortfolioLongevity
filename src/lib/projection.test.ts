@@ -6,7 +6,8 @@ import {
   hasUrlState,
   inputConfig,
   inputs,
-  parseInput,
+  inputKind,
+  parseAmount,
   parseUrlState,
   priceLevels,
   project,
@@ -311,28 +312,28 @@ describe("typed amounts", () => {
       ["1.5M", 1_500_000], ["$1.5m", 1_500_000], ["2 million", 2_000_000], ["250k", 250_000], ["$1,500,000", 1_500_000],
       ["1500000", 1_500_000], [".5M", 500_000], ["1.5", 1.5], ["-500", -500], ["-$500", -500], ["\u2212500", -500]
     ];
-    for (const [text, amount] of readings) expect(parseInput("portfolio", text), text).toBeCloseTo(amount, 6);
-    expect(parseInput("spend", "$7.5k/mo")).toBe(7_500);
+    for (const [text, amount] of readings) expect(parseAmount("money", text), text).toBeCloseTo(amount, 6);
+    expect(parseAmount("money", "$7.5k/mo")).toBe(7_500);
   });
 
   it("reads percentages and years with or without their unit", () => {
-    expect(parseInput("rate", "7.5%")).toBe(7.5);
-    expect(parseInput("rate", "7.5")).toBe(7.5);
-    expect(parseInput("years", "30 years")).toBe(30);
-    expect(parseInput("years", "30")).toBe(30);
+    expect(parseAmount("percent", "7.5%")).toBe(7.5);
+    expect(parseAmount("percent", "7.5")).toBe(7.5);
+    expect(parseAmount("years", "30 years")).toBe(30);
+    expect(parseAmount("years", "30")).toBe(30);
   });
 
   it("refuses text it can't read for certain", () => {
     for (const text of ["", "abc", "$", "1.5B", "1,5", "1.2.3", "12abc", "1-2", "1e6"]) {
-      expect(parseInput("portfolio", text), text).toBeNull();
+      expect(parseAmount("money", text), text).toBeNull();
     }
-    expect(parseInput("rate", "7k")).toBeNull();
-    expect(parseInput("years", "$30")).toBeNull();
+    expect(parseAmount("percent", "7k")).toBeNull();
+    expect(parseAmount("years", "$30")).toBeNull();
   });
 
   it("reads back every value a box can start editing from", () => {
     for (const { key, min, max, initial } of inputs) {
-      for (const value of [min, initial, max]) expect(parseInput(key, String(value))).toBe(value);
+      for (const value of [min, initial, max]) expect(parseAmount(inputKind(key), String(value))).toBe(value);
     }
   });
 });

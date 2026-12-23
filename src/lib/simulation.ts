@@ -1,3 +1,4 @@
+import { feeKeeps, noExtras, type Extras } from "./extras";
 import {
   highestSpend,
   inputs,
@@ -85,26 +86,29 @@ export interface SimulatedMarkets {
 
 /**
  * Turns the normal draws into lognormal yearly returns: ln(1 + R) ~ Normal(ln(1 + r), σ²). Inflation stays
- * at the input. A stress scenario keeps its fixed years; only the other years are drawn at random.
+ * at the input. A stress scenario keeps its fixed years; only the other years are drawn at random. Fees come
+ * out of every year.
  */
 export function simulateMarkets(
   draws: NormalDraws,
   { rate, volatility, inflation, years }: Pick<Assumptions, "rate" | "volatility" | "inflation" | "years">,
-  scenario: ScenarioKey = "steady"
+  scenario: ScenarioKey = "steady",
+  extras: Extras = noExtras
 ): SimulatedMarkets {
   const { paths, yearsPerPath, z } = draws;
   if (years > yearsPerPath) throw new RangeError(`The draws cover ${yearsPerPath} years, not ${years}.`);
   const median = 1 + rate / 100;
   const sigma = logVolatility(rate, volatility);
+  const keeps = feeKeeps(extras.fee);
   const growth = new Float64Array(paths * years);
 
   for (let year = 1; year <= years; year++) {
     const fixed = scenarioReturn(scenario, year);
     // Same expression as the steady projection, so zero volatility reproduces it exactly.
-    const fixedGrowth = fixed === null ? 0 : (1 + fixed / 100) ** (1 / 12);
+    const fixedGrowth = fixed === null ? 0 : ((1 + fixed / 100) * keeps) ** (1 / 12);
     for (let path = 0; path < paths; path++) {
       growth[path * years + year - 1] = fixed === null
-        ? (median * Math.exp(sigma * z[path * yearsPerPath + year - 1])) ** (1 / 12)
+        ? (median * Math.exp(sigma * z[path * yearsPerPath + year - 1]) * keeps) ** (1 / 12)
         : fixedGrowth;
     }
   }

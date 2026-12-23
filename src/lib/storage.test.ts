@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { noExtras } from "./extras";
 import { buildUrlSearch, defaults } from "./projection";
 import { DEFAULT_SEED } from "./simulation";
 import {
@@ -66,7 +67,8 @@ const plan: PlanSettings = {
   scenario: "early_bear",
   seed: 123_456,
   flexible: true,
-  maxCut: 35
+  maxCut: 35,
+  extras: noExtras
 };
 
 function savedPlan(id: string, name: string, settings: PlanSettings = plan): SavedPlan {
@@ -138,7 +140,8 @@ describe("plans read back from storage", () => {
       scenario: "steady",
       seed: DEFAULT_SEED,
       flexible: false,
-      maxCut: 20
+      maxCut: 20,
+      extras: noExtras
     });
     expect(readSettings({ ...plan, seed: 4_294_967_295 })?.seed).toBe(4_294_967_295);
     for (const seed of [4_294_967_296, 1.5, "12"]) expect(readSettings({ ...plan, seed })?.seed).toBe(DEFAULT_SEED);
@@ -177,7 +180,8 @@ describe("plans read back from storage", () => {
       { ...plan, scenario: "steady" },
       { ...plan, seed: plan.seed + 1 },
       { ...plan, flexible: false },
-      { ...plan, maxCut: 40 }
+      { ...plan, maxCut: 40 },
+      { ...plan, extras: { ...noExtras, fee: 0.5 } }
     ];
     for (const changed of changes) expect(samePlan(plan, changed)).toBe(false);
   });
