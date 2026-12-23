@@ -294,6 +294,7 @@ export default function App() {
           <Inputs
             values={values}
             benchmarks={benchmarks}
+            successRate={planRun.successRate}
             successSpend={successSpend}
             odds={shortcutOdds}
             paths={SIMULATION_PATHS}

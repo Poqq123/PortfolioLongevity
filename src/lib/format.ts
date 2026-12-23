@@ -41,6 +41,44 @@ export function successVerdict(rate: number): { tone: Tone; label: string } {
   return { tone: "crit", label: "High risk" };
 }
 
+/** Spending above this share of the max sustainable spend leaves little room for a bad year. */
+const NEAR_LIMIT = 0.9;
+
+interface SpendPosition {
+  /** Share of simulated markets that last the whole horizon, from 0 to 1. */
+  successRate: number;
+  /** The first year's spending as a percentage of the portfolio. */
+  withdrawalRate: number;
+  spend: number;
+  maxSustainableSpend: number;
+  horizonYears: number;
+  /** What the max assumes, ready to follow it: " in the Early crash scenario with guardrails", or "". */
+  context: string;
+}
+
+/**
+ * The note under the withdrawal rate: where the spending sits against the rules and the limit, then how
+ * often it lasts. The simulations alone set the tone, so the note can't disagree with the risk verdict.
+ */
+export function spendGuidance(position: SpendPosition): { tone: Tone; text: string } {
+  const { successRate, withdrawalRate, spend, maxSustainableSpend, horizonYears, context } = position;
+  const { tone } = successVerdict(successRate);
+
+  let place = "At or below the 3% rule.";
+  // Compare dollars, not rounded rates: even $1 over the max runs out before the horizon.
+  if (spend > maxSustainableSpend) place = `Above the max sustainable rate${context}.`;
+  else if (withdrawalRate > 4.05) place = "Above the 4% rule.";
+  else if (spend > NEAR_LIMIT * maxSustainableSpend) place = `Close to the max sustainable rate${context}.`;
+  else if (withdrawalRate > 3.05) place = "Within the 4% rule.";
+
+  const margin = {
+    good: "a wide margin of safety",
+    warn: "so be ready to trim spending after bad years",
+    crit: "too few to rely on"
+  }[tone];
+  return { tone, text: `${place} Lasts all ${horizonYears} years in ${formatSuccess(successRate)} of simulated markets, ${margin}.` };
+}
+
 /** A signed percentage with a true minus sign: "+4.9%", "−1.2%". */
 export function signedPercent(value: number, digits = 1): string {
   return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(digits)}%`;

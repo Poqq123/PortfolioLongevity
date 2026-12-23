@@ -177,6 +177,34 @@ export function clampInput(key: InputKey, rawValue: number): number {
   return Math.round(clamped * 10) / 10;
 }
 
+const MONEY_UNITS: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mil: 1e6, million: 1e6 };
+
+/** What can follow the number in each kind of box. */
+const MONEY_SUFFIX = /^(k|thousand|mm|mil|million|m)?(?:\/mo|\/month)?$/;
+const YEARS_SUFFIX = /^(?:y|yrs?|years?)?$/;
+const PERCENT_SUFFIX = /^(?:%|percent)?$/;
+
+/**
+ * The number typed into an input's box, before it's fitted to the slider: "$1.5M", "250k", "1,500,000",
+ * "7.5%", "30 years". Null when it can't be read for certain, so a typo never passes for another amount.
+ */
+export function parseInput(key: InputKey, text: string): number | null {
+  const compact = text.toLowerCase().replace(/\s+/g, "").replace(/\u2212/g, "-");
+  // Commas only count as thousands separators, so "1,5" isn't taken for 15.
+  const match = /^(-?)(\$?)(-?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(.*)$/.exec(compact);
+  if (!match) return null;
+  const [, minus, dollar, innerMinus, digits, suffix] = match;
+  if (minus && innerMinus) return null;
+
+  const isMoney = key === "portfolio" || key === "spend";
+  if (dollar && !isMoney) return null;
+  const unit = (isMoney ? MONEY_SUFFIX : key === "years" ? YEARS_SUFFIX : PERCENT_SUFFIX).exec(suffix);
+  if (!unit) return null;
+
+  const amount = Number(digits.replace(/,/g, "")) * (unit[1] ? MONEY_UNITS[unit[1]] : 1);
+  return minus || innerMinus ? -amount : amount;
+}
+
 export interface YearPoint {
   year: number;
   startBalance: Record<Basis, number>;

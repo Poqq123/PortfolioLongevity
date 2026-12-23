@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, Check, RotateCcw } from "lucide-react";
+import { ArrowRight, Check, RotateCcw, TriangleAlert } from "lucide-react";
 import {
   clampInput,
   currency,
@@ -8,13 +8,14 @@ import {
   inputConfig,
   inputs,
   maxCutInput,
+  parseInput,
   shortcutSpends,
   type Assumptions,
   type Benchmarks,
   type InputKey,
   type ScenarioDefinition
 } from "../lib/projection";
-import { formatSuccess, signedPercent, successVerdict, type Tone } from "../lib/format";
+import { formatSuccess, signedPercent, spendGuidance, successVerdict } from "../lib/format";
 import { Segmented } from "./Segmented";
 import { toneIcon } from "./toneIcon";
 
@@ -22,6 +23,8 @@ interface Props {
   values: Assumptions;
   /** Spend limits worked out for `scenario` and the spending rule. */
   benchmarks: Benchmarks;
+  /** The plan's success rate in the simulated markets, from 0 to 1. */
+  successRate: number;
   /** The 90% success shortcut's spend (`SUCCESS_TARGET`), in the same simulated markets and spending rule as the results. */
   successSpend: number;
   /** Each shortcut's success rate in those markets, keyed by the spend it sets. */
@@ -40,9 +43,6 @@ interface Props {
   footer?: ReactNode;
 }
 
-/** Spending above this share of the max sustainable spend leaves little room for a bad year. */
-const NEAR_LIMIT = 0.9;
-
 const ruleOptions = [
   { value: "fixed", label: "Fixed", title: "Spending rises with inflation every year" },
   { value: "guardrails", label: "Guardrails", title: "Spending is cut after bad markets and raised after good ones" }
@@ -51,6 +51,7 @@ const ruleOptions = [
 export function Inputs({
   values,
   benchmarks,
+  successRate,
   successSpend,
   odds,
   paths: pathCount,
@@ -64,6 +65,8 @@ export function Inputs({
   footer
 }: Props) {
   const [editing, setEditing] = useState<{ key: InputKey; draft: string } | null>(null);
+  // Why a box doesn't show what was typed into it, until that input changes or is edited again.
+  const [notice, setNotice] = useState<{ key: InputKey; text: string; value: number } | null>(null);
   const cancelEdit = useRef(false);
   const focusingClick = useRef(false);
 
@@ -74,10 +77,26 @@ export function Inputs({
       return;
     }
     if (editing && editing.key === key && editing.draft.trim() !== "") {
-      const parsed = Number(editing.draft.replace(/[^0-9.-]/g, ""));
-      if (Number.isFinite(parsed)) onChange(key, clampInput(key, parsed));
+      const typed = `“${editing.draft.trim()}”`;
+      const parsed = parseInput(key, editing.draft);
+      const { min, max, low, high } = inputConfig(key);
+      if (parsed === null) {
+        const value = values[key];
+        setNotice({ key, value, text: `Couldn’t read ${typed}, so this is still ${formatInput(key, value)}.` });
+      } else {
+        const value = clampInput(key, parsed);
+        onChange(key, value);
+        if (parsed < min) setNotice({ key, value, text: `${typed} is below the ${low} minimum, so this is set to ${formatInput(key, value)}.` });
+        if (parsed > max) setNotice({ key, value, text: `${typed} is above the ${high} maximum, so this is set to ${formatInput(key, value)}.` });
+      }
     }
     setEditing(null);
+  };
+
+  /** A change made any other way than typing leaves nothing to explain. */
+  const change = (key: InputKey, value: number) => {
+    setNotice(null);
+    onChange(key, value);
   };
 
   const {
@@ -93,21 +112,14 @@ export function Inputs({
   // What the limits assume, for the guidance below: "in the Early crash scenario with guardrails".
   const context = (stress ? ` in the ${scenario.shortLabel} scenario` : "") + (flexible ? " with guardrails" : "");
 
-  let tone: Tone = "good";
-  let guidance = "At or below the 3% rule, a wide margin of safety.";
-  // Compare dollars, not rounded rates: even $1 over the max runs out before the horizon.
-  if (values.spend > maxSustainableSpend) {
-    tone = "crit";
-    guidance = `Above the sustainable rate${context}. The money runs out before your horizon.`;
-  } else if (initialWithdrawalRate > 4.05) {
-    tone = "warn";
-    guidance = "Above the 4% rule. This relies on strong market returns.";
-  } else if (values.spend > NEAR_LIMIT * maxSustainableSpend) {
-    tone = "warn";
-    guidance = `Close to the sustainable limit${context}. Spending a bit more would run the money out early.`;
-  } else if (initialWithdrawalRate > 3.05) {
-    guidance = "Within the 4% rule guideline.";
-  }
+  const { tone, text: guidance } = spendGuidance({
+    successRate,
+    withdrawalRate: initialWithdrawalRate,
+    spend: values.spend,
+    maxSustainableSpend,
+    horizonYears: values.years,
+    context
+  });
   const ToneIcon = toneIcon[tone];
 
   // Gauge scale: always shows 3% and 4%, stretches to fit your rate and the max sustainable rate.
@@ -183,7 +195,15 @@ export function Inputs({
           <h2 id="inputs-title">Your assumptions</h2>
           <p className="card-sub">Drag a slider or type an exact value.</p>
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onReset} title="Restore the default inputs">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => {
+            setNotice(null);
+            onReset();
+          }}
+          title="Restore the default inputs"
+        >
           <RotateCcw size={14} aria-hidden="true" />
           Reset
         </button>
@@ -193,6 +213,7 @@ export function Inputs({
         {inputs.map(({ key, label, hint, min, max, step, low, high }) => {
           const value = values[key];
           const formatted = formatInput(key, value);
+          const note = notice?.key === key && notice.value === value ? notice.text : null;
           const fill = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
           return (
             <div className="field" key={key}>
@@ -205,11 +226,13 @@ export function Inputs({
                   autoComplete="off"
                   spellCheck={false}
                   aria-label={`${label}, exact value`}
+                  aria-describedby={note ? `${key}-note` : undefined}
                   title={`Type an exact value between ${low} and ${high}`}
                   value={editing?.key === key ? editing.draft : formatted}
                   onFocus={event => {
                     // Swap the formatted text for the raw number, then select it so typing replaces it.
                     const field = event.currentTarget;
+                    setNotice(null);
                     flushSync(() => setEditing({ key, draft: String(value) }));
                     field.select();
                   }}
@@ -237,6 +260,14 @@ export function Inputs({
                   ? "What you withdraw each month in year 1. It rises with inflation unless the guardrails below adjust it."
                   : hint}
               </p>
+              <div role="status">
+                {note && (
+                  <p className="field-note" id={`${key}-note`}>
+                    <TriangleAlert size={13} aria-hidden="true" />
+                    <span>{note}</span>
+                  </p>
+                )}
+              </div>
               <input
                 id={key}
                 className="range"
@@ -248,7 +279,7 @@ export function Inputs({
                 aria-valuetext={formatted}
                 aria-describedby={`${key}-hint`}
                 style={{ "--fill": `${fill}%` } as CSSProperties}
-                onChange={event => onChange(key, event.currentTarget.valueAsNumber)}
+                onChange={event => change(key, event.currentTarget.valueAsNumber)}
               />
               <div className="range-limits" aria-hidden="true">
                 <span>{low}</span>
@@ -362,7 +393,7 @@ export function Inputs({
                     className={isCurrent ? "target is-current" : "target"}
                     disabled={blocked !== null}
                     title={target.title}
-                    onClick={() => onChange("spend", target.value)}
+                    onClick={() => change("spend", target.value)}
                   >
                     <span className="target-text">
                       <span className="target-name">{target.name}</span>

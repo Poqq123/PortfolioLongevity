@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSuccess, successVerdict } from "./format";
+import { formatSuccess, spendGuidance, successVerdict } from "./format";
 
 describe("success verdict", () => {
   it("reads 90% or more as low risk, 75–89% as some risk and below 75% as high risk", () => {
@@ -20,5 +20,31 @@ describe("success verdict", () => {
       const expected = percent >= 90 ? "good" : percent >= 75 ? "warn" : "crit";
       expect(successVerdict(rate).tone, `${rate} shows as ${shown}`).toBe(expected);
     }
+  });
+});
+
+describe("spend guidance", () => {
+  const base = { successRate: 0.95, withdrawalRate: 3, spend: 7_500, maxSustainableSpend: 12_000, horizonYears: 60, context: "" };
+
+  it("doesn't call a 3% withdrawal safe when the simulations say otherwise", () => {
+    const risky = spendGuidance({ ...base, successRate: 0.554, maxSustainableSpend: 8_889 });
+    expect(risky.tone).toBe("crit");
+    expect(risky.text).toBe("At or below the 3% rule. Lasts all 60 years in 55% of simulated markets, too few to rely on.");
+    expect(spendGuidance(base).text).toContain("a wide margin of safety");
+  });
+
+  it("always takes its tone from the success rate, wherever the spending sits", () => {
+    for (const successRate of [0, 0.5, 0.74, 0.75, 0.89, 0.9, 1]) {
+      for (const [withdrawalRate, spend] of [[2, 5_000], [3.5, 8_750], [3.5, 11_500], [4.8, 12_000], [6, 15_000]]) {
+        const { tone } = spendGuidance({ ...base, successRate, withdrawalRate, spend });
+        expect(tone).toBe(successVerdict(successRate).tone);
+      }
+    }
+  });
+
+  it("names the limit's scenario once spending passes it by a dollar", () => {
+    const context = " in the Early crash scenario";
+    expect(spendGuidance({ ...base, spend: 12_001, context }).text).toMatch(/^Above the max sustainable rate in the Early crash scenario\./);
+    expect(spendGuidance({ ...base, spend: 12_000, context }).text).toMatch(/^Close to the max sustainable rate in the Early crash scenario\./);
   });
 });
