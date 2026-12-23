@@ -1,4 +1,5 @@
 import { ArrowRightLeft, TriangleAlert, X } from "lucide-react";
+import { describeIncome } from "../lib/extras";
 import type { Handoff } from "../lib/handoff";
 import { currency, defaults, formatInput, inputConfig, type InputKey } from "../lib/projection";
 
@@ -20,7 +21,7 @@ function formatGiven(key: InputKey, value: number): string {
 }
 
 /** Says what a hand-off from BracketWise filled in, what it had to change, and what its spending amount means. */
-export function HandoffNote({ handoff: { filled, missing, adjusted }, onDismiss }: Props) {
+export function HandoffNote({ handoff: { filled, missing, adjusted, incomes }, onDismiss }: Props) {
   return (
     <section className="card handoff" aria-labelledby="handoff-title">
       <ArrowRightLeft size={18} aria-hidden="true" />
@@ -41,7 +42,14 @@ export function HandoffNote({ handoff: { filled, missing, adjusted }, onDismiss 
             </span>
           </p>
         ))}
-        {filled.includes("spend") && (
+        {filled.includes("spend") && incomes.length > 0 && (
+          <p>
+            Your income came along: {allOf.format(incomes.map(describeIncome))}. These amounts are what you keep after
+            tax, and monthly spend already includes your other taxes, so leave the tax rate at 0%. Any other income in
+            your BracketWise plan is already taken off monthly spend.
+          </p>
+        )}
+        {filled.includes("spend") && incomes.length === 0 && (
           <p>
             Monthly spend is what leaves your savings in year 1. Taxes are already added and the income you have then is
             already taken off, so don’t enter either one again under <b>Income, costs, taxes and fees</b>. Income that

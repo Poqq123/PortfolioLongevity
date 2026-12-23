@@ -201,6 +201,12 @@ export function sameExtras(a: Extras, b: Extras): boolean {
 
 const dollars = (amount: number) => amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
+/** One income in words: "$4,000/mo of Social Security from year 21". */
+export function describeIncome({ name, monthly, from, to }: Income): string {
+  const when = to === null ? `from year ${from}` : from === to ? `in year ${from}` : `in years ${from}–${to}`;
+  return `${dollars(monthly)}/mo of ${name || "income"} ${when}`;
+}
+
 /** The extras that are on, each as a short phrase: "a 0.5% annual fee". */
 export function describeExtras(extras: Extras): string[] {
   const parts: string[] = [];
@@ -208,8 +214,7 @@ export function describeExtras(extras: Extras): string[] {
   if (extras.tax > 0) parts.push(`${extras.tax}% tax`);
   const incomes = extras.incomes.filter(income => income.monthly > 0);
   if (incomes.length === 1) {
-    const [{ name, monthly, from, to }] = incomes;
-    parts.push(`${dollars(monthly)}/mo of ${name || "income"} ${to === null ? `from year ${from}` : from === to ? `in year ${from}` : `in years ${from}–${to}`}`);
+    parts.push(describeIncome(incomes[0]));
   } else if (incomes.length > 1) {
     parts.push(`income from ${incomes.length} sources`);
   }

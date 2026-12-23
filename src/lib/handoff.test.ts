@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noExtras } from "./extras";
+import { describeIncome, noExtras } from "./extras";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./handoff";
 import { buildUrlSearch, defaults } from "./projection";
 import { defaultSettings, openingSettings, settingsFromUrl } from "./storage";
@@ -41,8 +41,22 @@ describe("a hand-off from BracketWise", () => {
     expect(read(LINK)).toEqual({
       filled: ["portfolio", "spend", "rate", "inflation", "years"],
       missing: ["volatility"],
-      adjusted: []
+      adjusted: [],
+      incomes: []
     });
+  });
+
+  it("brings income along, as part of the plan it opens", () => {
+    const hash = LINK + "&inc=2480_6_f_Social+Security&inc=3100_1-4_f_Wages&inc=0_1_c_Pension&inc=nonsense";
+    const incomes = [
+      { name: "Social Security", monthly: 2_480, from: 6, to: null, rises: false },
+      { name: "Wages", monthly: 3_100, from: 1, to: 4, rises: false }
+    ];
+    expect(read(hash)?.incomes).toEqual(incomes);
+    const { extras } = openingSettings(readPlanLink("", hash).query, null);
+    expect(extras.incomes.filter(income => income.monthly > 0)).toEqual(incomes);
+    expect(extras.tax).toBe(0);
+    expect(incomes.map(describeIncome)).toEqual(["$2,480/mo of Social Security from year 6", "$3,100/mo of Wages in years 1–4"]);
   });
 
   it("reports amounts its sliders can't show, and accepts the ends of the sliders as they are", () => {

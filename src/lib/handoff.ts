@@ -1,3 +1,4 @@
+import { parseExtras, type Income } from "./extras";
 import {
   clampInput,
   hasUrlState,
@@ -16,7 +17,12 @@ import {
  *
  *   p  all savings together: pre-tax, Roth, taxable investments and cash, a spouse's included
  *   s  what comes out of those savings each month in year 1, in today's dollars: living costs and
- *      taxes, less the income that covers part of them (Social Security, pensions, wages)
+ *      taxes, less the income that covers part of them. Income sent in "inc" isn't taken off
+ *   inc  one for each income, which can start or stop partway: dollars a month, first year or
+ *      first-last, "c" if it rises with inflation or "f" if it doesn't, and its name, as in
+ *      inc=2480_6_f_Social+Security. Year 1 is the first year of the plan. The amount is what's
+ *      left after the tax the income causes, since "s" already has all other taxes in it. Older
+ *      links have none
  *   r  growth per year, in percent
  *   i  inflation per year, in percent
  *   y  years the plan runs
@@ -43,6 +49,8 @@ export interface Handoff {
   missing: InputKey[];
   /** The filled inputs that had to be moved onto their sliders. */
   adjusted: Adjustment[];
+  /** Income that came along, after tax. Without any, year 1's is already taken off the spending. */
+  incomes: Income[];
 }
 
 export interface PlanLink {
@@ -68,7 +76,12 @@ export function readHandoff({ query, isPrivate }: PlanLink): Handoff | null {
   const params = new URLSearchParams(query);
   if (!isPrivate || params.get(SOURCE_KEY) !== SOURCE) return null;
 
-  const handoff: Handoff = { filled: [], missing: [], adjusted: [] };
+  const handoff: Handoff = {
+    filled: [],
+    missing: [],
+    adjusted: [],
+    incomes: parseExtras(params).incomes.filter(income => income.monthly > 0)
+  };
   for (const { key } of inputs) {
     const raw = params.get(PARAM_MAP[key]);
     const given = raw === null || raw.trim() === "" ? Number.NaN : Number(raw);
