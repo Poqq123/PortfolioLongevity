@@ -382,6 +382,7 @@ export default function App() {
               withdrawalRate={benchmarks.initialWithdrawalRate}
               extras={describeExtras(extras)}
               incomeAfter={incomeAfter}
+              changesLater={extras.change !== null}
               plan={{
                 monthlySpend: values.spend,
                 fundedMonths,

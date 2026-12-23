@@ -7,6 +7,25 @@ export interface Extras {
   fee: number;
   /** Money from outside the portfolio. It pays for spending first, and anything over that is invested. */
   incomes: Income[];
+  /** A lasting change in spending partway through, or null for none. */
+  change: SpendingChange | null;
+  /** Costs paid once, on top of the monthly spending. */
+  costs: OneOffCost[];
+}
+
+export interface SpendingChange {
+  /** How far spending moves from what it would have been, in percent: −20 is a fifth less. */
+  percent: number;
+  /** The first plan year at the new level. */
+  from: number;
+}
+
+export interface OneOffCost {
+  name: string;
+  /** In today's dollars. */
+  amount: number;
+  /** The plan year it's paid in, with the first month's spending. */
+  year: number;
 }
 
 export interface Income {
@@ -20,12 +39,21 @@ export interface Income {
   rises: boolean;
 }
 
-export const noExtras: Extras = { fee: 0, incomes: [] };
+export const noExtras: Extras = { fee: 0, incomes: [], change: null, costs: [] };
 
 /** How many sources of income a plan can have. */
 export const MAX_INCOMES = 5;
+export const MAX_COSTS = 5;
 export const MAX_LABEL_LENGTH = 40;
 export const incomeInput = { min: 0, max: 50_000, low: "$0", high: "$50k" } as const;
+export const costInput = { min: 0, max: 10_000_000, low: "$0", high: "$10M" } as const;
+/** How much less, or more, later spending can be, in percent. */
+export const changeInput = {
+  less: { min: 1, max: 90, low: "1%", high: "90%" },
+  more: { min: 1, max: 100, low: "1%", high: "100%" }
+} as const;
+/** Year 1 is the monthly spend itself, so a change comes later. */
+export const changeYearInput = { min: 2, max: 80, low: "year 2", high: "year 80" } as const;
 /** Plan years an income can start or stop in: up to the longest horizon. */
 export const planYearInput = { min: 1, max: 80, low: "year 1", high: "year 80" } as const;
 
@@ -65,8 +93,20 @@ export function cleanIncome({ name, monthly, from, to, rises }: Income): Income 
   };
 }
 
-/** Whether any money moves besides the spending, so the plain formulas no longer cover the plan. */
-export const hasCashFlow = (extras: Extras) => extras.incomes.some(income => income.monthly > 0);
+export function cleanCost({ name, amount, year }: OneOffCost): OneOffCost {
+  return { name: cleanLabel(name), amount: clampWhole(amount, costInput), year: clampWhole(year, planYearInput) };
+}
+
+/** Keeps a change in range. One that rounds to no change at all is none. */
+export function cleanChange({ percent, from }: SpendingChange): SpendingChange | null {
+  if (!Number.isFinite(percent) || Math.round(percent) === 0) return null;
+  const size = clampWhole(Math.abs(percent), percent < 0 ? changeInput.less : changeInput.more);
+  return { percent: percent < 0 ? -size : size, from: clampWhole(from, changeYearInput) };
+}
+
+/** Whether anything besides steady spending moves money, so the plain formulas no longer cover the plan. */
+export const hasCashFlow = ({ incomes, change, costs }: Extras) =>
+  change !== null || incomes.some(income => income.monthly > 0) || costs.some(cost => cost.amount > 0);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -84,12 +124,18 @@ export function readExtras(raw: unknown): Extras {
       isNumber(monthly) && isNumber(from)
         ? [cleanIncome({ name: text(name), monthly, from, to: isNumber(to) ? to : null, rises: rises !== false })]
         : []
+    ),
+    change: isRecord(raw.change) && isNumber(raw.change.percent) && isNumber(raw.change.from)
+      ? cleanChange({ percent: raw.change.percent, from: raw.change.from })
+      : null,
+    costs: list(raw.costs).slice(0, MAX_COSTS).flatMap(({ name, amount, year }) =>
+      isNumber(amount) && isNumber(year) ? [cleanCost({ name: text(name), amount, year })] : []
     )
   };
 }
 
 /** The link parameters that carry extras. A link only names the ones that are on. */
-export const EXTRA_URL_KEYS = ["fee", "inc"] as const;
+export const EXTRA_URL_KEYS = ["fee", "inc", "chg", "cost"] as const;
 
 export function writeExtras(params: URLSearchParams, extras: Extras): void {
   if (extras.fee > 0) params.set("fee", String(extras.fee));
@@ -98,10 +144,15 @@ export function writeExtras(params: URLSearchParams, extras: Extras): void {
   for (const { name, monthly, from, to, rises } of extras.incomes) {
     params.append("inc", `${monthly}_${from}${to === null ? "" : `-${to}`}_${rises ? "c" : "f"}_${name}`);
   }
+  // Percent and first year, as in chg=-20_21.
+  if (extras.change) params.set("chg", `${extras.change.percent}_${extras.change.from}`);
+  // One per cost: dollars, year, name, as in cost=200000_5_House.
+  for (const { name, amount, year } of extras.costs) params.append("cost", `${amount}_${year}_${name}`);
 }
 
 export function parseExtras(params: URLSearchParams): Extras {
   const fee = params.get("fee");
+  const change = /^(-?\d+(?:\.\d+)?)_(\d+)$/.exec(params.get("chg") ?? "");
   return {
     fee: fee !== null && fee.trim() !== "" ? clampFee(Number(fee)) : noExtras.fee,
     incomes: params.getAll("inc").slice(0, MAX_INCOMES).flatMap(text => {
@@ -109,6 +160,11 @@ export function parseExtras(params: URLSearchParams): Extras {
       if (!match) return [];
       const [, monthly, from, to, raise, name = ""] = match;
       return [cleanIncome({ name, monthly: Number(monthly), from: Number(from), to: to ? Number(to) : null, rises: raise === "c" })];
+    }),
+    change: change && cleanChange({ percent: Number(change[1]), from: Number(change[2]) }),
+    costs: params.getAll("cost").slice(0, MAX_COSTS).flatMap(text => {
+      const match = /^(\d+(?:\.\d+)?)_(\d+)(?:_(.*))?$/s.exec(text);
+      return match ? [cleanCost({ name: match[3] ?? "", amount: Number(match[1]), year: Number(match[2]) })] : [];
     })
   };
 }
@@ -135,6 +191,17 @@ export function describeExtras(extras: Extras): string[] {
     parts.push(`${dollars(monthly)}/mo of ${name || "income"} ${to === null ? `from year ${from}` : from === to ? `in year ${from}` : `in years ${from}–${to}`}`);
   } else if (incomes.length > 1) {
     parts.push(`income from ${incomes.length} sources`);
+  }
+  if (extras.change) {
+    const { percent, from } = extras.change;
+    parts.push(`${Math.abs(percent)}% ${percent < 0 ? "less" : "more"} spending from year ${from}`);
+  }
+  const costs = extras.costs.filter(cost => cost.amount > 0);
+  if (costs.length === 1) {
+    const [{ name, amount, year }] = costs;
+    parts.push(name ? `${dollars(amount)} for ${name} in year ${year}` : `a ${dollars(amount)} cost in year ${year}`);
+  } else if (costs.length > 1) {
+    parts.push(`${costs.length} one-off costs`);
   }
   return parts;
 }

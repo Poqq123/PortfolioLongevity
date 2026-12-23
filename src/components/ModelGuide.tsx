@@ -112,11 +112,15 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Annual fee</dt>
               <dd>
-                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Income and fees</b> in the inputs.
+                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Income, spending changes and fees</b> in the inputs.
               </dd>
               <dt>Income</dt>
               <dd>
                 Money from outside your portfolio, such as Social Security, a pension or part-time work, in the years you choose. It pays for your spending first, so you withdraw less, and anything over your spending is invested. Income that <b>rises with inflation</b> is in today’s dollars; a fixed pension pays the same number of dollars every year, so it buys less over time. The 4% and 3% rules set what year 1 takes <b>out of your portfolio</b>, on top of any income you already have then. Income that starts later lowers their withdrawals just as it lowers yours. If your savings run out, the plan counts as failed even though the income carries on, and the summary says how much of your spending it still covers.
+              </dd>
+              <dt>Later spending and one-off costs</dt>
+              <dd>
+                <b>Later spending</b> moves your spending up or down by a percentage from a year you choose, for the rest of the plan. <b>One-off costs</b> are paid once, at the start of their year, on top of your monthly spend. Both are in today’s dollars, so they grow with inflation until then. The 4% and 3% rules get the same changes and the same costs. With guardrails on, the deepest cut is measured from what you’ve planned for each year.
               </dd>
               <dt>Guardrails (flexible spending)</dt>
               <dd>
@@ -148,6 +152,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Income</dt>
               <dd>
                 Each month withdraws <code>spending − income</code>, and a negative withdrawal is added to the balance. Income steps up at the start of each year if it rises with inflation. Every simulated market gets the same income. A path’s highest sustainable spend is then the lowest, over every month, of the portfolio plus the present value of income so far, divided by the present value of $1 a month so far. With <b>guardrails</b>, the withdrawal rate is spending divided by the balance <b>plus what your remaining income is worth today</b> at your market return, so planned income doesn’t trigger a raise in the year it starts.
+              </dd>
+              <dt>Later spending and one-off costs</dt>
+              <dd>
+                From its first year, a change multiplies spending by <code>1 + change</code>. A one-off cost, raised with inflation to the start of its year, is added to that year’s first monthly withdrawal. In the per-path formula, costs count as negative income. Guardrails subtract what the remaining costs are worth today from the balance, and use the average planned level of spending over the years left, so neither sets them off by itself.
               </dd>
               <dt>Annual inflation step-ups</dt>
               <dd>

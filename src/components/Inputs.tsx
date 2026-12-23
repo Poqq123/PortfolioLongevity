@@ -88,7 +88,7 @@ export function Inputs({
     capitalPreservingSpend
   } = benchmarks;
   const earlyIncome = firstYearIncome(extras) > 0;
-  const withIncome = hasCashFlow(extras);
+  const moving = hasCashFlow(extras);
   const stress = scenario.key !== "steady";
   // What the limits assume, for the guidance below: "in the Early crash scenario with guardrails".
   const context = (stress ? ` in the ${scenario.shortLabel} scenario` : "") + (flexible ? " with guardrails" : "");
@@ -146,14 +146,14 @@ export function Inputs({
     {
       id: "preserve",
       name: "Keep buying power",
-      note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : withIncome ? "Ends with today’s buying power, with steady returns" : "After-inflation gains only, with steady returns",
+      note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : moving ? "Ends with today’s buying power, with steady returns" : "After-inflation gains only, with steady returns",
       value: shortcuts.preserve,
       unavailable: capitalPreservingSpend < 1
         ? (stress ? "Out of reach in this scenario" : "Out of reach with these returns")
         : null,
       title: stress
         ? `The highest ${budget} that still ends all ${values.years} years with your starting buying power, if markets follow the ${scenario.shortLabel} scenario${withGuardrails}.`
-        : withIncome
+        : moving
           ? `The highest ${budget} that still ends all ${values.years} years with your starting buying power, under steady returns${withGuardrails}.`
           : `With steady returns, spends only post-inflation gains, so your starting buying power never shrinks${withGuardrails}.`
     },
@@ -268,7 +268,9 @@ export function Inputs({
               <output className="field-output" htmlFor="max-cut">{maxCut}%</output>
             </div>
             <p className="field-hint" id="max-cut-hint">
-              Spending never drops below {currency(floorSpend)}/mo in today’s dollars.
+              {extras.change
+                ? `Spending never drops more than ${maxCut}% below what you’ve planned for that year.`
+                : `Spending never drops below ${currency(floorSpend)}/mo in today’s dollars.`}
             </p>
             <input
               id="max-cut"

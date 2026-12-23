@@ -10,8 +10,9 @@ interface Props {
 export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
   const depletionIndex = rows.findIndex(row => row.depletedMonth !== null);
 
-  // Income gets a column only when there is some.
+  // Income and one-off costs get a column only when there are some.
   const hasIncome = rows.some(row => row.income.nominal > 0);
+  const hasCosts = rows.some(row => row.cost.nominal > 0);
 
   return (
     <div className="table-scroll" tabIndex={0} role="region" aria-label="Year-by-year balances (scrollable)">
@@ -25,6 +26,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
             <th scope="col">Year</th>
             <th scope="col">Spend / mo</th>
             {hasIncome && <th scope="col">Income</th>}
+            {hasCosts && <th scope="col">One-off costs</th>}
             <th scope="col">Growth</th>
             <th scope="col">Withdrawn</th>
             <th scope="col">
@@ -51,6 +53,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
                 </th>
                 <td className="own">{currency(row.monthlySpend[basis])}</td>
                 {hasIncome && <td className="own">{row.year === 0 ? "—" : currency(row.income[basis])}</td>}
+                {hasCosts && <td className="own">{row.cost[basis] > 0 ? currency(row.cost[basis]) : "—"}</td>}
                 <td className={growth < 0 ? "own is-neg" : "own"}>
                   {row.year === 0 ? "—" : `${growth >= 0 ? "+" : "−"}${currency(Math.abs(growth))}`}
                 </td>

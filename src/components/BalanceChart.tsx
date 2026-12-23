@@ -408,6 +408,11 @@ export function BalanceChart({
                     Income <b>{currency(activeRow.income[basis])}</b>
                   </span>
                 )}
+                {activeRow.cost[basis] > 0 && (
+                  <span>
+                    One-off costs <b>{currency(activeRow.cost[basis])}</b>
+                  </span>
+                )}
                 <span>
                   {activeRow.withdrawn[basis] < 0 ? "You invested " : "You withdrew "}
                   <b>{currency(Math.abs(activeRow.withdrawn[basis]))}</b>

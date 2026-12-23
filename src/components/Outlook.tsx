@@ -36,6 +36,8 @@ interface Props {
   withdrawalRate: number;
   /** The optional parts of the plan that are on, as short phrases. */
   extras: string[];
+  /** Whether spending changes partway through, so the guardrails' floor isn't one amount. */
+  changesLater: boolean;
   /** What income pays once the savings have run out, and the spending it goes towards, a month. Null when there's none. */
   incomeAfter: { covers: number; spending: number } | null;
   plan: StrategySummary & { fullyFunded: boolean };
@@ -57,6 +59,7 @@ export function Outlook({
   baselineFundedMonths,
   withdrawalRate,
   extras,
+  changesLater,
   incomeAfter,
   plan,
   rule4,
@@ -92,13 +95,15 @@ export function Outlook({
   // What flexibility costs: how often the guardrails trim spending in the simulations, and how often all the way.
   let guardrailNote = "";
   if (guardrails) {
-    const floor = currency(Math.round(plan.monthlySpend * (1 - guardrails.maxCut / 100)));
+    const floor = changesLater
+      ? `${guardrails.maxCut}% below what you’ve planned`
+      : `${currency(Math.round(plan.monthlySpend * (1 - guardrails.maxCut / 100)))}/mo in today’s dollars`;
     guardrailNote = guardrails.trimmed === 0
       ? " The guardrails never need to trim your spending in the simulated markets."
       : ` The guardrails trim your spending in ${formatSuccess(guardrails.trimmed)} of the simulated markets` +
         (guardrails.atFloor > 0
-          ? ` and cut it to the floor (${floor}/mo in today’s dollars) in ${formatSuccess(guardrails.atFloor)}.`
-          : `, never down to the floor (${floor}/mo in today’s dollars).`);
+          ? ` and cut it to the floor (${floor}) in ${formatSuccess(guardrails.atFloor)}.`
+          : `, never down to the floor (${floor}).`);
   }
   const extrasNote = extras.length > 0 ? ` All of this counts ${allOf.format(extras)}.` : "";
   const incomeNote = incomeAfter

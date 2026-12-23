@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampFee, describeExtras, noExtras, readExtras, returnAfterFee, sameExtras, type Extras, type Income } from "./extras";
+import { clampFee, describeExtras, noExtras, readExtras, returnAfterFee, sameExtras, type Extras, type Income, type OneOffCost } from "./extras";
 import {
   buildUrlSearch,
   calculateBenchmarks,
@@ -227,5 +227,84 @@ describe("income", () => {
     const { rows } = project(defaults, "steady", null, CASES[0]);
     expect(rowsToCsv(rows, "nominal").split("\n")[0]).toContain("Annual Income");
     expect(rowsToCsv(project(defaults).rows, "nominal")).not.toContain("Annual Income");
+  });
+});
+
+describe("later spending and one-off costs", () => {
+  const cost = (amount: number, year: number, name = ""): OneOffCost => ({ name, amount, year });
+  const less: Extras = { ...noExtras, change: { percent: -20, from: 21 } };
+  const roof: Extras = { ...noExtras, costs: [cost(200_000, 5)] };
+  const CASES: Extras[] = [
+    less,
+    roof,
+    { ...noExtras, change: { percent: 40, from: 8 }, costs: [cost(50_000, 1), cost(300_000, 12)] },
+    { fee: 0.5, change: { percent: -30, from: 15 }, costs: [cost(100_000, 9)], incomes: [{ name: "", monthly: 4_000, from: 12, to: null, rises: true }] }
+  ];
+
+  it("move the odds and the 90% spend by what an independent run of the same markets found", () => {
+    for (const [extras, odds, spend] of [[less, 0.611, 8_422], [roof, 0.467, 7_203]] as const) {
+      const markets = simulateMarkets(drawNormals(1), defaults, "steady", extras);
+      expect(runSimulation(markets, 3_000_000, 12_000).successRate).toBe(odds);
+      expect(spendForSuccess(sustainableSpends(markets, 3_000_000).sort(), 0.9)).toBe(spend);
+    }
+  });
+
+  it("give the same odds from the per-path formula as from running every path", () => {
+    for (const [values, scenario] of PLANS) {
+      for (const extras of CASES) {
+        const markets = simulateMarkets(drawNormals(12, 300), values, scenario, extras);
+        const sorted = sustainableSpends(markets, values.portfolio).sort();
+        for (let spend = 500; spend <= 40_000; spend += 750) {
+          expect(successAt(sorted, spend)).toBe(runSimulation(markets, values.portfolio, spend).successRate);
+        }
+        expect(searchSpendForSuccess(markets, values.portfolio, 0.9, null)).toBe(spendForSuccess(sorted, 0.9));
+      }
+    }
+  });
+
+  it("are paid when they fall due, and account for every dollar", () => {
+    const { rows } = project(defaults, "steady", null, CASES[2]);
+    expect(rows[7].monthlySpend.real).toBe(12_000);
+    expect(rows[8].monthlySpend.real).toBeCloseTo(16_800, 8);
+    expect(rows[1].cost.nominal).toBe(50_000);
+    expect(rows[12].cost.real).toBeCloseTo(300_000, 6);
+    expect(rows[1].withdrawn.nominal).toBeCloseTo(144_000 + 50_000, 6);
+    for (const row of rows) {
+      expect(row.startBalance.nominal + row.growth.nominal - row.withdrawn.nominal).toBeCloseTo(row.balance.nominal, 4);
+    }
+  });
+
+  it("report no affordable spend when the costs alone run the money out", () => {
+    const values = { ...defaults, portfolio: 200_000 };
+    const ruin: Extras = { ...noExtras, costs: [cost(1_000_000, 2)] };
+    const markets = simulateMarkets(drawNormals(1, 200), values, "steady", ruin);
+    expect(spendForSuccess(sustainableSpends(markets, 200_000).sort(), 0.9)).toBe(0);
+    for (const guardrails of [null, { maxCut: 20 }]) {
+      expect(searchSpendForSuccess(markets, 200_000, 0.9, guardrails)).toBe(0);
+      expect(calculateBenchmarks(values, "steady", guardrails, ruin).maxSustainableSpend).toBe(0);
+      expect(runSimulation(markets, 200_000, 1_000, { guardrails }).successRate).toBe(0);
+    }
+  });
+
+  it("don't set off guardrails in the year they come", () => {
+    // The guardrails' own level: spending as a share of what was planned for that year.
+    for (const spend of [10_000, 11_000, 12_000, 13_000]) {
+      const { rows } = project({ ...defaults, spend }, "steady", { maxCut: 20 }, { ...less, costs: [cost(150_000, 21)] });
+      const level = (year: number) => rows[year].monthlySpend.real / (spend * (year >= 21 ? 0.8 : 1));
+      expect(level(21)).toBeCloseTo(level(20), 10);
+      expect(level(22)).toBeCloseTo(level(20), 10);
+    }
+  });
+
+  it("travel in links and saved plans, and shrug off anything malformed", () => {
+    const extras: Extras = { ...noExtras, change: { percent: -20, from: 21 }, costs: [cost(200_000, 5, "House"), cost(40_000, 9)] };
+    expect(roundTrip(extras)).toEqual(extras);
+    expect(readExtras(JSON.parse(JSON.stringify(extras)))).toEqual(extras);
+    expect(parseUrlState("?chg=-500_1").extras.change).toEqual({ percent: -90, from: 2 });
+    for (const bad of ["0_5", "abc", "-20", "_5", ""]) expect(parseUrlState(`?chg=${bad}`).extras.change).toBeNull();
+    expect(parseUrlState("?cost=x&cost=5_999&cost=-5_1").extras.costs).toEqual([cost(5, 80)]);
+    expect(readExtras({ change: { percent: "-20", from: 3 }, costs: [{ amount: 5 }] })).toEqual(noExtras);
+    expect(sameExtras(less, noExtras)).toBe(false);
+    expect(hasUrlState("?chg=-20_21")).toBe(true);
   });
 });
