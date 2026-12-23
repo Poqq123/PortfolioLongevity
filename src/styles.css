@@ -161,6 +161,13 @@ svg { flex-shrink: 0; }
 .intro { max-width: 720px; margin-bottom: 22px; }
 .intro h1 { font-size: clamp(24px, 2.3vw, 30px); line-height: 1.15; font-weight: 680; letter-spacing: -0.025em; text-wrap: balance; }
 .intro p { margin-top: 8px; color: var(--ink-2); font-size: 15px; line-height: 1.55; text-wrap: pretty; }
+.handoff { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 22px; padding: 14px 10px 14px 16px; }
+.handoff > svg { flex: none; margin-top: 2px; color: var(--brand); }
+.handoff-text { flex: 1; min-width: 0; max-width: 82ch; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
+.handoff-text > * + * { margin-top: 6px; }
+.handoff-adjusted { display: flex; align-items: flex-start; gap: 7px; color: var(--warn-ink); }
+.handoff-adjusted svg { flex: none; margin-top: 3px; }
+.handoff .icon-btn { flex: none; margin: -6px 0 0 auto; }
 .layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
 .results { display: flex; flex-direction: column; gap: 16px; min-width: 0; scroll-margin-top: 16px; }
 

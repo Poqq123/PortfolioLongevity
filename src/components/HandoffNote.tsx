@@ -1,0 +1,56 @@
+import { ArrowRightLeft, TriangleAlert, X } from "lucide-react";
+import type { Handoff } from "../lib/handoff";
+import { currency, defaults, formatInput, inputConfig, type InputKey } from "../lib/projection";
+
+interface Props {
+  handoff: Handoff;
+  onDismiss: () => void;
+}
+
+const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
+const noneOf = new Intl.ListFormat("en-US", { type: "disjunction" });
+
+const inputName = (key: InputKey) => inputConfig(key).label.toLowerCase();
+
+/** An amount as the link gave it, which may be off its slider: "-$500", "1 year". */
+function formatGiven(key: InputKey, value: number): string {
+  if (key === "portfolio" || key === "spend") return currency(value);
+  if (key === "years") return `${value} ${value === 1 ? "year" : "years"}`;
+  return `${value}%`;
+}
+
+/** Says what a hand-off from BracketWise filled in, what it had to change, and what its spending amount means. */
+export function HandoffNote({ handoff: { filled, missing, adjusted }, onDismiss }: Props) {
+  return (
+    <section className="card handoff" aria-labelledby="handoff-title">
+      <ArrowRightLeft size={18} aria-hidden="true" />
+      <div className="handoff-text">
+        <h2 id="handoff-title">Filled in from BracketWise</h2>
+        <p>
+          Your {allOf.format(filled.map(inputName))} came from your BracketWise plan.
+          {missing.length > 0 && (
+            <> It didn’t include {noneOf.format(missing.map(key => `${inputName(key)} (starting at ${formatInput(key, defaults[key])})`))}.</>
+          )}
+        </p>
+        {adjusted.map(({ key, given, used, end }) => (
+          <p key={key} className="handoff-adjusted">
+            <TriangleAlert size={14} aria-hidden="true" />
+            <span>
+              {inputConfig(key).label} was {formatGiven(key, given)} in BracketWise. The {end === "max" ? "most" : "least"} this
+              page can show is {formatInput(key, used)}, so results use that instead.
+            </span>
+          </p>
+        ))}
+        {filled.includes("spend") && (
+          <p>
+            Monthly spend is what leaves your savings in year 1, with taxes added and other income taken off. It only
+            rises with inflation here, so later changes, such as Social Security starting, aren’t counted.
+          </p>
+        )}
+      </div>
+      <button type="button" className="icon-btn" aria-label="Dismiss the BracketWise note" onClick={onDismiss}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </section>
+  );
+}

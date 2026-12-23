@@ -538,7 +538,8 @@ export function projectRuleComparison(
   };
 }
 
-const PARAM_MAP: Record<InputKey, string> = {
+/** The link parameter that carries each input. */
+export const PARAM_MAP: Record<InputKey, string> = {
   portfolio: "p",
   spend: "s",
   rate: "r",

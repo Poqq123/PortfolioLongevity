@@ -6,6 +6,7 @@ import { BalanceChart } from "./components/BalanceChart";
 import { YearlyTable } from "./components/YearlyTable";
 import { Comparison, type StrategyRow } from "./components/Comparison";
 import { ModelGuide, type GuideTab } from "./components/ModelGuide";
+import { HandoffNote } from "./components/HandoffNote";
 import { SavedPlans } from "./components/SavedPlans";
 import { Segmented } from "./components/Segmented";
 import { toneIcon } from "./components/toneIcon";
@@ -38,6 +39,7 @@ import {
   successAt,
   sustainableSpends
 } from "./lib/simulation";
+import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
 import { formatLasts, formatSuccess, successVerdict } from "./lib/format";
 import {
   browserStorage,
@@ -66,11 +68,14 @@ const scenarioOptions = scenarios.map(item => ({ value: item.key, label: item.sh
 export default function App() {
   // This browser's storage (null when it's blocked) and the plan the page opens with: a link's if there is
   // one, else the latest plan kept in this browser, else the defaults.
-  const [{ storage, opening }] = useState(() => {
-    if (typeof window === "undefined") return { storage: null, opening: defaultSettings };
+  const [{ storage, opening, link }] = useState(() => {
+    if (typeof window === "undefined") return { storage: null, opening: defaultSettings, link: readPlanLink("", "") };
     const storage = browserStorage();
-    return { storage, opening: openingSettings(window.location.search, storage) };
+    const link = readPlanLink(window.location.search, window.location.hash);
+    return { storage, opening: openingSettings(link.query, storage), link };
   });
+  // What BracketWise filled in, until the note about it is dismissed or another plan is opened.
+  const [handoff, setHandoff] = useState(() => readHandoff(link));
 
   const [values, setValues] = useState<Assumptions>(opening.values);
   const [basis, setBasis] = useState<Basis>(opening.basis);
@@ -84,16 +89,30 @@ export default function App() {
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const search = buildUrlSearch(values, basis, scenario, seed, guardrails);
-    window.history.replaceState(null, "", window.location.pathname + search);
-  }, [values, basis, scenario, seed, guardrails]);
-
   const settings = useMemo<PlanSettings>(
     () => ({ values, basis, scenario, seed, flexible, maxCut }),
     [values, basis, scenario, seed, flexible, maxCut]
   );
+
+  // Keep the address in step with the plan. A plan that arrived after "#" stays there, out of what the
+  // browser sends to the web host, and a hand-off keeps its own link until it's changed, so reloading
+  // the page brings its note back.
+  useEffect(() => {
+    const plan = handoff && samePlan(settings, opening)
+      ? "#" + link.query
+      : buildUrlSearch(values, basis, scenario, seed, guardrails).replace("?", link.isPrivate ? "#" : "?");
+    const showPlan = () => window.history.replaceState(null, "", window.location.pathname + plan);
+    showPlan();
+
+    // Going to a new "#" doesn't reload the page by itself: open the plan if it carries one. A jump to
+    // a place on the page replaces a private plan in the address, so put that back.
+    const handleHashChange = () => {
+      if (hasPrivatePlan(window.location.hash)) window.location.reload();
+      else if (link.isPrivate) showPlan();
+    };
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [values, basis, scenario, seed, guardrails, settings, opening, link, handoff]);
 
   // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
   // replace the plan kept from last time.
@@ -219,6 +238,7 @@ export default function App() {
   };
 
   const applySettings = (next: PlanSettings) => {
+    setHandoff(null);
     setValues(next.values);
     setBasis(next.basis);
     setScenario(next.scenario);
@@ -267,6 +287,8 @@ export default function App() {
             See how long your savings last at your spending rate, how that compares with the 4% and 3% rules, and what a rough start in the markets would do.
           </p>
         </div>
+
+        {handoff && <HandoffNote handoff={handoff} onDismiss={() => setHandoff(null)} />}
 
         <div className="layout">
           <Inputs
