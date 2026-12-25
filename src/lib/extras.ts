@@ -260,8 +260,17 @@ export const describeYears = ({ from, to }: Pick<MonthlyFlow, "from" | "to">, ag
 export const describePay = (income: Income, age: number | null): string =>
   `${dollars(income.monthly)}/mo of ${income.name || "income"} ${describeYears(income, age)}`;
 
-const describeBill = (bill: Bill, age: number | null): string =>
+/** One regular cost in words: "$2,000/mo for Mortgage in years 1–12". */
+export const describeBill = (bill: Bill, age: number | null): string =>
   `${dollars(bill.monthly)}/mo ${bill.name ? `for ${bill.name}` : "of regular costs"} ${describeYears(bill, age)}`;
+
+/** A later change in spending in words: "20% less spending from year 16". */
+export const describeChange = ({ percent, from }: SpendingChange, age: number | null): string =>
+  `${Math.abs(percent)}% ${percent < 0 ? "less" : "more"} spending ${fromYear(from, age)}`;
+
+/** One one-off cost in words: "$50,000 for Roof in year 5". */
+export const describeCost = ({ name, amount, year }: OneOffCost, age: number | null): string =>
+  `${name ? `${dollars(amount)} for ${name}` : `a ${dollars(amount)} cost`} ${inYear(year, age)}`;
 
 /** The extras that are on, each as a short phrase: "a 0.5% annual fee". With an age, it says when in ages. */
 export function describeExtras(extras: Extras, age: number | null = null): string[] {
@@ -280,14 +289,10 @@ export function describeExtras(extras: Extras, age: number | null = null): strin
   } else if (bills.length > 1) {
     parts.push(`${bills.length} regular costs`);
   }
-  if (extras.change) {
-    const { percent, from } = extras.change;
-    parts.push(`${Math.abs(percent)}% ${percent < 0 ? "less" : "more"} spending ${fromYear(from, age)}`);
-  }
+  if (extras.change) parts.push(describeChange(extras.change, age));
   const costs = extras.costs.filter(cost => cost.amount > 0);
   if (costs.length === 1) {
-    const [{ name, amount, year }] = costs;
-    parts.push(`${name ? `${dollars(amount)} for ${name}` : `a ${dollars(amount)} cost`} ${inYear(year, age)}`);
+    parts.push(describeCost(costs[0], age));
   } else if (costs.length > 1) {
     parts.push(`${costs.length} one-off costs`);
   }

@@ -194,6 +194,9 @@ svg { flex-shrink: 0; }
 .fields { display: grid; gap: 18px; }
 .field-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .field-head label { color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.mix-label { color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.segmented-mix { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 9px; }
+.segmented-mix button { padding: 0 4px; }
 .field-value { width: 124px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 14px; font-weight: 620; font-variant-numeric: tabular-nums; text-align: right; cursor: text; transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s; }
 .field-value:hover { border-color: var(--line-strong); background: var(--surface); }
 .field-value:focus { outline: none; border-color: var(--brand); background: var(--surface); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent); }
@@ -362,6 +365,7 @@ svg { flex-shrink: 0; }
 .runway-scale { display: flex; justify-content: space-between; margin-top: 6px; color: var(--hero-ink-2); font-size: 11.5px; }
 .lifetime { display: flex; align-items: baseline; gap: 9px; max-width: 520px; color: #e3eee7; font-size: 14px; line-height: 1.4; text-wrap: pretty; }
 .lifetime b { color: #fff; font-size: 22px; line-height: 1; font-weight: 620; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.lower b { font-size: 17px; }
 .outlook-summary { max-width: 64ch; color: #e3eee7; font-size: 14px; line-height: 1.55; text-wrap: pretty; }
 
 /* ------------------------------------------------------------------
@@ -459,6 +463,19 @@ svg { flex-shrink: 0; }
 .compare-table tbody tr:last-child > * { border-bottom: 0; }
 .compare-table .unit { color: var(--ink-3); font-weight: 500; }
 .compare-table .ending { color: var(--ink); font-size: 15px; font-weight: 660; letter-spacing: -0.01em; }
+.plans-card:focus { outline: none; }
+.plans-table { width: auto; min-width: 100%; }
+.plans-table th, .plans-table td { padding-block: 9px; }
+.plans-table td { min-width: 104px; max-width: 220px; white-space: normal; }
+.plans-table thead td { min-width: 0; padding-left: 0; }
+.plans-table thead th { vertical-align: bottom; white-space: normal; }
+.plans-table tbody th { min-width: 108px; color: var(--ink-3); font-size: 12.5px; font-weight: 560; white-space: normal; }
+.plans-table .lasts { white-space: nowrap; }
+.plans-table tbody.plans-apart tr:first-child > * { border-top: 1px solid var(--line-strong); }
+.plans-table tbody:not(:last-child) tr:last-child > * { border-bottom: 0; }
+.plans-col { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; min-height: 26px; }
+.plans-col-name { color: var(--ink); font-size: 13px; font-weight: 620; overflow-wrap: anywhere; }
+.plans-col .icon-btn { flex: none; width: 26px; height: 26px; margin-right: -6px; }
 .strategy { display: inline-grid; grid-template-columns: 14px auto; align-items: center; column-gap: 10px; text-align: left; }
 .strategy-name { color: var(--ink); font-weight: 620; }
 .strategy-sub { display: none; grid-column: 2; margin-top: 2px; color: var(--ink-3); font-size: 12px; line-height: 1.4; font-weight: 500; }
@@ -533,11 +550,19 @@ svg { flex-shrink: 0; }
 .plan-name { color: var(--ink); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .plan-meta { grid-column: 1 / -1; color: var(--ink-3); font-size: 11.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .plan-tag { display: inline-flex; grid-column: 2; grid-row: 1; align-items: center; gap: 4px; color: var(--brand-ink); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.plan-compare { flex: none; }
+.plan-compare[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
+.plan-compare:disabled { opacity: 0.4; }
+.plan-compare:focus-visible { outline-offset: -2px; }
 .plan-delete { flex: none; margin-right: 4px; }
 .plan-delete:hover { background: var(--crit-tint); color: var(--crit-ink); }
 .plan-delete:focus-visible { outline-offset: -2px; }
 
 .plans-empty { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius-md); color: var(--ink-3); font-size: 12.5px; line-height: 1.5; }
+
+.plans-compare { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--ink-3); font-size: 12px; line-height: 1.45; }
+.plans-compare p svg { display: inline; vertical-align: -2px; }
+.plans-compare .btn { flex: none; }
 
 .plans-remember { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .plans-remember input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--brand); cursor: pointer; }
@@ -550,6 +575,7 @@ svg { flex-shrink: 0; }
 @media (max-width: 1099px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; }
+  .mix-field { grid-column: 1 / -1; }
   .inputs-extras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 0 32px; }
   .rule-block { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px 32px; }
   .rule-intro:only-child { grid-column: 1 / -1; }
@@ -568,6 +594,11 @@ svg { flex-shrink: 0; }
   .inputs-extras { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .rule-block { grid-template-columns: minmax(0, 1fr); }
   .compare-table .col-wide, .label-wide { display: none; }
+  /* Row names stay put while the plans scroll. Margins, not padding, or the numbers would show on their far side. */
+  .plans-card .compare-wrap { margin-inline: 16px; padding-inline: 0; }
+  .plans-table th[scope="row"], .plans-table thead td { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+  .plans-table tbody th { min-width: 96px; max-width: 112px; }
+  .plans-table tbody td { min-width: 96px; }
   .strategy-sub, .label-narrow { display: block; }
   .compare-table th, .compare-table td { padding-inline: 6px; }
 }

@@ -8,14 +8,15 @@ export interface SegmentedOption<T extends string> {
 
 interface Props<T extends string> {
   options: readonly SegmentedOption<T>[];
-  value: T;
+  /** The pressed option, or null when none of them applies. */
+  value: T | null;
   onChange: (value: T) => void;
   label?: string;
   labelledBy?: string;
   className?: string;
 }
 
-/** A row of mutually exclusive toggle buttons (one is always pressed). */
+/** A row of mutually exclusive toggle buttons, at most one of them pressed. */
 export function Segmented<T extends string>({ options, value, onChange, label, labelledBy, className }: Props<T>) {
   return (
     <div

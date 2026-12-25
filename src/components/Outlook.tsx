@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { Dices, ShieldCheck, TrendingDown } from "lucide-react";
 import { compactMoney, currency, type Basis, type FirstWithdrawal, type ScenarioDefinition } from "../lib/projection";
 import { formatLasts, formatRate, formatSpan, formatSuccess, inYear, isFullHorizon, lastsUntil, successVerdict } from "../lib/format";
+import type { LowerReturns } from "../lib/outcome";
 import { toneIcon } from "./toneIcon";
 
 /** How a strategy does on the scenario's single fixed path through the markets. */
@@ -20,6 +21,8 @@ interface SimulationSummary {
   lasts: { most: number; many: number; half: number };
   /** `lasts.most` in the same markets without the stress scenario, or null when there isn't one. */
   lastsUnstressed: number | null;
+  /** The same plan when markets earn less than it assumes, or null when they can't. */
+  lower: LowerReturns | null;
 }
 
 interface GuardrailSummary {
@@ -80,6 +83,7 @@ export function Outlook({
   // the plan reads as low risk. The steady (or stress-scenario) projection has no bad years beyond the scenario's own,
   // so it only appears in the summary.
   const { most, many, half } = simulation.lasts;
+  const { lower } = simulation;
   const lastsAll = isFullHorizon(most, horizonYears);
   const years = Math.floor(most / 12);
   const months = most % 12;
@@ -122,6 +126,12 @@ export function Outlook({
           : `, never down to the floor (${floor}).`);
   }
   const extrasNote = extras.length > 0 ? ` All of this counts ${allOf.format(extras)}.` : "";
+  const usually = lastsUntil(most, horizonYears, age);
+  const thenLasts = lower && lastsUntil(lower.lasts, horizonYears, age);
+  // At 90% or more, the odds already say it lasts in 9 of 10.
+  const lowerNote = lower && !isFullHorizon(lower.lasts, horizonYears)
+    ? ` In 9 of 10 markets it then lasts ${thenLasts}${lastsAll || thenLasts === usually ? "" : `, not ${usually}`}.`
+    : "";
   const incomeNote = incomeAfter
     ? incomeAfter.covers >= incomeAfter.spending
       ? " If your savings run out, income covers all of your spending."
@@ -241,6 +251,16 @@ export function Outlook({
           <p className="lifetime" title="Weighs every simulated market by how long people your age live, from Social Security’s 2023 life table">
             <b>{formatSuccess(lifetime.odds)}</b>
             <span>chance it lasts as long as {lifetime.couple ? "either of you lives" : "you live"}, at average lifespans</span>
+          </p>
+        )}
+
+        {lower && (
+          <p className="lifetime lower" title={`The same ${paths} simulated markets, with the market return set to ${lower.rate.toFixed(1)}% instead of ${(lower.rate + lower.points).toFixed(1)}%`}>
+            <b>{formatSuccess(lower.successRate)}</b>
+            <span>
+              chance it lasts {age === null ? `all ${horizonYears} years` : `until you’re ${age + horizonYears}`} if markets earn{" "}
+              {lower.points === 1 ? "1 point" : `${lower.points} points`} a year less than you assume ({lower.rate.toFixed(1)}%).{lowerNote}
+            </span>
           </p>
         )}
 

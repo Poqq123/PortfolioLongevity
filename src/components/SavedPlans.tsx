@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Bookmark, Check, Trash2, X } from "lucide-react";
+import { Bookmark, Check, Columns2, Trash2, X } from "lucide-react";
 import { describeExtras } from "../lib/extras";
+import { MAX_COMPARED } from "../lib/outcome";
 import { compactMoney, currency, scenarios } from "../lib/projection";
 import {
   cleanName,
@@ -24,10 +25,19 @@ import {
 interface Props {
   /** This browser's storage, or null when the browser won't let the page keep anything. */
   storage: StorageLike | null;
+  /** The plans saved there. */
+  plans: readonly SavedPlan[];
+  onPlansChange: (plans: SavedPlan[]) => void;
   /** The plan on screen. */
   current: PlanSettings;
   /** Puts a plan on screen. */
   onOpen: (settings: PlanSettings) => void;
+  /** The saved plans shown side by side with the plan on screen. */
+  compared: readonly SavedPlan[];
+  /** Adds a saved plan to them, or takes it out. */
+  onCompare: (id: string) => void;
+  /** Goes to where they're shown. */
+  onShowComparison: () => void;
 }
 
 interface Status {
@@ -49,9 +59,17 @@ function describePlan({ values, scenario, flexible, extras, ages }: PlanSettings
 }
 
 /** The header button and panel for saving the plan on screen in this browser, and opening or deleting saved ones. */
-export function SavedPlans({ storage, current, onOpen }: Props) {
+export function SavedPlans({
+  storage,
+  plans,
+  onPlansChange: setPlans,
+  current,
+  onOpen,
+  compared,
+  onCompare,
+  onShowComparison
+}: Props) {
   const [open, setOpen] = useState(false);
-  const [plans, setPlans] = useState<SavedPlan[]>(() => (storage ? loadSavedPlans(storage) : []));
   const [remember, setRemember] = useState(() => (storage ? remembersLatest(storage) : false));
   const [name, setName] = useState("");
   // The plan last opened or saved here: the form offers its name, so saving again updates it.
@@ -73,7 +91,7 @@ export function SavedPlans({ storage, current, onOpen }: Props) {
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [storage]);
+  }, [storage, setPlans]);
 
   // While open, Escape closes the panel and puts focus back on its button; a press anywhere else just closes it.
   useEffect(() => {
@@ -298,6 +316,8 @@ export function SavedPlans({ storage, current, onOpen }: Props) {
                 <ul className="plans-list" aria-label="Your saved plans">
                   {plans.map(plan => {
                     const onScreen = samePlan(plan.settings, current);
+                    const isCompared = compared.includes(plan);
+                    const isFull = !isCompared && compared.length >= MAX_COMPARED;
                     return (
                       <li key={plan.id} className={onScreen ? "plan-row is-current" : "plan-row"}>
                         <button
@@ -318,6 +338,23 @@ export function SavedPlans({ storage, current, onOpen }: Props) {
                         </button>
                         <button
                           type="button"
+                          className="icon-btn plan-compare"
+                          aria-pressed={isCompared}
+                          aria-label={`Compare “${plan.name}” side by side`}
+                          title={
+                            isCompared
+                              ? "Stop comparing"
+                              : isFull
+                                ? `Up to ${MAX_COMPARED} saved plans fit side by side`
+                                : "Compare side by side with the plan on screen"
+                          }
+                          disabled={isFull}
+                          onClick={() => onCompare(plan.id)}
+                        >
+                          <Columns2 size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
                           className="icon-btn plan-delete"
                           aria-label={`Delete “${plan.name}”`}
                           title="Delete"
@@ -331,6 +368,32 @@ export function SavedPlans({ storage, current, onOpen }: Props) {
                 </ul>
               ) : (
                 <p className="plans-empty">No saved plans yet. Name the plan on screen and save it to come back to it any time.</p>
+              )}
+
+              {plans.length > 0 && (
+                <div className="plans-compare">
+                  <p>
+                    {compared.length === 0 ? (
+                      <>
+                        Use <Columns2 size={13} aria-hidden="true" /> to see up to {MAX_COMPARED} plans side by side with what’s on screen.
+                      </>
+                    ) : (
+                      `Comparing ${compared.length} saved ${compared.length === 1 ? "plan" : "plans"} with what’s on screen.`
+                    )}
+                  </p>
+                  {compared.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        hide(false);
+                        onShowComparison();
+                      }}
+                    >
+                      See them
+                    </button>
+                  )}
+                </div>
               )}
 
               <div className="plans-remember">

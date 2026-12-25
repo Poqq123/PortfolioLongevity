@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight, Check, RotateCcw } from "lucide-react";
 import {
   clampInput,
@@ -19,6 +19,7 @@ import {
 import { ageInput, describeReach, sensibleYears, type Ages } from "../lib/ages";
 import { clampWhole, hasCashFlow, type Extras } from "../lib/extras";
 import { capitalize, formatRate, formatSuccess, fromYear, signedPercent, spendGuidance, successVerdict } from "../lib/format";
+import { MIXES, mixOf } from "../lib/mix";
 import { MoreInputs } from "./MoreInputs";
 import { Segmented } from "./Segmented";
 import { toneIcon } from "./toneIcon";
@@ -61,6 +62,12 @@ const ruleOptions = [
   { value: "guardrails", label: "Guardrails", title: "Spending is cut after bad markets and raised after good ones" }
 ] as const;
 
+const mixOptions = MIXES.map(({ stocks, rate, volatility }) => ({
+  value: String(stocks),
+  label: `${stocks}%`,
+  title: `${stocks}% stocks${stocks < 100 ? `, ${100 - stocks}% bonds` : ""}: ${rate.toFixed(1)}% return, ${volatility.toFixed(1)}% volatility`
+}));
+
 export function Inputs({
   values,
   benchmarks,
@@ -92,6 +99,14 @@ export function Inputs({
   const change = (key: InputKey, value: number) => {
     setNotice(null);
     onChange(key, value);
+  };
+
+  const mix = mixOf(values);
+  const changeMix = (stocks: string) => {
+    const picked = MIXES.find(item => String(item.stocks) === stocks);
+    if (!picked) return;
+    change("rate", picked.rate);
+    change("volatility", picked.volatility);
   };
 
   const changeAge = (you: number) => {
@@ -240,48 +255,61 @@ export function Inputs({
           const note = noteFor(key, value);
           const fill = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
           return (
-            <div className="field" key={key}>
-              <div className="field-head">
-                <label htmlFor={key}>{label}</label>
-                <ValueBox
-                  {...{ min, max, low, high, value }}
-                  format={next => formatInput(key, next)}
-                  kind={inputKind(key)}
-                  clamp={next => clampInput(key, next)}
-                  onChange={next => onChange(key, next)}
-                  onNotice={next => setNotice(next && { key, ...next })}
-                  label={`${label}, exact value`}
-                  describedBy={note ? `${key}-note` : undefined}
+            <Fragment key={key}>
+              {key === "rate" && (
+                <div className="field mix-field">
+                  <span className="mix-label" id="mix-label">Stocks in your mix</span>
+                  <p className="field-hint">
+                    {mix
+                      ? `With ${mix.stocks < 100 ? `the other ${100 - mix.stocks}% in bonds` : "no bonds"}, it earned ${mix.rate.toFixed(1)}% a year from 1928 to 2025, with ${mix.volatility.toFixed(1)}% volatility. The future may pay less.`
+                      : "Optional. Fills in the return and volatility below with what that mix of stocks and bonds earned from 1928 to 2025."}
+                  </p>
+                  <Segmented className="segmented-mix" labelledBy="mix-label" value={mix ? String(mix.stocks) : null} onChange={changeMix} options={mixOptions} />
+                </div>
+              )}
+              <div className="field">
+                <div className="field-head">
+                  <label htmlFor={key}>{label}</label>
+                  <ValueBox
+                    {...{ min, max, low, high, value }}
+                    format={next => formatInput(key, next)}
+                    kind={inputKind(key)}
+                    clamp={next => clampInput(key, next)}
+                    onChange={next => onChange(key, next)}
+                    onNotice={next => setNotice(next && { key, ...next })}
+                    label={`${label}, exact value`}
+                    describedBy={note ? `${key}-note` : undefined}
+                  />
+                </div>
+                <p className="field-hint" id={`${key}-hint`}>
+                  {key === "years" && ages
+                    ? `How long the money needs to last: until you’re ${ages.you + value}${ages.partner === null ? "" : ` and your partner is ${ages.partner + value}`}. ${describeReach(ages, value)}`
+                    : key === "spend" && flexible
+                    ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation unless the guardrails below adjust it.`
+                    : key === "spend" && (besides || afterTax)
+                      ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation every year.`
+                      : hint}
+                </p>
+                <FieldNote id={`${key}-note`} text={note} />
+                <input
+                  id={key}
+                  className="range"
+                  type="range"
+                  min={min}
+                  max={max}
+                  step={step}
+                  value={value}
+                  aria-valuetext={formatted}
+                  aria-describedby={`${key}-hint`}
+                  style={{ "--fill": `${fill}%` } as CSSProperties}
+                  onChange={event => change(key, event.currentTarget.valueAsNumber)}
                 />
+                <div className="range-limits" aria-hidden="true">
+                  <span>{low}</span>
+                  <span>{high}</span>
+                </div>
               </div>
-              <p className="field-hint" id={`${key}-hint`}>
-                {key === "years" && ages
-                  ? `How long the money needs to last: until you’re ${ages.you + value}${ages.partner === null ? "" : ` and your partner is ${ages.partner + value}`}. ${describeReach(ages, value)}`
-                  : key === "spend" && flexible
-                  ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation unless the guardrails below adjust it.`
-                  : key === "spend" && (besides || afterTax)
-                    ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation every year.`
-                    : hint}
-              </p>
-              <FieldNote id={`${key}-note`} text={note} />
-              <input
-                id={key}
-                className="range"
-                type="range"
-                min={min}
-                max={max}
-                step={step}
-                value={value}
-                aria-valuetext={formatted}
-                aria-describedby={`${key}-hint`}
-                style={{ "--fill": `${fill}%` } as CSSProperties}
-                onChange={event => change(key, event.currentTarget.valueAsNumber)}
-              />
-              <div className="range-limits" aria-hidden="true">
-                <span>{low}</span>
-                <span>{high}</span>
-              </div>
-            </div>
+            </Fragment>
           );
         })}
         <AgeBox

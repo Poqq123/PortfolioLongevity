@@ -90,6 +90,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 The big number is how long your savings last in at least <b>9 of every 10</b> simulated markets, so it leaves room for bad years. The bar under it adds how long they last in 3 of 4 and in half of them. A plus sign means they outlast your horizon. The summary below describes the same plan with <b>steady returns</b>, where every year earns exactly your market return. Real markets swing, so that one usually looks better than you should count on.
               </dd>
+              <dt>If markets earn less</dt>
+              <dd>
+                Your market return is a guess, and the answer leans on it more than on almost anything else. So the page also shows how your plan does if markets earn <b>1 point a year less</b> than you assume. If that chance is a lot lower, leave yourself some room: spend a little less, or plan on a lower return.
+              </dd>
               <dt>Your age and how long you’ll live</dt>
               <dd>
                 Add <b>your age</b> under the time horizon and the whole plan goes by it: Social Security from 67, health insurance until 65. If you change it later, everything stays at the age you planned it for. The page then also shows the <b>chance your money lasts as long as you live</b>. Most people don’t live to the end of a long horizon, so this is often higher than the success rate, which needs the money to last to the very end. With a <b>partner’s age</b>, it has to last as long as either of you lives. It goes by the average American’s lifespan, and people with savings tend to live longer, so lean on the success rate if you expect a long life.
@@ -121,6 +125,14 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Ways to reach 90%</dt>
               <dd>
                 When your plan falls short of 90%, the page works out the <b>smallest change of each kind</b> that gets it there: spending less, starting with more savings, working longer, or cutting back after bad markets with guardrails. Working longer means pay you’ve entered carries on for more years. If you haven’t entered any, or that’s never enough, it means earning what your other income doesn’t cover from the year you’d first draw on your savings, so they’re left to grow. Pick one and it’s filled in under <b>Your assumptions</b>, so the whole page shows the changed plan. Pick it again to take it out. Each one is worked out by itself, so doing some of each takes less of any one.
+              </dd>
+              <dt>Stocks in your mix</dt>
+              <dd>
+                Pick a mix and its <b>market return</b> and <b>volatility</b> are filled in with what it earned from 1928 to 2025, with the stocks in the S&amp;P 500 and the rest in 10-year US Treasury bonds. More stocks have grown faster but swung harder. You can still move either slider yourself. The past is only a guide, and the future may pay less.
+              </dd>
+              <dt>Comparing saved plans</dt>
+              <dd>
+                Save a plan under <b>Plans</b>, then use the columns button beside it to see it <b>side by side</b> with what’s on screen. Up to three saved plans fit. They all face the same simulated markets, so what differs comes from the plans and not from luck. It can shift a saved plan’s odds slightly from what it showed on its own markets.
               </dd>
               <dt>Annual fee</dt>
               <dd>
@@ -200,6 +212,14 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Success rate and percentile band</dt>
               <dd>
                 Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+              </dd>
+              <dt>If markets earn less</dt>
+              <dd>
+                The plan runs again through the same 1,000 paths with <code>r</code> one point lower and the same volatility. A stress scenario’s fixed years stay as they are. Guardrails go on valuing future income at the return you entered, since you wouldn’t know in advance that markets will fall short.
+              </dd>
+              <dt>Stocks in your mix</dt>
+              <dd>
+                Each mix is rebalanced every year. The return is the compound average of its yearly returns and the volatility is their standard deviation, before inflation and fees, worked out from the yearly returns Aswath Damodaran keeps at NYU Stern for the S&amp;P 500 with dividends and the 10-year US Treasury bond, 1928–2025.
               </dd>
               <dt>Ways to reach 90%</dt>
               <dd>

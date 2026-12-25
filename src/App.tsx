@@ -7,11 +7,12 @@ import { YearlyTable } from "./components/YearlyTable";
 import { Comparison, type StrategyRow } from "./components/Comparison";
 import { ModelGuide, type GuideTab } from "./components/ModelGuide";
 import { HandoffNote } from "./components/HandoffNote";
+import { PlanComparison } from "./components/PlanComparison";
 import { SavedPlans } from "./components/SavedPlans";
 import { Segmented } from "./components/Segmented";
 import { Ways } from "./components/Ways";
 import { toneIcon } from "./components/toneIcon";
-import { lifetimeOdds, lifetimeYears, type Ages } from "./lib/ages";
+import type { Ages } from "./lib/ages";
 import { describeExtras, shiftYears, type Extras } from "./lib/extras";
 import {
   buildUrlSearch,
@@ -33,7 +34,6 @@ import {
   drawNormals,
   hasPathFormula,
   lastsOn,
-  MAX_YEARS,
   oddsByYear,
   randomSeed,
   runSimulation,
@@ -48,16 +48,19 @@ import {
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
 import { formatSuccess, lastsUntil, successVerdict } from "./lib/format";
+import { lifetimeChance, withLowerReturns, type Outcome } from "./lib/outcome";
 import {
   browserStorage,
   defaultSettings,
+  loadSavedPlans,
   openingSettings,
   remembersLatest,
   sameOdds,
   samePlan,
   saveLatestPlan,
   type OddsPlan,
-  type PlanSettings
+  type PlanSettings,
+  type SavedPlan
 } from "./lib/storage";
 import type { Way } from "./lib/ways";
 
@@ -120,6 +123,16 @@ export default function App() {
   // A way to 90% that's been put in the plan, which one click takes out again until anything else about the plan changes.
   const [tried, setTried] = useState<{ key: Way["key"]; before: OddsPlan; after: OddsPlan; seed: number } | null>(null);
   const trying = tried && tried.seed === seed && sameOdds(tried.after, settings) ? tried : null;
+
+  // The plans saved in this browser, and the ones shown side by side with the plan on screen, in the order they were picked.
+  const [plans, setPlans] = useState<SavedPlan[]>(() => (storage ? loadSavedPlans(storage) : []));
+  const [comparedIds, setComparedIds] = useState<readonly string[]>([]);
+  const compared = useMemo(
+    () => comparedIds.flatMap(id => plans.find(plan => plan.id === id) ?? []),
+    [comparedIds, plans]
+  );
+  const toggleCompared = (id: string) =>
+    setComparedIds(ids => (ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]));
 
   // Keep the address in step with the plan. A plan that arrived after "#" stays there, out of what the
   // browser sends to the web host, and a hand-off keeps its own link until it's changed, so reloading
@@ -193,13 +206,14 @@ export default function App() {
     const unstressed = simulateMarkets(draws, { rate, volatility, inflation, years }, "steady", extras);
     return lastsOn(runSimulation(unstressed, portfolio, spend, { guardrails }), 0.9);
   }, [draws, rate, volatility, inflation, years, scenario, extras, portfolio, spend, guardrails]);
-  // The same markets again, run past the horizon for as long as anyone could live.
-  const lifetime = useMemo(() => {
-    if (!ages) return null;
-    const lifeYears = Math.max(years, lifetimeYears(ages, MAX_YEARS));
-    const life = simulateMarkets(draws, { rate, volatility, inflation, years: lifeYears }, scenario, extras, years);
-    return { odds: lifetimeOdds(runSimulation(life, portfolio, spend, { guardrails }), ages), couple: ages.partner !== null };
-  }, [ages, draws, rate, volatility, inflation, years, scenario, extras, portfolio, spend, guardrails]);
+  const lower = useMemo(
+    () => withLowerReturns({ values, scenario, extras, flexible, maxCut }, draws),
+    [values, scenario, extras, flexible, maxCut, draws]
+  );
+  const lifetime = useMemo(
+    () => ages && { odds: lifetimeChance({ values, scenario, extras, flexible, maxCut }, ages, draws), couple: ages.partner !== null },
+    [ages, values, scenario, extras, flexible, maxCut, draws]
+  );
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
   const ruleRuns = useMemo(() => {
     const outcome = (monthlySpend: number) => {
@@ -280,6 +294,14 @@ export default function App() {
     }
   ];
 
+  const outcome: Outcome = {
+    lasts: planLasts.most,
+    successRate: planRun.successRate,
+    lifetime: lifetime && lifetime.odds,
+    successSpend,
+    left: { nominal: planBands.nominal.p50[years], real: planBands.real.p50[years] }
+  };
+
   const handleCopyLink = async () => {
     if (typeof window === "undefined") return;
     try {
@@ -337,9 +359,11 @@ export default function App() {
     setMaxCut(plan.maxCut);
   };
 
-  const scrollToResults = () => {
+  const scrollTo = (id: string) => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById("results")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    const place = document.getElementById(id);
+    place?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    return place;
   };
 
   const verdict = successVerdict(planRun.successRate);
@@ -358,7 +382,16 @@ export default function App() {
               <BookOpen size={16} aria-hidden="true" />
               <span className="btn-label">Guide</span>
             </button>
-            <SavedPlans storage={storage} current={settings} onOpen={applySettings} />
+            <SavedPlans
+              storage={storage}
+              plans={plans}
+              onPlansChange={setPlans}
+              current={settings}
+              onOpen={applySettings}
+              compared={compared}
+              onCompare={toggleCompared}
+              onShowComparison={() => scrollTo("plan-comparison")?.focus({ preventScroll: true })}
+            />
             <button type="button" className="btn btn-outline" onClick={handleCopyLink} title="Copy a link to this exact scenario">
               {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
               <span className="btn-label">{copied ? "Link copied" : "Share"}</span>
@@ -399,7 +432,7 @@ export default function App() {
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
             onReset={handleReset}
             footer={
-              <button type="button" className={`mini-result is-${verdict.tone}`} onClick={scrollToResults}>
+              <button type="button" className={`mini-result is-${verdict.tone}`} onClick={() => scrollTo("results")}>
                 <VerdictIcon size={16} aria-hidden="true" />
                 <span className="mini-text">
                   <b>{formatSuccess(planRun.successRate)} success · {verdict.label}</b>
@@ -466,9 +499,21 @@ export default function App() {
               rule4={strategies[1]}
               rule3={strategies[2]}
               guardrails={guardrails && cuts ? { maxCut: guardrails.maxCut, ...cuts } : null}
-              simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, lasts: planLasts, lastsUnstressed }}
+              simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, lasts: planLasts, lastsUnstressed, lower }}
               onRedraw={() => setSeed(randomSeed())}
             />
+
+            {compared.length > 0 && (
+              <PlanComparison
+                current={settings}
+                outcome={outcome}
+                saved={compared}
+                draws={draws}
+                basis={basis}
+                paths={SIMULATION_PATHS}
+                onRemove={toggleCompared}
+              />
+            )}
 
             <Ways
               plan={trying ? trying.before : settings}

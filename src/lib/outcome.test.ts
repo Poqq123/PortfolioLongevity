@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { noExtras, type Extras, type Income } from "./extras";
+import { differences, lifetimeChance, outcomeOf, withLowerReturns } from "./outcome";
+import { calculateBenchmarks, project, type ScenarioKey } from "./projection";
+import { drawNormals, lastsOn, runSimulation, simulateMarkets } from "./simulation";
+import { defaultSettings, type OddsPlan } from "./storage";
+
+const draws = drawNormals(1);
+const pension: Income = { name: "Pension", monthly: 2_000, from: 8, to: null, rises: false };
+const withIncome = (...incomes: Income[]): Extras => ({ ...noExtras, incomes });
+
+/** Someone with $1M spending $3,500 a month for 30 years. */
+const plan: OddsPlan = {
+  ...defaultSettings,
+  values: { portfolio: 1_000_000, spend: 3_500, rate: 8, volatility: 12, inflation: 3, years: 30 }
+};
+const change = (values: Partial<OddsPlan["values"]>, rest: Partial<OddsPlan> = {}): OddsPlan => ({ ...plan, ...rest, values: { ...plan.values, ...values } });
+const successOf = ({ values, scenario, extras, flexible, maxCut }: OddsPlan) =>
+  runSimulation(simulateMarkets(draws, values, scenario, extras), values.portfolio, values.spend, { guardrails: flexible ? { maxCut } : null }).successRate;
+
+describe("lower returns", () => {
+  it("are the same markets with a point less a year", () => {
+    const lower = withLowerReturns(plan, draws);
+    expect(lower).toMatchObject({ points: 1, rate: 7, successRate: successOf(change({ rate: 7 })) });
+    expect(lower?.successRate).toBeLessThan(successOf(plan));
+    expect(lower?.lasts).toBeLessThan(30 * 12);
+  });
+
+  it("never help, whatever the plan", () => {
+    const scenarios: ScenarioKey[] = ["steady", "early_bear", "stagflation", "lost_decade"];
+    for (const scenario of scenarios) {
+      for (const extras of [noExtras, withIncome(pension), { ...withIncome(pension), tax: 15, fee: 0.5 }]) {
+        const from = change({}, { scenario, extras });
+        expect(withLowerReturns(from, draws)?.successRate).toBeLessThanOrEqual(successOf(from));
+      }
+    }
+  });
+
+  it("match the steady projection at 0% volatility", () => {
+    const from = change({ volatility: 0, spend: 5_500 });
+    expect(withLowerReturns(from, draws)?.lasts).toBe(project({ ...from.values, rate: 7 }).fundedMonths);
+  });
+
+  it("keep to the slider's steps, and stop at 0%", () => {
+    expect(withLowerReturns(change({ rate: 8.3 }), draws)).toMatchObject({ points: 1, rate: 7.3 });
+    expect(withLowerReturns(change({ rate: 0.4 }), draws)).toMatchObject({ points: 0.4, rate: 0 });
+    expect(withLowerReturns(change({ rate: 0 }), draws)).toBeNull();
+  });
+
+  it("come as a surprise to guardrails, which only matters when they value income ahead", () => {
+    const flexible = { flexible: true, maxCut: 20 };
+    expect(withLowerReturns(change({}, flexible), draws)?.successRate).toBe(successOf(change({ rate: 7 }, flexible)));
+    const { successRate } = withLowerReturns(change({}, { ...flexible, extras: withIncome(pension) }), draws) ?? {};
+    // Knowing about the lower return would value the pension higher, and cut spending less.
+    expect(successRate).toBeGreaterThanOrEqual(successOf(change({ rate: 7 }, { ...flexible, extras: withIncome(pension) })));
+  });
+});
+
+describe("a plan's outcome", () => {
+  it("is what the page works out for the plan on screen", () => {
+    const outcome = outcomeOf(plan, draws);
+    expect(outcome.successRate).toBe(successOf(plan));
+    const run = runSimulation(simulateMarkets(draws, plan.values), plan.values.portfolio, plan.values.spend);
+    expect(outcome.lasts).toBe(lastsOn(run, 0.9));
+    expect(outcome.lifetime).toBeNull();
+    // The 90% spend reaches 90%, and a dollar more doesn't.
+    expect(successOf(change({ spend: outcome.successSpend }))).toBeGreaterThanOrEqual(0.9);
+    expect(successOf(change({ spend: outcome.successSpend + 1 }))).toBeLessThan(0.9);
+    // Both dollars are the same money.
+    expect(outcome.left.nominal / outcome.left.real).toBeCloseTo(1.03 ** 30, 9);
+  });
+
+  it("finds the 90% spend with guardrails, and with tax on top of income", () => {
+    for (const rest of [{ flexible: true }, { extras: { ...withIncome(pension), tax: 15 } }]) {
+      const { successSpend } = outcomeOf(change({}, rest), draws);
+      expect(successOf(change({ spend: successSpend }, rest))).toBeGreaterThanOrEqual(0.9);
+      expect(successOf(change({ spend: successSpend + 1 }, rest))).toBeLessThan(0.9);
+    }
+  });
+
+  it("leaves the steady-return ending at 0% volatility", () => {
+    const { rows } = project(plan.values);
+    expect(outcomeOf(change({ volatility: 0 }), draws).left.real).toBeCloseTo(rows[30].balance.real, 2);
+    expect(outcomeOf(change({ volatility: 0 }), draws).successSpend).toBe(Math.floor(calculateBenchmarks(plan.values).maxSustainableSpend));
+  });
+
+  it("counts lives once there are ages, and two of them last longer than one", () => {
+    const alone = { you: 65, partner: null };
+    const { lifetime, successRate } = outcomeOf(change({}, { ages: alone }), draws);
+    expect(lifetime).toBe(lifetimeChance(plan, alone, draws));
+    expect(lifetime).toBeGreaterThan(successRate);
+    expect(lifetimeChance(plan, { you: 65, partner: 60 }, draws)).toBeLessThan(lifetime ?? 0);
+  });
+});
+
+describe("what sets plans apart", () => {
+  it("is nothing between a plan and itself", () => {
+    expect(differences([plan, change({})])).toEqual([]);
+    // The deepest cut only counts with guardrails on.
+    expect(differences([plan, change({}, { maxCut: 45 })])).toEqual([]);
+  });
+
+  it("names each input that isn't shared, in every plan", () => {
+    const other = change({ spend: 4_000, years: 35 }, { flexible: true, maxCut: 25, scenario: "early_bear", ages: { you: 60, partner: null } });
+    expect(differences([plan, other])).toEqual([
+      { label: "Monthly spend", values: ["$3,500", "$4,000"] },
+      { label: "Time horizon", values: ["30 years", "35 years, to 95"] },
+      { label: "Your age", values: ["Not set", "60"] },
+      { label: "Market scenario", values: ["Steady", "Early crash"] },
+      { label: "Spending rule", values: ["Fixed", "Guardrails, cuts up to 25%"] }
+    ]);
+  });
+
+  it("spells out income and costs, so two plans with as many of them still differ", () => {
+    const work = (to: number): Income => ({ name: "Work", monthly: 5_000, from: 1, to, rises: true });
+    const [first, second] = [3, 5].map(to => change({}, { extras: withIncome(work(to), pension), ages: { you: 60, partner: null } }));
+    expect(differences([first, second])).toEqual([
+      {
+        label: "Income",
+        values: [
+          "$5,000/mo of Work from age 60 to 63; $2,000/mo of Pension from age 67, not rising with inflation",
+          "$5,000/mo of Work from age 60 to 65; $2,000/mo of Pension from age 67, not rising with inflation"
+        ]
+      }
+    ]);
+    const costs = change({}, { extras: { ...noExtras, tax: 10, change: { percent: -20, from: 16 }, costs: [{ name: "Roof", amount: 30_000, year: 5 }] } });
+    expect(differences([plan, costs])).toEqual([
+      { label: "Later spending", values: ["None", "20% less spending from year 16"] },
+      { label: "One-off costs", values: ["None", "$30,000 for Roof in year 5"] },
+      { label: "Tax rate", values: ["0%", "10%"] }
+    ]);
+  });
+});
