@@ -256,14 +256,12 @@ const dollars = (amount: number) => amount.toLocaleString("en-US", { style: "cur
 export const describeYears = ({ from, to }: Pick<MonthlyFlow, "from" | "to">, age: number | null): string =>
   to === null ? fromYear(from, age) : from === to ? inYear(from, age) : duringYears(from, to, age);
 
-const describePay = (income: Income, age: number | null): string =>
+/** One income in words: "$4,000/mo of Social Security from year 21", or "from age 65" for someone this old in year 1. */
+export const describePay = (income: Income, age: number | null): string =>
   `${dollars(income.monthly)}/mo of ${income.name || "income"} ${describeYears(income, age)}`;
 
 const describeBill = (bill: Bill, age: number | null): string =>
   `${dollars(bill.monthly)}/mo ${bill.name ? `for ${bill.name}` : "of regular costs"} ${describeYears(bill, age)}`;
-
-/** One income in words, in plan years: "$4,000/mo of Social Security from year 21". */
-export const describeIncome = (income: Income): string => describePay(income, null);
 
 /** The extras that are on, each as a short phrase: "a 0.5% annual fee". With an age, it says when in ages. */
 export function describeExtras(extras: Extras, age: number | null = null): string[] {

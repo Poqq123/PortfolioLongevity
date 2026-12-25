@@ -1,3 +1,4 @@
+import { parseAges, type Ages } from "./ages";
 import { parseExtras, type Income } from "./extras";
 import {
   clampInput,
@@ -26,9 +27,13 @@ import {
  *   r  growth per year, in percent
  *   i  inflation per year, in percent
  *   y  years the plan runs
+ *   age  how old the person is in year 1, which can be later than today, as a whole number from 18 to 100.
+ *      Everything else stays in plan years, and the page shows it by this age
+ *   partner  how old their spouse is in that same year, only when the plan has one then. It needs "age" beside it
  *
  * Plain numbers, with no symbols or separators. Anything left out, or that isn't a number, starts at
- * this app's default, and the page says so.
+ * this app's default, and the page says so. Ages have no default: without "age" the page goes by plan years, as
+ * it does for older links. An age out of range is moved to the nearest end of it, so BracketWise leaves those out.
  */
 const SOURCE_KEY = "from";
 const SOURCE = "bracketwise";
@@ -51,6 +56,8 @@ export interface Handoff {
   adjusted: Adjustment[];
   /** Income that came along, after tax. Without any, year 1's is already taken off the spending. */
   incomes: Income[];
+  /** How old everyone is in year 1, or null when the link didn't say. */
+  ages: Ages | null;
 }
 
 export interface PlanLink {
@@ -80,7 +87,8 @@ export function readHandoff({ query, isPrivate }: PlanLink): Handoff | null {
     filled: [],
     missing: [],
     adjusted: [],
-    incomes: parseExtras(params).incomes.filter(income => income.monthly > 0)
+    incomes: parseExtras(params).incomes.filter(income => income.monthly > 0),
+    ages: parseAges(params)
   };
   for (const { key } of inputs) {
     const raw = params.get(PARAM_MAP[key]);

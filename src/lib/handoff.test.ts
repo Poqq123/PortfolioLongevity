@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeIncome, noExtras } from "./extras";
+import { describePay, noExtras } from "./extras";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./handoff";
 import { buildUrlSearch, defaults } from "./projection";
 import { defaultSettings, openingSettings, settingsFromUrl } from "./storage";
@@ -42,8 +42,29 @@ describe("a hand-off from BracketWise", () => {
       filled: ["portfolio", "spend", "rate", "inflation", "years"],
       missing: ["volatility"],
       adjusted: [],
-      incomes: []
+      incomes: [],
+      ages: null
     });
+  });
+
+  it("brings ages along, and says when income is paid by age", () => {
+    const hash = LINK + "&age=60&partner=57&inc=2480_6_f_Social+Security&inc=3100_1-4_f_Wages";
+    const handoff = read(hash);
+    expect(handoff?.ages).toEqual({ you: 60, partner: 57 });
+    expect(openingSettings(readPlanLink("", hash).query, null).ages).toEqual(handoff?.ages);
+    expect(handoff?.incomes.map(income => describePay(income, 60))).toEqual([
+      "$2,480/mo of Social Security from age 65",
+      "$3,100/mo of Wages from age 60 to 64"
+    ]);
+    // Ages aren't inputs with a default, so they're never listed as filled in or missing.
+    expect(handoff?.filled).toEqual(read(LINK)?.filled);
+    expect(handoff?.missing).toEqual(["volatility"]);
+  });
+
+  it("only takes a partner's age beside yours", () => {
+    expect(read(LINK + "&age=60")?.ages).toEqual({ you: 60, partner: null });
+    for (const partner of ["", "abc"]) expect(read(LINK + "&age=60&partner=" + partner)?.ages).toEqual({ you: 60, partner: null });
+    for (const none of ["&partner=57", "&age=&partner=57", "&age=abc&partner=57"]) expect(read(LINK + none)?.ages).toBeNull();
   });
 
   it("brings income along, as part of the plan it opens", () => {
@@ -56,7 +77,7 @@ describe("a hand-off from BracketWise", () => {
     const { extras } = openingSettings(readPlanLink("", hash).query, null);
     expect(extras.incomes.filter(income => income.monthly > 0)).toEqual(incomes);
     expect(extras.tax).toBe(0);
-    expect(incomes.map(describeIncome)).toEqual(["$2,480/mo of Social Security from year 6", "$3,100/mo of Wages in years 1–4"]);
+    expect(incomes.map(income => describePay(income, null))).toEqual(["$2,480/mo of Social Security from year 6", "$3,100/mo of Wages in years 1–4"]);
   });
 
   it("reports amounts its sliders can't show, and accepts the ends of the sliders as they are", () => {
