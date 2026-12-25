@@ -253,7 +253,7 @@ export function sameExtras(a: Extras, b: Extras): boolean {
 const dollars = (amount: number) => amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 /** When a monthly amount is paid: "from year 21", "in years 1–12", or the same in ages for someone this old in year 1. */
-const describeYears = ({ from, to }: MonthlyFlow, age: number | null) =>
+export const describeYears = ({ from, to }: Pick<MonthlyFlow, "from" | "to">, age: number | null): string =>
   to === null ? fromYear(from, age) : from === to ? inYear(from, age) : duringYears(from, to, age);
 
 const describePay = (income: Income, age: number | null): string =>

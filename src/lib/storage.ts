@@ -35,6 +35,9 @@ export interface PlanSettings {
   ages: Ages | null;
 }
 
+/** Everything in a plan that its odds depend on, besides which markets are drawn. */
+export type OddsPlan = Omit<PlanSettings, "basis" | "seed">;
+
 export const defaultSettings: PlanSettings = {
   values: defaults,
   basis: "real",
@@ -62,12 +65,14 @@ export function settingsFromUrl(search: string): PlanSettings {
 }
 
 /** Whether two plans set up exactly the same page. */
-export function samePlan(a: PlanSettings, b: PlanSettings): boolean {
+export const samePlan = (a: PlanSettings, b: PlanSettings): boolean =>
+  sameOdds(a, b) && a.basis === b.basis && a.seed === b.seed;
+
+/** Whether two plans come out the same in the same markets, whichever dollars they're shown in. */
+export function sameOdds(a: OddsPlan, b: OddsPlan): boolean {
   return (
     inputs.every(({ key }) => a.values[key] === b.values[key]) &&
-    a.basis === b.basis &&
     a.scenario === b.scenario &&
-    a.seed === b.seed &&
     a.flexible === b.flexible &&
     a.maxCut === b.maxCut &&
     sameExtras(a.extras, b.extras) &&

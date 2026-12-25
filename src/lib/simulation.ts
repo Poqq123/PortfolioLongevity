@@ -137,6 +137,18 @@ export interface SimulationRun {
   lowestSpend: Float64Array | null;
 }
 
+/** Whether the money lasts the whole horizon on one path. */
+export function pathLasts(
+  { years, growth, priceLevel, flow }: SimulatedMarkets,
+  path: number,
+  portfolio: number,
+  spend: number,
+  guardrails: Guardrails | null
+): boolean {
+  const market = { growth, growthStart: path * years, priceLevel, flow };
+  return runWithdrawals({ portfolio, spend, years, guardrails }, market).fundedMonths === years * 12;
+}
+
 /** Runs one spending plan through every simulated path, using the same monthly loop as `project()`. */
 export function runSimulation(
   markets: SimulatedMarkets,
@@ -165,31 +177,38 @@ export function runSimulation(
   return { paths, years, successRate: successes / paths, fundedMonths, balances, priceLevel, lowestSpend };
 }
 
-/**
- * The highest whole-dollar monthly spend whose success rate is at least `target` (0 to 1), searched by
- * running the paths. Guardrails make each path's spending depend on its own balance, so the per-path
- * formula behind `spendForSuccess` doesn't apply. The answer always reaches the target and a dollar more
- * doesn't, checked against full runs.
- */
-export function searchSpendForSuccess(
-  markets: SimulatedMarkets,
-  portfolio: number,
-  target: number,
-  guardrails: Guardrails | null
-): number {
-  const { paths, years, growth, priceLevel, flow } = markets;
-  const needed = Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
-  const horizon = years * 12;
-  const lasts = (path: number, spend: number) =>
-    runWithdrawals({ portfolio, spend, years, guardrails }, { growth, growthStart: path * years, priceLevel, flow })
-      .fundedMonths === horizon;
+/** How many paths have to last for a success rate of at least `target` (0 to 1). */
+function pathsNeeded(paths: number, target: number): number {
+  // The small allowance stops float noise in target × paths, such as 0.9 × 1,000 coming out a hair over 900,
+  // from asking for one path too many.
+  return Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
+}
 
-  // Bisection that only reruns the paths still in doubt. A path that lasts at some spend should last at
+/** Whether at least `target` (0 to 1) of the paths last, running no more of them than it takes to be sure. */
+export function reachesTarget(paths: number, target: number, lasts: (path: number) => boolean): boolean {
+  const needed = pathsNeeded(paths, target);
+  let funded = 0;
+  for (let path = 0; path < paths; path++) {
+    if (lasts(path)) {
+      if (++funded >= needed) return true;
+    } else if (path + 1 - funded > paths - needed) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * The highest whole number up to `ceiling` at which at least `target` of the paths last, or 0 when none does.
+ * A higher number has to make it harder for a path to last. The answer always reaches the target and one more
+ * doesn't, checked against full runs, so the rare path that breaks that rule can't make it wrong.
+ */
+function highestLasting(paths: number, target: number, lasts: (path: number, amount: number) => boolean, ceiling: number): number {
+  const needed = pathsNeeded(paths, target);
+  // Bisection that only reruns the paths still in doubt. A path that lasts at some number should last at
   // any lower one, so a path that lasts at the top of the range lasts across all of it (`sure`), and one
   // that runs out at the bottom runs out across all of it (dropped).
-  let low = 0; // reaches the target: every path lasts at $0, unless costs alone sink it (checked below)
-  // Doesn't: spending the whole portfolio in a month, on top of any income, runs out in the second.
-  const ceiling = Math.ceil(portfolio + (flow ? flow.income[0] : 0));
+  let low = 0; // taken to reach the target, and `high` not to: both are checked below
   let high = ceiling;
   let sure = 0;
   let open = Array.from({ length: paths }, (_, path) => path);
@@ -218,21 +237,47 @@ export function searchSpendForSuccess(
     }
   }
 
-  // Check the answer with every path, in case some path breaks the rule that spending more never helps,
-  // and fall back to a plain search over full runs if one did.
-  const reachesTarget = (spend: number) => {
-    let funded = 0;
-    for (let path = 0; path < paths; path++) {
-      if (lasts(path, spend)) {
-        if (++funded >= needed) return true;
-      } else if (path + 1 - funded > paths - needed) {
-        return false;
-      }
-    }
-    return false;
-  };
-  if (reachesTarget(low) && !reachesTarget(low + 1)) return low;
-  return highestSpend(reachesTarget, ceiling);
+  // Check the answer with every path, and fall back to a plain search over full runs if it's wrong.
+  const reaches = (amount: number) => reachesTarget(paths, target, path => lasts(path, amount));
+  if (reaches(low) && !reaches(low + 1)) return low;
+  return highestSpend(reaches, ceiling);
+}
+
+/**
+ * The highest whole-dollar monthly spend whose success rate is at least `target` (0 to 1), searched by
+ * running the paths. Guardrails make each path's spending depend on its own balance, so the per-path
+ * formula behind `spendForSuccess` doesn't apply. It's 0 when costs alone sink the plan. With a spend
+ * that's known to miss the target, the search stays under it.
+ */
+export function searchSpendForSuccess(
+  markets: SimulatedMarkets,
+  portfolio: number,
+  target: number,
+  guardrails: Guardrails | null,
+  tooMuch: number = Infinity
+): number {
+  // Spending the whole portfolio in a month, on top of any income, runs out in the second.
+  const ceiling = Math.min(tooMuch, Math.ceil(portfolio + (markets.flow ? markets.flow.income[0] : 0)));
+  return highestLasting(markets.paths, target, (path, spend) => pathLasts(markets, path, portfolio, spend, guardrails), ceiling);
+}
+
+/**
+ * The smallest portfolio whose success rate is at least `target` (0 to 1): a whole number of `step` dollars, more
+ * than `above` and no more than `most`. Null when even that much isn't enough.
+ */
+export function searchPortfolioForSuccess(
+  markets: SimulatedMarkets,
+  spend: number,
+  target: number,
+  guardrails: Guardrails | null,
+  { above, most, step }: { above: number; most: number; step: number }
+): number | null {
+  const least = (Math.floor(above / step) + 1) * step;
+  if (least > most) return null;
+  // Counted down from the most, so that a higher number makes it harder to last.
+  const lasts = (path: number, stepsLess: number) => pathLasts(markets, path, most - stepsLess * step, spend, guardrails);
+  if (!reachesTarget(markets.paths, target, path => lasts(path, 0))) return null;
+  return most - highestLasting(markets.paths, target, lasts, (most - least) / step) * step;
 }
 
 /** With guardrails, the share of paths whose spending was ever trimmed, and the share cut all the way to the floor. */
@@ -315,11 +360,7 @@ export function successAt(sorted: Float64Array, spend: number): number {
  * `sorted` is `sustainableSpends`, ascending.
  */
 export function spendForSuccess(sorted: Float64Array, target: number): number {
-  const paths = sorted.length;
-  // How many paths must fund the spend. The small allowance stops float noise in target × paths, such as
-  // 0.9 × 1,000 coming out a hair over 900, from asking for one path too many.
-  const needed = Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
-  return Math.max(0, Math.floor(sorted[paths - needed]));
+  return Math.max(0, Math.floor(sorted[sorted.length - pathsNeeded(sorted.length, target)]));
 }
 
 /** Linear interpolation between the closest ranks of an ascending array. */
@@ -368,8 +409,7 @@ export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
  * horizon exactly when the success rate reads 90% or more.
  */
 export function lastsOn({ paths, fundedMonths }: SimulationRun, share: number): number {
-  const needed = Math.min(paths, Math.max(1, Math.ceil((share - 0.005) * paths - 1e-9)));
-  return Int32Array.from(fundedMonths).sort()[paths - needed];
+  return Int32Array.from(fundedMonths).sort()[paths - pathsNeeded(paths, share - 0.005)];
 }
 
 /** The share of paths on which the money lasts to the end of each year, from 1 at the start to the success rate at the horizon. */

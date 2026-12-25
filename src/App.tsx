@@ -9,6 +9,7 @@ import { ModelGuide, type GuideTab } from "./components/ModelGuide";
 import { HandoffNote } from "./components/HandoffNote";
 import { SavedPlans } from "./components/SavedPlans";
 import { Segmented } from "./components/Segmented";
+import { Ways } from "./components/Ways";
 import { toneIcon } from "./components/toneIcon";
 import { lifetimeOdds, lifetimeYears, type Ages } from "./lib/ages";
 import { describeExtras, shiftYears, type Extras } from "./lib/extras";
@@ -52,10 +53,13 @@ import {
   defaultSettings,
   openingSettings,
   remembersLatest,
+  sameOdds,
   samePlan,
   saveLatestPlan,
+  type OddsPlan,
   type PlanSettings
 } from "./lib/storage";
+import type { Way } from "./lib/ways";
 
 type View = "chart" | "table";
 
@@ -112,6 +116,10 @@ export default function App() {
     () => ({ values, basis, scenario, seed, flexible, maxCut, extras, ages }),
     [values, basis, scenario, seed, flexible, maxCut, extras, ages]
   );
+
+  // A way to 90% that's been put in the plan, which one click takes out again until anything else about the plan changes.
+  const [tried, setTried] = useState<{ key: Way["key"]; before: OddsPlan; after: OddsPlan; seed: number } | null>(null);
+  const trying = tried && tried.seed === seed && sameOdds(tried.after, settings) ? tried : null;
 
   // Keep the address in step with the plan. A plan that arrived after "#" stays there, out of what the
   // browser sends to the web host, and a hand-off keeps its own link until it's changed, so reloading
@@ -322,6 +330,13 @@ export default function App() {
 
   const handleReset = () => applySettings(defaultSettings);
 
+  const applyWay = (plan: OddsPlan) => {
+    setValues(plan.values);
+    setExtras(plan.extras);
+    setFlexible(plan.flexible);
+    setMaxCut(plan.maxCut);
+  };
+
   const scrollToResults = () => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("results")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
@@ -453,6 +468,18 @@ export default function App() {
               guardrails={guardrails && cuts ? { maxCut: guardrails.maxCut, ...cuts } : null}
               simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, lasts: planLasts, lastsUnstressed }}
               onRedraw={() => setSeed(randomSeed())}
+            />
+
+            <Ways
+              plan={trying ? trying.before : settings}
+              fallsShort={trying !== null || verdict.tone !== "good"}
+              draws={draws}
+              trying={trying && trying.key}
+              onTry={(key, after) => {
+                setTried({ key, before: trying ? trying.before : settings, after, seed });
+                applyWay(after);
+              }}
+              onUndo={() => trying && applyWay(trying.before)}
             />
 
             <section className="card chart-card" aria-labelledby="projection-title">

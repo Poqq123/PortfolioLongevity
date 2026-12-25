@@ -118,6 +118,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 The highest monthly budget that lasts your whole horizon in at least <b>9 of every 10</b> simulated markets. It allows for good and bad years, so it usually sits well below max sustainable, and it shifts a little with each <b>New draw</b>.
               </dd>
+              <dt>Ways to reach 90%</dt>
+              <dd>
+                When your plan falls short of 90%, the page works out the <b>smallest change of each kind</b> that gets it there: spending less, starting with more savings, working longer, or cutting back after bad markets with guardrails. Working longer means pay you’ve entered carries on for more years. If you haven’t entered any, or that’s never enough, it means earning what your other income doesn’t cover from the year you’d first draw on your savings, so they’re left to grow. Pick one and it’s filled in under <b>Your assumptions</b>, so the whole page shows the changed plan. Pick it again to take it out. Each one is worked out by itself, so doing some of each takes less of any one.
+              </dd>
               <dt>Annual fee</dt>
               <dd>
                 What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Income, costs, taxes and fees</b> in the inputs.
@@ -196,6 +200,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Success rate and percentile band</dt>
               <dd>
                 Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+              </dd>
+              <dt>Ways to reach 90%</dt>
+              <dd>
+                Each is the smallest change with which at least 900 of the same 1,000 paths last: to the dollar for spending, $1,000 for savings, a whole year for work and 5 points for the deepest cut. Spending and savings are found by bisection, checked against every path. Work and cuts are tried a step at a time, up to age 75 (20 more years if you haven’t given an age) and a 50% cut. The pay that carries on is the largest income that stops before your horizon, with any others that stop in the same year. New pay is what the portfolio would have to pay, before tax, in the first year that income doesn’t cover, and it rises with inflation.
               </dd>
               <dt>Chance it lasts as long as you live</dt>
               <dd>

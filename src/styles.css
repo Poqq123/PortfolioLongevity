@@ -291,6 +291,17 @@ svg { flex-shrink: 0; }
 .target-figures { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .target-amount { color: var(--ink); font-size: 13.5px; font-weight: 620; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .target-amount small { color: var(--ink-3); font-size: 11.5px; font-weight: 500; }
+/* Two ways to a row where they fit, with hairlines between them; one left over takes the whole row. */
+.way-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 1px; margin: 14px 20px 20px; background: var(--line); }
+.way-list li { display: grid; background: var(--surface); }
+.way-list li + li { border-top: 0; }
+.way-list li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.way-none { display: grid; align-content: center; padding: 10px 12px; }
+.way-none .target-name { color: var(--ink-3); }
+.way-list .target:disabled { opacity: 1; }
+.ways-card[aria-busy="true"] .way-list { opacity: 0.6; }
+.way-undo { display: inline-flex; align-items: center; gap: 4px; color: var(--brand); font-size: 11.5px; line-height: 1.35; font-weight: 640; }
+.target:hover .way-undo { text-decoration: underline; }
 .target-odds { color: var(--tone-ink); font-size: 11.5px; line-height: 1.35; font-weight: 560; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Sticky summary shown while the inputs fill the screen (single-column layouts only) */
@@ -574,7 +585,7 @@ svg { flex-shrink: 0; }
   .chart-top { flex-direction: column; align-items: flex-start; }
   .legend-amount { display: none; }
   .success-meter { display: none; }
-  .table-scroll { margin: 14px 16px 16px; }
+  .table-scroll, .way-list { margin: 14px 16px 16px; }
   .compare-wrap { padding: 4px 16px 8px; }
   .compare-table th, .compare-table td { padding-inline: 4px; }
   .compare-table .ending { font-size: 14px; }

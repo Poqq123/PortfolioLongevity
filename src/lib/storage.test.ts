@@ -14,6 +14,7 @@ import {
   remembersLatest,
   removePlan,
   restorePlan,
+  sameOdds,
   samePlan,
   saveLatestPlan,
   setRemembersLatest,
@@ -186,6 +187,8 @@ describe("plans read back from storage", () => {
       { ...plan, extras: { ...noExtras, fee: 0.5 } }
     ];
     for (const changed of changes) expect(samePlan(plan, changed)).toBe(false);
+    // Which dollars and which markets don't change a plan itself.
+    expect(changes.filter(changed => sameOdds(plan, changed))).toEqual([changes[1], changes[3]]);
   });
 });
 
