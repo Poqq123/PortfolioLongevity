@@ -136,12 +136,15 @@ describe("ways to reach 90%", () => {
     expect(wayTo(plan, "work").change?.plan.extras.incomes).toEqual([security, flow("Wages", 6_500, 1, 4)]);
 
     const partTime = { ...plan, extras: withIncome(flow("Part-time work", 500, 1, 3), security) };
-    expect(reads(partTime, "work")[2]).toBe("Earning $6,000/mo from age 60 to 64");
-    expect(wayTo(partTime, "work").change?.plan.extras.incomes).toEqual([...partTime.extras.incomes, flow("Wages", 6_000, 1, 4)]);
+    // It's on top of the $500, and three of its four years were going to be worked anyway.
+    expect(reads(partTime, "work")).toEqual(["Work longer", "4 years", "Earning $6,000/mo more from age 60 to 64"]);
+    expect(wayTo(partTime, "work").change?.plan.extras.incomes).toEqual([...partTime.extras.incomes, flow("Extra pay", 6_000, 1, 4)]);
+    const taxed = { ...partTime, extras: { ...partTime.extras, tax: 15 } };
+    expect(wayTo(taxed, "work").note).toMatch(/^Earning \$7,148\/mo more before tax from age 60 to \d\d$/);
 
     // A pension covers it all until a mortgage starts.
     const mortgage = { ...plan, values: { ...plan.values, portfolio: 150_000 }, extras: { ...withIncome(flow("Pension", 6_500, 1)), bills: [flow("Mortgage", 2_000, 4, 20)] } };
-    expect(wayTo(mortgage, "work").change?.plan.extras.incomes[1]).toMatchObject({ name: "Wages", monthly: 2_000, from: 4 });
+    expect(wayTo(mortgage, "work").change?.plan.extras.incomes[1]).toMatchObject({ name: "Extra pay", monthly: 2_000, from: 4 });
   });
 
   it("leave the savings alone in the first year they'd be needed, tax included", () => {

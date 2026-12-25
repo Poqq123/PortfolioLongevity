@@ -58,7 +58,7 @@ function successOf(markets: SimulatedMarkets, { values }: OddsPlan, guardrails: 
 }
 
 const notEnough = (even: string) => `Not enough by itself, even ${even}.`;
-const moreYears = (count: number) => `${count} more year${count === 1 ? "" : "s"}`;
+const countYears = (count: number, more = true) => `${count}${more ? " more" : ""} year${count === 1 ? "" : "s"}`;
 
 function spendLess(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guardrails | null): Way {
   const { portfolio, spend } = plan.values;
@@ -93,6 +93,8 @@ function saveMore(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guardra
 interface MorePay {
   /** The first of the extra years. */
   first: number;
+  /** Whether it's paid on top of income the plan already has then, so its years aren't all more years of work. */
+  onTop: boolean;
   /** The plan's income, and what's new about it, when they go on to the end of a given year. */
   incomes: (last: number) => Income[];
   note: (last: number) => string;
@@ -107,6 +109,7 @@ function payCarriesOn({ values, extras, ages }: OddsPlan): MorePay | null {
   const names = allOf.format(pay.map(({ name, monthly }) => name || `${currency(monthly)}/mo`));
   return {
     first: stop + 1,
+    onTop: false,
     incomes: last => extras.incomes.map(income => (pay.includes(income) ? { ...income, to: last } : income)),
     note: last => (ages ? `${names} until you’re ${ages.you + last}, not ${ages.you + stop}` : `${names} until year ${last}, not year ${stop}`)
   };
@@ -125,10 +128,13 @@ function newPay({ values: { spend, years }, extras, ages }: OddsPlan, { flow, pr
     if (missing < 0.01) continue;
     const monthly = Math.ceil(missing / price - 0.001);
     if (monthly > monthlyInput.max) return null;
+    const onTop = flow !== null && flow.income[first - 1] > 0;
+    const amount = `${currency(monthly)}/mo${onTop ? " more" : ""}${extras.tax > 0 ? " before tax" : ""}`;
     return {
       first,
-      incomes: last => [...extras.incomes, { name: "Wages", monthly, from: first, to: last, rises: true }],
-      note: last => `Earning ${currency(monthly)}/mo${extras.tax > 0 ? " before tax" : ""} ${describeYears({ from: first, to: last }, ages?.you ?? null)}`
+      onTop,
+      incomes: last => [...extras.incomes, { name: onTop ? "Extra pay" : "Wages", monthly, from: first, to: last, rises: true }],
+      note: last => `Earning ${amount} ${describeYears({ from: first, to: last }, ages?.you ?? null)}`
     };
   }
   return null;
@@ -141,7 +147,7 @@ function workLonger(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guard
   let furthest = "";
   for (const pay of [payCarriesOn(plan), newPay(plan, markets)]) {
     if (!pay) continue;
-    const { first } = pay;
+    const { first, onTop } = pay;
     // Someone has to have years left to live on the savings.
     const last = Math.min(years - 1, ages ? LAST_WORKING_AGE - ages.you : first - 1 + MOST_WORKING_YEARS);
     for (let to = first; to <= last; to++) {
@@ -152,10 +158,10 @@ function workLonger(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guard
       return {
         ...way,
         note: pay.note(to),
-        change: { figure: moreYears(to - first + 1), plan: changed, successRate: successOf(working, changed, guardrails) }
+        change: { figure: countYears(to - first + 1, !onTop), plan: changed, successRate: successOf(working, changed, guardrails) }
       };
     }
-    if (last >= first) furthest = ages ? `until you’re ${ages.you + last}` : `with ${moreYears(last - first + 1)}`;
+    if (last >= first) furthest = ages ? `until you’re ${ages.you + last}` : `with ${countYears(last - first + 1)}`;
   }
   return furthest ? { ...way, note: notEnough(furthest), change: null } : null;
 }
