@@ -1,4 +1,4 @@
-import { feeKeeps, hasCashFlow, taxKeeps, type Extras, type Income } from "./extras";
+import { feeKeeps, hasCashFlow, taxKeeps, type Extras, type MonthlyFlow } from "./extras";
 
 /** Money that moves in a plan besides its starting spend, in future dollars. */
 export interface CashFlow {
@@ -8,12 +8,15 @@ export interface CashFlow {
   share: Float64Array;
   /** What comes in each month of year y, at `income[y − 1]`. */
   income: Float64Array;
+  /** Regular costs due each month of year y, at `bill[y − 1]`. */
+  bill: Float64Array;
   /** One-off costs in year y, paid with its first month, at `cost[y − 1]`. */
   cost: Float64Array;
   /**
-   * What everything still to come in, less the one-off costs still to pay with their tax, is worth at
-   * the start of year y, at `ahead[y − 1]`, discounted at the expected return. Guardrails count it as part of what's left, so
-   * income that was planned all along doesn't look like a windfall in the year it starts.
+   * What everything still to come in, less the regular and one-off costs still to pay with their tax, is
+   * worth at the start of year y, at `ahead[y − 1]`, discounted at the expected return. Guardrails count it
+   * as part of what's left, so income that was planned all along doesn't look like a windfall in the year it
+   * starts, nor a mortgage like one in the year it ends.
    */
   ahead: Float64Array;
   /**
@@ -24,13 +27,15 @@ export interface CashFlow {
   shareAhead: Float64Array;
 }
 
-/** Whether income pays out in this plan year. */
-const paysIn = ({ from, to }: Income, year: number) => year >= from && (to === null || year <= to);
+/** Whether a monthly amount is paid in this plan year. */
+const paysIn = ({ from, to }: MonthlyFlow, year: number) => year >= from && (to === null || year <= to);
+
+/** What these come to in each month of a plan year, in that year's dollars when `price` is its price level. */
+const monthlyTotal = (flows: readonly MonthlyFlow[], year: number, price: number) =>
+  flows.reduce((sum, flow) => sum + (paysIn(flow, year) ? (flow.rises ? flow.monthly * price : flow.monthly) : 0), 0);
 
 /** The income coming in each month of year 1, before tax and in today's dollars. */
-export function firstYearIncome(extras: Extras): number {
-  return extras.incomes.reduce((sum, income) => sum + (paysIn(income, 1) ? income.monthly : 0), 0);
-}
+export const firstYearIncome = ({ incomes }: Extras) => monthlyTotal(incomes, 1, 1);
 
 /**
  * The income there is in every year from this one to the last, each month, before tax and in this year's dollars. Income
@@ -38,13 +43,7 @@ export function firstYearIncome(extras: Extras): number {
  */
 export function lastingIncome({ incomes }: Extras, year: number, years: number, price: number): number {
   let least = Infinity;
-  for (let later = year; later <= years; later++) {
-    let coming = 0;
-    for (const income of incomes) {
-      if (paysIn(income, later)) coming += income.rises ? income.monthly * price : income.monthly;
-    }
-    least = Math.min(least, coming);
-  }
+  for (let later = year; later <= years; later++) least = Math.min(least, monthlyTotal(incomes, later, price));
   return least;
 }
 
@@ -58,23 +57,23 @@ export function drawFor(due: number, income: number, keeps: number): number {
 }
 
 /**
- * The money moving in each year of a plan, or null when it's all steady spending. Income that rises with
- * inflation and one-off costs follow prices at the start of their year, as spending does; other income pays
- * the same number of dollars throughout.
+ * The money moving in each year of a plan, or null when it's all steady spending. Income and regular costs that
+ * rise with inflation, and one-off costs, follow prices at the start of their year, as spending does; other
+ * income and costs stay the same number of dollars throughout.
  */
 export function buildCashFlow(extras: Extras, rate: number, priceLevel: Float64Array, years: number): CashFlow | null {
   if (!hasCashFlow(extras)) return null;
-  const { incomes, costs, change } = extras;
+  const { incomes, bills, costs, change } = extras;
   const keeps = taxKeeps(extras.tax);
   const share = new Float64Array(years).fill(1);
   const income = new Float64Array(years);
+  const bill = new Float64Array(years);
   const cost = new Float64Array(years);
   for (let year = 1; year <= years; year++) {
     const price = priceLevel[(year - 1) * 12];
     if (change && year >= change.from) share[year - 1] = 1 + change.percent / 100;
-    for (const source of incomes) {
-      if (paysIn(source, year)) income[year - 1] += source.rises ? source.monthly * price : source.monthly;
-    }
+    income[year - 1] = monthlyTotal(incomes, year, price);
+    bill[year - 1] = monthlyTotal(bills, year, price);
     for (const item of costs) {
       if (item.year === year) cost[year - 1] += item.amount * price;
     }
@@ -93,11 +92,11 @@ export function buildCashFlow(extras: Extras, rate: number, priceLevel: Float64A
   let steadySpending = 0;
   for (let year = years; year >= 1; year--) {
     const price = priceLevel[(year - 1) * 12];
-    worth = worth / yearly + income[year - 1] * yearOfDollars - cost[year - 1] / keeps / monthly;
+    worth = worth / yearly + (income[year - 1] - bill[year - 1] / keeps) * yearOfDollars - cost[year - 1] / keeps / monthly;
     spending = spending / yearly + share[year - 1] * price * yearOfDollars;
     steadySpending = steadySpending / yearly + price * yearOfDollars;
     ahead[year - 1] = worth;
     shareAhead[year - 1] = spending / steadySpending;
   }
-  return { keeps, share, income, cost, ahead, shareAhead };
+  return { keeps, share, income, bill, cost, ahead, shareAhead };
 }

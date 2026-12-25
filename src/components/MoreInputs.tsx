@@ -11,14 +11,15 @@ import {
   costInput,
   describeExtras,
   feeInput,
-  incomeInput,
+  MAX_BILLS,
   MAX_COSTS,
   MAX_INCOMES,
   MAX_LABEL_LENGTH,
+  monthlyInput,
   planYearInput,
   taxInput,
   type Extras,
-  type Income,
+  type MonthlyFlow,
   type OneOffCost
 } from "../lib/extras";
 import { currency, type AmountKind } from "../lib/projection";
@@ -53,9 +54,6 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
     onChange({ ...extras, ...next });
   };
 
-  const changeIncome = (index: number, next: Partial<Income>) =>
-    change({ incomes: extras.incomes.map((income, i) => (i === index ? { ...income, ...next } : income)) });
-
   const changeCost = (index: number, next: Partial<OneOffCost>) =>
     change({ costs: extras.costs.map((cost, i) => (i === index ? { ...cost, ...next } : cost)) });
 
@@ -82,61 +80,41 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
           <p className="field-hint">
             Pay from work, Social Security, a pension or rent. It pays for your spending first, and anything over that is invested. Enter it before tax.
           </p>
-          {extras.incomes.map((income, index) => {
-            const { monthly, from, to, rises } = income;
-            const last = to ?? Math.max(from, horizonYears);
-            const set = (next: Partial<Income>) => changeIncome(index, next);
-            return (
-              <FlowRow
-                key={index}
-                id={`income-${index}`}
-                kind="income"
-                name={income.name}
-                placeholder="Name, such as Pension"
-                noteFor={noteFor}
-                onNotice={setNotice}
-                onName={name => set({ name })}
-                onRemove={() => change({ incomes: extras.incomes.filter((_, i) => i !== index) })}
-                late={monthly > 0 && from > horizonYears ? `Starts after your ${horizonYears}-year horizon, so it doesn’t count yet.` : null}
-                boxes={[
-                  { key: "amount", label: "Per month", value: monthly, kind: "money", range: incomeInput, set: value => set({ monthly: value }) },
-                  // Moving the first year past the last one takes the last one along.
-                  { key: "from", label: "From year", value: from, kind: "years", range: planYearInput, set: value => set({ from: value, to: to === null ? null : Math.max(value, to) }) },
-                  ...(to === null
-                    ? []
-                    : [{ key: "to", label: "To year", value: to, kind: "years" as const, range: { ...planYearInput, min: from, low: `year ${from}` }, set: (value: number) => set({ to: value }) }])
-                ]}
-              >
-                <div className="flow-checks">
-                  <label>
-                    <input type="checkbox" checked={rises} onChange={event => set({ rises: event.currentTarget.checked })} />
-                    Rises with inflation
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={to !== null} onChange={event => set({ to: event.currentTarget.checked ? last : null })} />
-                    Stops at some point
-                  </label>
-                </div>
-              </FlowRow>
-            );
-          })}
-          {extras.incomes.length < MAX_INCOMES && (
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() =>
-                change({
-                  incomes: [
-                    ...extras.incomes,
-                    { name: extras.incomes.length === 0 ? "Social Security" : "", monthly: 0, from: 1, to: null, rises: true }
-                  ]
-                })
-              }
-            >
-              <Plus size={14} aria-hidden="true" />
-              Add income
-            </button>
-          )}
+          <MonthlyRows
+            id="income"
+            kind="income"
+            flows={extras.incomes}
+            most={MAX_INCOMES}
+            horizonYears={horizonYears}
+            placeholder="Name, such as Pension"
+            add="Add income"
+            start={{ name: extras.incomes.length === 0 ? "Social Security" : "", monthly: 0, from: 1, to: null, rises: true }}
+            noteFor={noteFor}
+            onNotice={setNotice}
+            onChange={incomes => change({ incomes })}
+          />
+        </div>
+
+        <div className="field flows">
+          <h3 className="block-title">Regular costs</h3>
+          <p className="field-hint">
+            A mortgage, health insurance until Medicare, care late in life: paid every month in the years you choose, on top of your monthly spend.
+          </p>
+          <MonthlyRows
+            id="bill"
+            kind="cost"
+            flows={extras.bills}
+            most={MAX_BILLS}
+            horizonYears={horizonYears}
+            placeholder="Name, such as Health insurance"
+            add="Add a regular cost"
+            start={extras.bills.length === 0
+              ? { name: "Mortgage", monthly: 0, from: 1, to: Math.min(10, horizonYears), rises: false }
+              : { name: "", monthly: 0, from: 1, to: null, rises: true }}
+            noteFor={noteFor}
+            onNotice={setNotice}
+            onChange={bills => change({ bills })}
+          />
         </div>
 
         <div className="field flows">
@@ -167,12 +145,12 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
               onClick={() => change({ costs: [...extras.costs, { name: "", amount: 0, year: 1 }] })}
             >
               <Plus size={14} aria-hidden="true" />
-              Add a cost
+              Add a one-off cost
             </button>
           )}
         </div>
 
-        <div className="field field-wide flows">
+        <div className="field flows">
           <div className="field-head">
             <h3 className="block-title" id="later-title">Later spending</h3>
             <Segmented
@@ -229,6 +207,77 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
         />
       </div>
     </details>
+  );
+}
+
+interface MonthlyRowsProps {
+  id: string;
+  kind: "income" | "cost";
+  flows: MonthlyFlow[];
+  /** How many there can be. */
+  most: number;
+  horizonYears: number;
+  placeholder: string;
+  /** What the button to add one says, and what a new one starts as. */
+  add: string;
+  start: MonthlyFlow;
+  noteFor: (key: string, value: number) => string | null;
+  onNotice: (notice: Notice) => void;
+  onChange: (flows: MonthlyFlow[]) => void;
+}
+
+/** Monthly amounts that start and stop, income or costs, with a button to add another. */
+function MonthlyRows({ id, kind, flows, most, horizonYears, placeholder, add, start, noteFor, onNotice, onChange }: MonthlyRowsProps) {
+  return (
+    <>
+      {flows.map((flow, index) => {
+        const { name, monthly, from, to, rises } = flow;
+        const set = (next: Partial<MonthlyFlow>) => onChange(flows.map((item, i) => (i === index ? { ...item, ...next } : item)));
+        return (
+          <FlowRow
+            key={index}
+            id={`${id}-${index}`}
+            kind={kind}
+            name={name}
+            placeholder={placeholder}
+            noteFor={noteFor}
+            onNotice={onNotice}
+            onName={next => set({ name: next })}
+            onRemove={() => onChange(flows.filter((_, i) => i !== index))}
+            late={monthly > 0 && from > horizonYears ? `Starts after your ${horizonYears}-year horizon, so it doesn’t count yet.` : null}
+            boxes={[
+              { key: "amount", label: "Per month", value: monthly, kind: "money", range: monthlyInput, set: value => set({ monthly: value }) },
+              // Moving the first year past the last one takes the last one along.
+              { key: "from", label: "From year", value: from, kind: "years", range: planYearInput, set: value => set({ from: value, to: to === null ? null : Math.max(value, to) }) },
+              ...(to === null
+                ? []
+                : [{ key: "to", label: "To year", value: to, kind: "years" as const, range: { ...planYearInput, min: from, low: `year ${from}` }, set: (value: number) => set({ to: value }) }])
+            ]}
+          >
+            <div className="flow-checks">
+              <label>
+                <input type="checkbox" checked={rises} onChange={event => set({ rises: event.currentTarget.checked })} />
+                Rises with inflation
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={to !== null}
+                  onChange={event => set({ to: event.currentTarget.checked ? Math.max(from, horizonYears) : null })}
+                />
+                Stops at some point
+              </label>
+            </div>
+          </FlowRow>
+        );
+      })}
+      {flows.length < most && (
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => onChange([...flows, start])}>
+          <Plus size={14} aria-hidden="true" />
+          {add}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -347,7 +396,7 @@ interface FlowRowProps extends Omit<BoxesProps, "called"> {
   children?: ReactNode;
 }
 
-/** One source of income or one-off cost: its name, its amounts, and a button to remove it. */
+/** One source of income or one cost: its name, its amounts, and a button to remove it. */
 function FlowRow({ kind, name, placeholder, onName, onRemove, late, children, ...boxes }: FlowRowProps) {
   const called = cleanLabel(name) || `this ${kind}`;
   return (

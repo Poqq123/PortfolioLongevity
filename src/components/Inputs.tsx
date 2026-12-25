@@ -89,6 +89,7 @@ export function Inputs({
     capitalPreservingSpend
   } = benchmarks;
   const afterTax = extras.tax > 0 ? ", after tax" : "";
+  const besides = extras.bills.some(bill => bill.monthly > 0) ? " besides the regular costs below" : "";
   const hasIncome = extras.incomes.some(income => income.monthly > 0);
   const moving = hasCashFlow(extras);
   const stress = scenario.key !== "steady";
@@ -179,6 +180,7 @@ export function Inputs({
   const rateNotes = firstWithdrawal
     ? [
         ...(firstWithdrawal.year > 1 ? [`From year ${firstWithdrawal.year}, when you first draw on your savings.`] : []),
+        ...(firstWithdrawal.hasBills ? ["Includes regular costs."] : []),
         ...(firstWithdrawal.leavesOut ? ["Leaves out income that stops."] : [])
       ]
     : [];
@@ -230,9 +232,9 @@ export function Inputs({
               </div>
               <p className="field-hint" id={`${key}-hint`}>
                 {key === "spend" && flexible
-                  ? `What you spend each month in year 1${afterTax}. It rises with inflation unless the guardrails below adjust it.`
-                  : key === "spend" && afterTax
-                    ? `What you spend each month in year 1${afterTax}. It rises with inflation every year.`
+                  ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation unless the guardrails below adjust it.`
+                  : key === "spend" && (besides || afterTax)
+                    ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation every year.`
                     : hint}
               </p>
               <FieldNote id={`${key}-note`} text={note} />

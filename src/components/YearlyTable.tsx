@@ -1,4 +1,4 @@
-import { currency, type Basis, type YearPoint } from "../lib/projection";
+import { currency, otherCosts, type Basis, type YearPoint } from "../lib/projection";
 
 interface Props {
   rows: YearPoint[];
@@ -10,9 +10,9 @@ interface Props {
 export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
   const depletionIndex = rows.findIndex(row => row.depletedMonth !== null);
 
-  // Income, one-off costs and taxes get a column only when there are some.
+  // Income, costs and taxes get a column only when there are some.
   const hasIncome = rows.some(row => row.income.nominal > 0);
-  const hasCosts = rows.some(row => row.cost.nominal > 0);
+  const hasCosts = rows.some(row => otherCosts(row, "nominal") > 0);
   const hasTax = rows.some(row => row.tax.nominal > 0);
 
   return (
@@ -27,7 +27,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
             <th scope="col">Year</th>
             <th scope="col">Spend / mo</th>
             {hasIncome && <th scope="col">Income</th>}
-            {hasCosts && <th scope="col">One-off costs</th>}
+            {hasCosts && <th scope="col">Other costs</th>}
             {hasTax && <th scope="col">Taxes</th>}
             <th scope="col">Growth</th>
             <th scope="col">Withdrawn</th>
@@ -55,7 +55,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
                 </th>
                 <td className="own">{currency(row.monthlySpend[basis])}</td>
                 {hasIncome && <td className="own">{row.year === 0 ? "—" : currency(row.income[basis])}</td>}
-                {hasCosts && <td className="own">{row.cost[basis] > 0 ? currency(row.cost[basis]) : "—"}</td>}
+                {hasCosts && <td className="own">{otherCosts(row, basis) > 0 ? currency(otherCosts(row, basis)) : "—"}</td>}
                 {hasTax && <td className="own">{row.year === 0 ? "—" : currency(row.tax[basis])}</td>}
                 <td className={growth < 0 ? "own is-neg" : "own"}>
                   {row.year === 0 ? "—" : `${growth >= 0 ? "+" : "−"}${currency(Math.abs(growth))}`}

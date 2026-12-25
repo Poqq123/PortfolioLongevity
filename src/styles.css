@@ -225,9 +225,6 @@ svg { flex-shrink: 0; }
 .more summary .block-title { display: block; }
 .more-sub { display: block; margin-top: 1px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
 .more-body { align-items: start; margin-top: 16px; }
-.field-wide { grid-column: 1 / -1; }
-.field-wide .field-head { justify-content: flex-start; gap: 16px; }
-.field-wide .flow-boxes { max-width: 420px; }
 .flows .btn { margin-top: 10px; }
 .flow { display: grid; gap: 10px; margin-top: 10px; padding: 10px 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .flow-head { display: flex; align-items: center; gap: 4px; }

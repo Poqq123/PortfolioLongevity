@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { compactMoney, currency, type Basis, type YearPoint } from "../lib/projection";
+import { compactMoney, currency, otherCosts, type Basis, type YearPoint } from "../lib/projection";
 import type { BalanceBand } from "../lib/simulation";
 
 type SeriesKey = "custom" | "rule4" | "rule3";
@@ -408,9 +408,9 @@ export function BalanceChart({
                     Income <b>{currency(activeRow.income[basis])}</b>
                   </span>
                 )}
-                {activeRow.cost[basis] > 0 && (
+                {otherCosts(activeRow, basis) > 0 && (
                   <span>
-                    One-off costs <b>{currency(activeRow.cost[basis])}</b>
+                    Other costs <b>{currency(otherCosts(activeRow, basis))}</b>
                   </span>
                 )}
                 {activeRow.tax[basis] > 0 && (

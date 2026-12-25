@@ -183,7 +183,7 @@ export function searchSpendForSuccess(
   // Bisection that only reruns the paths still in doubt. A path that lasts at some spend should last at
   // any lower one, so a path that lasts at the top of the range lasts across all of it (`sure`), and one
   // that runs out at the bottom runs out across all of it (dropped).
-  let low = 0; // reaches the target: every path lasts at $0, unless one-off costs sink it (checked below)
+  let low = 0; // reaches the target: every path lasts at $0, unless costs alone sink it (checked below)
   // Doesn't: spending the whole portfolio in a month, on top of any income, runs out in the second.
   const ceiling = Math.ceil(portfolio + (flow ? flow.income[0] : 0));
   let high = ceiling;
@@ -260,7 +260,7 @@ export function hasPathFormula({ flow }: SimulatedMarkets): boolean {
  * discounted by what the path has earned by then. Measured that way the balance only ever falls, so the
  * last month decides: up to float rounding, `runSimulation` funds a path just when the spend is at most this.
  *
- * Income adds its own present value to the portfolio and one-off costs take theirs away, so the balance can
+ * Income adds its own present value to the portfolio and costs take theirs away, so the balance can
  * rise again. Then every month has to be covered by what has arrived so far: the limit is the lowest of the
  * ones each month sets, and it's below zero when the costs alone run the money out.
  */
@@ -282,7 +282,8 @@ export function sustainableSpends(markets: SimulatedMarkets, portfolio: number):
         discount *= shrink;
         presentValue += withdrawal * discount;
         if (flow) {
-          otherValue += (flow.income[year - 1] - (month === 1 ? flow.cost[year - 1] / keeps : 0)) * discount;
+          const costs = flow.bill[year - 1] + (month === 1 ? flow.cost[year - 1] : 0);
+          otherValue += (flow.income[year - 1] - costs / keeps) * discount;
           lowest = Math.min(lowest, (portfolio + otherValue) / presentValue);
         }
       }

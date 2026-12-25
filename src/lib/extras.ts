@@ -7,11 +7,13 @@ export interface Extras {
   fee: number;
   /**
    * One overall tax rate, in percent, on everything that comes out of the portfolio and every income. With
-   * one, monthly spend and one-off costs are what's paid after tax.
+   * one, monthly spend and every cost are what's paid after tax.
    */
   tax: number;
   /** Money from outside the portfolio. It pays for spending first, and anything over that is invested. */
   incomes: Income[];
+  /** Regular costs that start or stop, on top of the monthly spending. */
+  bills: Bill[];
   /** A lasting change in spending partway through, or null for none. */
   change: SpendingChange | null;
   /** Costs paid once, on top of the monthly spending. */
@@ -33,24 +35,30 @@ export interface OneOffCost {
   year: number;
 }
 
-export interface Income {
+/** An amount paid every month over some of the plan's years. */
+export interface MonthlyFlow {
   name: string;
   /** Dollars a month: today's dollars if it rises with inflation, the dollars actually paid if it doesn't. */
   monthly: number;
-  /** The first plan year it pays in. Year 1 is the first year of the plan. */
+  /** The first plan year it's paid in. Year 1 is the first year of the plan. */
   from: number;
-  /** The last plan year it pays in, or null when it never stops. */
+  /** The last plan year it's paid in, or null when it never stops. */
   to: number | null;
   rises: boolean;
 }
 
-export const noExtras: Extras = { fee: 0, tax: 0, incomes: [], change: null, costs: [] };
+export type Income = MonthlyFlow;
+/** A regular cost, such as a mortgage. Neither a later change in spending nor guardrails move it. */
+export type Bill = MonthlyFlow;
 
-/** How many sources of income a plan can have. */
+export const noExtras: Extras = { fee: 0, tax: 0, incomes: [], bills: [], change: null, costs: [] };
+
+/** How many of each a plan can have. */
 export const MAX_INCOMES = 5;
+export const MAX_BILLS = 5;
 export const MAX_COSTS = 5;
 export const MAX_LABEL_LENGTH = 40;
-export const incomeInput = { min: 0, max: 50_000, low: "$0", high: "$50k" } as const;
+export const monthlyInput = { min: 0, max: 50_000, low: "$0", high: "$50k" } as const;
 export const costInput = { min: 0, max: 10_000_000, low: "$0", high: "$10M" } as const;
 /** How much less, or more, later spending can be, in percent. */
 export const changeInput = {
@@ -59,7 +67,7 @@ export const changeInput = {
 } as const;
 /** Year 1 is the monthly spend itself, so a change comes later. */
 export const changeYearInput = { min: 2, max: 80, low: "year 2", high: "year 80" } as const;
-/** Plan years an income can start or stop in: up to the longest horizon. */
+/** Plan years an income or a cost can start or stop in: up to the longest horizon. */
 export const planYearInput = { min: 1, max: 80, low: "year 1", high: "year 80" } as const;
 
 export const feeInput = { min: 0, max: 3, step: 0.05, low: "0%", high: "3%" } as const;
@@ -97,12 +105,12 @@ export function clampWhole(rawValue: number, { min, max }: { min: number; max: n
 /** A label as it's kept: runs of spaces closed up, and cut to the length limit. */
 export const cleanLabel = (text: string) => text.trim().replace(/\s+/g, " ").slice(0, MAX_LABEL_LENGTH).trim();
 
-/** Keeps an income's amounts in range, with its last year no earlier than its first. */
-export function cleanIncome({ name, monthly, from, to, rises }: Income): Income {
+/** Keeps an income or a regular cost in range, with its last year no earlier than its first. */
+export function cleanFlow({ name, monthly, from, to, rises }: MonthlyFlow): MonthlyFlow {
   const first = clampWhole(from, planYearInput);
   return {
     name: cleanLabel(name),
-    monthly: clampWhole(monthly, incomeInput),
+    monthly: clampWhole(monthly, monthlyInput),
     from: first,
     to: to === null ? null : Math.max(first, clampWhole(to, planYearInput, first)),
     rises
@@ -121,8 +129,8 @@ export function cleanChange({ percent, from }: SpendingChange): SpendingChange |
 }
 
 /** Whether anything besides steady spending moves money, so the plain formulas no longer cover the plan. */
-export const hasCashFlow = ({ tax, incomes, change, costs }: Extras) =>
-  tax > 0 || change !== null || incomes.some(income => income.monthly > 0) || costs.some(cost => cost.amount > 0);
+export const hasCashFlow = ({ tax, incomes, bills, change, costs }: Extras) =>
+  tax > 0 || change !== null || [...incomes, ...bills].some(({ monthly }) => monthly > 0) || costs.some(({ amount }) => amount > 0);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -134,14 +142,17 @@ export function readExtras(raw: unknown): Extras {
   const list = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
   const text = (value: unknown) => (typeof value === "string" ? value : "");
   const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+  const flows = (value: unknown, most: number) =>
+    list(value).slice(0, most).flatMap(({ name, monthly, from, to, rises }) =>
+      isNumber(monthly) && isNumber(from)
+        ? [cleanFlow({ name: text(name), monthly, from, to: isNumber(to) ? to : null, rises: rises !== false })]
+        : []
+    );
   return {
     fee: isNumber(raw.fee) ? clampFee(raw.fee) : noExtras.fee,
     tax: isNumber(raw.tax) ? clampTax(raw.tax) : noExtras.tax,
-    incomes: list(raw.incomes).slice(0, MAX_INCOMES).flatMap(({ name, monthly, from, to, rises }) =>
-      isNumber(monthly) && isNumber(from)
-        ? [cleanIncome({ name: text(name), monthly, from, to: isNumber(to) ? to : null, rises: rises !== false })]
-        : []
-    ),
+    incomes: flows(raw.incomes, MAX_INCOMES),
+    bills: flows(raw.bills, MAX_BILLS),
     change: isRecord(raw.change) && isNumber(raw.change.percent) && isNumber(raw.change.from)
       ? cleanChange({ percent: raw.change.percent, from: raw.change.from })
       : null,
@@ -152,16 +163,27 @@ export function readExtras(raw: unknown): Extras {
 }
 
 /** The link parameters that carry extras. A link only names the ones that are on. */
-export const EXTRA_URL_KEYS = ["fee", "tax", "inc", "chg", "cost"] as const;
+export const EXTRA_URL_KEYS = ["fee", "tax", "inc", "bill", "chg", "cost"] as const;
+
+/**
+ * An income or a regular cost as a link carries it: dollars a month, first year (and last), c for a cost-of-living
+ * raise or f for a fixed amount, then the name, as in 4000_21_c_Social Security or 1800_1-12_f_Mortgage.
+ */
+const writeFlow = ({ name, monthly, from, to, rises }: MonthlyFlow) =>
+  `${monthly}_${from}${to === null ? "" : `-${to}`}_${rises ? "c" : "f"}_${name}`;
+
+function readFlow(text: string): MonthlyFlow | null {
+  const match = /^(\d+(?:\.\d+)?)_(\d+)(?:-(\d+))?_([cf])(?:_(.*))?$/s.exec(text);
+  if (!match) return null;
+  const [, monthly, from, to, raise, name = ""] = match;
+  return cleanFlow({ name, monthly: Number(monthly), from: Number(from), to: to ? Number(to) : null, rises: raise === "c" });
+}
 
 export function writeExtras(params: URLSearchParams, extras: Extras): void {
   if (extras.fee > 0) params.set("fee", String(extras.fee));
   if (extras.tax > 0) params.set("tax", String(extras.tax));
-  // One per source: dollars a month, first year (and last), c for a cost-of-living raise or f for a fixed
-  // amount, then the name, as in inc=4000_21_c_Social+Security or inc=1500_6-15_f_Pension.
-  for (const { name, monthly, from, to, rises } of extras.incomes) {
-    params.append("inc", `${monthly}_${from}${to === null ? "" : `-${to}`}_${rises ? "c" : "f"}_${name}`);
-  }
+  for (const income of extras.incomes) params.append("inc", writeFlow(income));
+  for (const bill of extras.bills) params.append("bill", writeFlow(bill));
   // Percent and first year, as in chg=-20_21.
   if (extras.change) params.set("chg", `${extras.change.percent}_${extras.change.from}`);
   // One per cost: dollars, year, name, as in cost=200000_5_House.
@@ -171,16 +193,13 @@ export function writeExtras(params: URLSearchParams, extras: Extras): void {
 export function parseExtras(params: URLSearchParams): Extras {
   /** A missing or blank parameter isn't a number, rather than a zero. */
   const number = (key: string) => (params.get(key)?.trim() ? Number(params.get(key)) : Number.NaN);
+  const flows = (key: string, most: number) => params.getAll(key).slice(0, most).flatMap(text => readFlow(text) ?? []);
   const change = /^(-?\d+(?:\.\d+)?)_(\d+)$/.exec(params.get("chg") ?? "");
   return {
     fee: clampFee(number("fee")),
     tax: clampTax(number("tax")),
-    incomes: params.getAll("inc").slice(0, MAX_INCOMES).flatMap(text => {
-      const match = /^(\d+(?:\.\d+)?)_(\d+)(?:-(\d+))?_([cf])(?:_(.*))?$/s.exec(text);
-      if (!match) return [];
-      const [, monthly, from, to, raise, name = ""] = match;
-      return [cleanIncome({ name, monthly: Number(monthly), from: Number(from), to: to ? Number(to) : null, rises: raise === "c" })];
-    }),
+    incomes: flows("inc", MAX_INCOMES),
+    bills: flows("bill", MAX_BILLS),
     change: change && cleanChange({ percent: Number(change[1]), from: Number(change[2]) }),
     costs: params.getAll("cost").slice(0, MAX_COSTS).flatMap(text => {
       const match = /^(\d+(?:\.\d+)?)_(\d+)(?:_(.*))?$/s.exec(text);
@@ -201,11 +220,17 @@ export function sameExtras(a: Extras, b: Extras): boolean {
 
 const dollars = (amount: number) => amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
+/** The years a monthly amount is paid in: "from year 21", "in years 1–12". */
+const describeYears = ({ from, to }: MonthlyFlow) =>
+  to === null ? `from year ${from}` : from === to ? `in year ${from}` : `in years ${from}–${to}`;
+
 /** One income in words: "$4,000/mo of Social Security from year 21". */
-export function describeIncome({ name, monthly, from, to }: Income): string {
-  const when = to === null ? `from year ${from}` : from === to ? `in year ${from}` : `in years ${from}–${to}`;
-  return `${dollars(monthly)}/mo of ${name || "income"} ${when}`;
-}
+export const describeIncome = (income: Income): string =>
+  `${dollars(income.monthly)}/mo of ${income.name || "income"} ${describeYears(income)}`;
+
+/** One regular cost in words: "$1,800/mo for Mortgage in years 1–12". */
+const describeBill = (bill: Bill): string =>
+  `${dollars(bill.monthly)}/mo ${bill.name ? `for ${bill.name}` : "of regular costs"} ${describeYears(bill)}`;
 
 /** The extras that are on, each as a short phrase: "a 0.5% annual fee". */
 export function describeExtras(extras: Extras): string[] {
@@ -217,6 +242,12 @@ export function describeExtras(extras: Extras): string[] {
     parts.push(describeIncome(incomes[0]));
   } else if (incomes.length > 1) {
     parts.push(`income from ${incomes.length} sources`);
+  }
+  const bills = extras.bills.filter(bill => bill.monthly > 0);
+  if (bills.length === 1) {
+    parts.push(describeBill(bills[0]));
+  } else if (bills.length > 1) {
+    parts.push(`${bills.length} regular costs`);
   }
   if (extras.change) {
     const { percent, from } = extras.change;

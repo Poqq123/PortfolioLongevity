@@ -200,7 +200,7 @@ export default function App() {
   const incomeAfter = yearAfter && yearAfter.income.nominal > 0
     ? {
         covers: ((yearAfter.income.nominal - yearAfter.tax.nominal) / 12 / yearAfter.monthlySpend.nominal) * yearAfter.monthlySpend[basis],
-        spending: yearAfter.monthlySpend[basis]
+        spending: yearAfter.monthlySpend[basis] + yearAfter.bills[basis] / 12
       }
     : null;
 

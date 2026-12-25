@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { clampFee, describeExtras, noExtras, readExtras, returnAfterFee, sameExtras, type Extras, type Income, type OneOffCost } from "./extras";
+import { buildCashFlow } from "./cashflow";
+import { clampFee, describeExtras, noExtras, readExtras, returnAfterFee, sameExtras, type Bill, type Extras, type Income, type OneOffCost } from "./extras";
 import {
   buildUrlSearch,
   calculateBenchmarks,
   defaults,
+  firstWithdrawals,
   hasUrlState,
   parseUrlState,
+  priceLevels,
   project,
   projectRuleComparison,
   rowsToCsv,
   type Assumptions,
   type ScenarioKey
 } from "./projection";
-import { drawNormals, hasPathFormula, runSimulation, searchSpendForSuccess, simulateMarkets, spendForSuccess, successAt, sustainableSpends } from "./simulation";
+import { drawNormals, hasPathFormula, mulberry32, runSimulation, searchSpendForSuccess, simulateMarkets, spendForSuccess, successAt, sustainableSpends } from "./simulation";
 import { defaultSettings, readSettings, samePlan } from "./storage";
 
 const PLANS: [Assumptions, ScenarioKey][] = [
@@ -274,7 +277,7 @@ describe("a plan that starts before the last paycheck", () => {
 
   it("leaves out income that stops, unless something takes its place", () => {
     const partTime = calculateBenchmarks(values, "steady", null, plan(pay(2_000, 5), security));
-    expect(partTime.firstWithdrawal).toEqual({ year: 1, rate: 6.5, leavesOut: true });
+    expect(partTime.firstWithdrawal).toEqual({ year: 1, rate: 6.5, leavesOut: true, hasBills: false });
     expect(partTime.standard4PercentSpend).toBe(4_000);
     const taken = calculateBenchmarks(values, "steady", null, plan(pay(3_000, 7), security));
     expect(taken.firstWithdrawal).toMatchObject({ year: 1, leavesOut: false });
@@ -293,9 +296,136 @@ describe("a plan that starts before the last paycheck", () => {
   it("says so when a one-off cost uses the savings up before they're needed", () => {
     const sunk = { ...plan(pay(9_000, 3)), costs: [{ name: "", amount: 2_000_000, year: 2 }] };
     const limits = calculateBenchmarks(values, "steady", null, sunk);
-    expect(limits.firstWithdrawal).toEqual({ year: 4, rate: Infinity, leavesOut: false });
+    expect(limits.firstWithdrawal).toEqual({ year: 4, rate: Infinity, leavesOut: false, hasBills: false });
     expect(limits.standard4PercentSpend).toBe(0);
     expect(limits.rule4Withdrawal).toBeNull();
+  });
+});
+
+describe("regular costs", () => {
+  // Age 60 with Social Security from 67: $6,500 a month of spending, before or including the costs.
+  const values = { portfolio: 1_200_000, spend: 6_500, rate: 7, volatility: 11, inflation: 3, years: 35 };
+  const incomes: Income[] = [{ name: "Social Security", monthly: 3_000, from: 8, to: null, rises: true }];
+  const bill = (monthly: number, from: number, to: number | null, rises = true, name = ""): Bill => ({ name, monthly, from, to, rises });
+  const mortgage = bill(1_800, 1, 12, false, "Mortgage");
+  const insurance = bill(900, 1, 5, true, "Health insurance");
+  const care = bill(6_000, 33, 35);
+  const withBills = (...bills: Bill[]): Extras => ({ ...noExtras, incomes, bills });
+  const CASES: Extras[] = [
+    withBills(mortgage, insurance),
+    withBills(care),
+    { ...noExtras, bills: [bill(2_500, 3, null, false)] },
+    { ...noExtras, fee: 0.5, tax: 18, bills: [bill(1_500, 1, 9), bill(700, 20, 30)], costs: [{ name: "", amount: 50_000, year: 1 }], change: { percent: -20, from: 12 } }
+  ];
+
+  it("move the odds by what a separate model of the same plans and markets found", () => {
+    // That model took each cost off the income instead, before this app had regular costs.
+    for (const [spend, bills, odds] of [[4_700, [mortgage], 0.961], [3_800, [mortgage, insurance], 0.998], [6_500, [care], 0.615], [6_500, [], 0.701]] as const) {
+      const markets = simulateMarkets(drawNormals(1), values, "steady", withBills(...bills));
+      expect(runSimulation(markets, values.portfolio, spend).successRate).toBe(odds);
+    }
+  });
+
+  it("give the same odds from the per-path formula as from running every path", () => {
+    for (const [plan, scenario] of PLANS) {
+      for (const extras of CASES) {
+        const markets = simulateMarkets(drawNormals(13, 300), plan, scenario, extras);
+        const sorted = sustainableSpends(markets, plan.portfolio).sort();
+        for (let spend = 500; spend <= 40_000; spend += 750) {
+          expect(successAt(sorted, spend)).toBe(runSimulation(markets, plan.portfolio, spend).successRate);
+        }
+        expect(searchSpendForSuccess(markets, plan.portfolio, 0.9, null)).toBe(spendForSuccess(sorted, 0.9));
+      }
+    }
+  });
+
+  it("are paid in their years, on top of spending, and account for every dollar", () => {
+    const { rows } = project({ ...values, spend: 3_800 }, "steady", null, withBills(mortgage, insurance));
+    // The mortgage stays the same number of dollars while the insurance follows prices.
+    expect(rows[3].bills.nominal).toBeCloseTo(12 * (1_800 + 900 * 1.03 ** 2), 6);
+    expect(rows[6].bills.nominal).toBe(12 * 1_800);
+    expect(rows[13].bills.nominal).toBe(0);
+    expect(rows[3].monthlySpend.real).toBe(3_800);
+    const everything: Extras = { ...CASES[3], incomes };
+    for (const extras of [...CASES, everything]) {
+      const { rows, depletionYear } = project(values, "steady", null, extras);
+      for (const row of rows.slice(1, depletionYear ?? undefined)) {
+        expect(row.withdrawn.nominal + row.income.nominal).toBeCloseTo(
+          row.monthlySpend.nominal * 12 + row.bills.nominal + row.cost.nominal + row.tax.nominal, 3
+        );
+        expect(row.startBalance.nominal + row.growth.nominal - row.withdrawn.nominal).toBeCloseTo(row.balance.nominal, 3);
+      }
+    }
+  });
+
+  it("stay as they are when spending changes, and don't set guardrails off when they start or stop", () => {
+    const { rows } = project(defaults, "steady", null, { ...withBills(bill(1_000, 1, null)), change: { percent: -20, from: 21 } });
+    expect(rows[21].monthlySpend.real).toBeCloseTo(9_600, 8);
+    expect(rows[21].bills.real).toBeCloseTo(12_000, 8);
+    // With steady returns, guardrails treat costs that are known from the start like having that much less saved.
+    const extras = { ...noExtras, bills: [bill(3_000, 1, 10, false), bill(5_000, 30, 34)] };
+    const { rate, inflation, years, portfolio } = defaults;
+    const worth = buildCashFlow(extras, rate, priceLevels(inflation, years, "steady"), years)?.ahead[0] ?? 0;
+    expect(worth).toBeLessThan(-250_000);
+    for (const spend of [9_000, 11_000, 13_000]) {
+      const spending = (saved: number, more?: Extras) =>
+        project({ ...defaults, spend, portfolio: saved }, "steady", { maxCut: 20 }, more).rows.map(row => row.monthlySpend.real);
+      const less = spending(portfolio + worth);
+      spending(portfolio, extras).forEach((amount, year) => expect(amount).toBeCloseTo(less[year], 6));
+    }
+  });
+
+  it("count towards the withdrawal rate and the rules in the year they're measured in", () => {
+    const limits = calculateBenchmarks({ ...values, spend: 4_700 }, "steady", null, withBills(mortgage, care));
+    expect(limits.firstWithdrawal).toEqual({ year: 1, rate: 6.5, leavesOut: false, hasBills: true });
+    expect(limits.standard4PercentSpend).toBe(2_200);
+    // Costs that are more than the rule allows leave nothing to spend.
+    const heavy = calculateBenchmarks(values, "steady", null, withBills(bill(5_000, 1, 12)));
+    expect(heavy.standard4PercentSpend).toBe(0);
+    expect(heavy.rule4Withdrawal?.rate).toBeCloseTo(5, 10);
+  });
+
+  it("travel in links and saved plans, and shrug off anything malformed", () => {
+    const extras = withBills(mortgage, bill(900, 1, 5, true, "Health_insurance"), care);
+    expect(buildUrlSearch(defaults, "real", "steady", 1, null, extras)).toContain("bill=1800_1-12_f_Mortgage");
+    expect(roundTrip(extras)).toEqual(extras);
+    expect(readExtras(JSON.parse(JSON.stringify(extras)))).toEqual(extras);
+    expect(parseUrlState("?bill=abc&bill=99999999_90-2_f_x&" + "bill=1_1_c&".repeat(9)).extras.bills).toHaveLength(4);
+    expect(readExtras({ bills: [null, { monthly: 100, from: 2 }, { monthly: "5", from: 1 }] }).bills).toEqual([bill(100, 2, null)]);
+    expect(sameExtras(extras, withBills(mortgage))).toBe(false);
+    expect(hasUrlState("?bill=1800_1-12_f")).toBe(true);
+    expect(describeExtras({ ...noExtras, bills: [mortgage] })).toEqual(["$1,800/mo for Mortgage in years 1–12"]);
+    expect(describeExtras({ ...noExtras, bills: [care] })).toEqual(["$6,000/mo of regular costs in years 33–35"]);
+    expect(describeExtras({ ...noExtras, bills: [mortgage, care] })).toEqual(["2 regular costs"]);
+  });
+
+  it("leave the 4% rule at the most it allows, whatever mix of pay, pensions and costs a plan has", () => {
+    const random = mulberry32(77);
+    const between = (low: number, high: number) => Math.round(low + random() * (high - low));
+    let later = 0;
+    for (let i = 0; i < 60; i++) {
+      const years = between(15, 60);
+      const plan = { portfolio: between(100_000, 2_000_000), spend: 5_000, rate: between(0, 10), inflation: between(0, 5), years };
+      const works = between(1, 12);
+      const extras: Extras = {
+        ...noExtras,
+        tax: random() < 0.3 ? between(5, 30) : 0,
+        incomes: [
+          { name: "", monthly: between(1_000, 15_000), from: 1, to: works, rises: random() < 0.7 },
+          { name: "", monthly: between(0, 5_000), from: between(1, works + 8), to: null, rises: random() < 0.7 }
+        ],
+        bills: [bill(between(0, 3_000), 1, between(1, 20), random() < 0.5), bill(between(0, 9_000), between(5, years), null)],
+        change: random() < 0.3 ? { percent: between(1, 9) * -10, from: between(2, years) } : null
+      };
+      const first = firstWithdrawals(plan, extras);
+      const rate = (spend: number) => first(spend)?.rate ?? 0;
+      const { standard4PercentSpend: spend, rule4Withdrawal } = calculateBenchmarks(plan, "steady", null, extras);
+      if (spend > 0) expect(rate(spend)).toBeLessThanOrEqual(4 + 1e-9);
+      if ((rule4Withdrawal?.year ?? 1) > 1) later++;
+      for (let more = 1; more <= 30_000; more = Math.ceil(more * 1.15)) expect(rate(spend + more)).toBeGreaterThan(4);
+    }
+    // Enough of these start drawing on their savings after year 1 for the search to be worth checking.
+    expect(later).toBeGreaterThan(20);
   });
 });
 
@@ -307,7 +437,7 @@ describe("later spending and one-off costs", () => {
     less,
     roof,
     { ...noExtras, change: { percent: 40, from: 8 }, costs: [cost(50_000, 1), cost(300_000, 12)] },
-    { fee: 0.5, tax: 0, change: { percent: -30, from: 15 }, costs: [cost(100_000, 9)], incomes: [{ name: "", monthly: 4_000, from: 12, to: null, rises: true }] }
+    { ...noExtras, fee: 0.5, change: { percent: -30, from: 15 }, costs: [cost(100_000, 9)], incomes: [{ name: "", monthly: 4_000, from: 12, to: null, rises: true }] }
   ];
 
   it("move the odds and the 90% spend by what an independent run of the same markets found", () => {

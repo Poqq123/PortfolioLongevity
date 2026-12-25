@@ -94,6 +94,7 @@ export function Outlook({
       (withdrawal.year > 1
         ? `of your savings in year ${withdrawal.year}, when you first draw on them`
         : extras.length > 0 ? "of your savings in year 1" : "a year") +
+      (withdrawal.hasBills ? ", including regular costs" : "") +
       (withdrawal.leavesOut ? ", leaving out income that stops" : "");
   const spendPhrase = `At ${currency(plan.monthlySpend)}/mo${guardrails ? " to start" : ""} (${share}) ${market}${rule}`;
   const summary = plan.fullyFunded

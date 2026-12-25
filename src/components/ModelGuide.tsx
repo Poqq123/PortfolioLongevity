@@ -124,7 +124,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Tax rate</dt>
               <dd>
-                One overall rate on everything you withdraw and all your income. With a tax rate, your monthly spend and one-off costs are what you pay <b>after tax</b>, so more has to come out of the portfolio to cover them, and the 4% and 3% rules spend what’s left of their withdrawals after tax. It’s a stand-in for your real tax bill: it doesn’t know about brackets, Roth or other account types, or how Social Security is taxed.
+                One overall rate on everything you withdraw and all your income. With a tax rate, your monthly spend and your costs are what you pay <b>after tax</b>, so more has to come out of the portfolio to cover them, and the 4% and 3% rules spend what’s left of their withdrawals after tax. It’s a stand-in for your real tax bill: it doesn’t know about brackets, Roth or other account types, or how Social Security is taxed.
+              </dd>
+              <dt>Regular costs</dt>
+              <dd>
+                What you pay every month in only some years, on top of your monthly spend: a mortgage that ends, health insurance until Medicare, or care late in life. Leave them out of your monthly spend. One that <b>rises with inflation</b> is in today’s dollars; one that doesn’t, like most mortgages, stays the same number of dollars, so it weighs less every year. Guardrails and later spending don’t change them. The withdrawal rate includes the regular costs you have in the first year you draw on your savings, and so do the 4% and 3% rules, which leaves them less to spend. Costs that start after that are added when they come.
               </dd>
               <dt>Later spending and one-off costs</dt>
               <dd>
@@ -159,15 +163,15 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Income</dt>
               <dd>
-                Each month withdraws <code>spending − income</code>, and a negative withdrawal is added to the balance. Income steps up at the start of each year if it rises with inflation. Every simulated market gets the same income. A path’s highest sustainable spend is then the lowest, over every month, of the portfolio plus the present value of income so far, divided by the present value of $1 a month so far. The rules spend <code>(rate × portfolio ÷ 12 + L) × (1 − t)</code>, where <code>L</code> is the lasting income: the least you have in any year of the plan. If that’s no more than year 1’s income after tax, the rules look to the first year <code>y</code> that income doesn’t cover, and spend the most whose withdrawals then, counting only income that lasts from year <code>y</code>, are 4% (or 3%) of the balance at the start of year <code>y</code> with steady returns. With <b>guardrails</b>, the withdrawal rate is spending divided by the balance <b>plus what your remaining income is worth today</b> at your market return, so planned income doesn’t trigger a raise in the year it starts.
+                Each month withdraws <code>spending − income</code>, and a negative withdrawal is added to the balance. Income steps up at the start of each year if it rises with inflation. Every simulated market gets the same income. A path’s highest sustainable spend is then the lowest, over every month, of the portfolio plus the present value of income so far, divided by the present value of $1 a month so far. The rules spend <code>(rate × portfolio ÷ 12 + L) × (1 − t)</code>, less year 1’s regular costs, where <code>L</code> is the lasting income: the least you have in any year of the plan. If year 1’s income covers that, the rules look to the first year <code>y</code> that income doesn’t cover, and spend the most whose withdrawals then, counting only income that lasts from year <code>y</code>, are 4% (or 3%) of the balance at the start of year <code>y</code> with steady returns. With <b>guardrails</b>, the withdrawal rate is spending divided by the balance <b>plus what your remaining income is worth today</b> at your market return, so planned income doesn’t trigger a raise in the year it starts.
               </dd>
               <dt>Tax rate</dt>
               <dd>
                 Income arrives as <code>income × (1 − t)</code>. If that doesn’t cover the month, the portfolio pays the rest divided by <code>1 − t</code>, so the tax on the withdrawal is covered too. If it’s more than enough, what’s left is invested. With both income and tax, the per-path formula no longer applies, so success rates come from running every path and the <b>90% success</b> shortcut from a search, as with guardrails.
               </dd>
-              <dt>Later spending and one-off costs</dt>
+              <dt>Costs and later spending</dt>
               <dd>
-                From its first year, a change multiplies spending by <code>1 + change</code>. A one-off cost, raised with inflation to the start of its year, is added to that year’s first monthly withdrawal. In the per-path formula, costs count as negative income. Guardrails subtract what the remaining costs are worth today from the balance, and use the average planned level of spending over the years left, so neither sets them off by itself.
+                From its first year, a change multiplies spending by <code>1 + change</code>. A regular cost is added to every monthly withdrawal in its years, after that change and any guardrails. It steps up at the start of each year if it rises with inflation. A one-off cost, raised with inflation to the start of its year, is added to that year’s first monthly withdrawal. In the per-path formula, costs count as negative income. Guardrails subtract what the remaining costs are worth today from the balance, and use the average planned level of spending over the years left, so a cost that starts or ends, or a planned change, doesn’t set them off by itself.
               </dd>
               <dt>Annual inflation step-ups</dt>
               <dd>
