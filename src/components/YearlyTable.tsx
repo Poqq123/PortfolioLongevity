@@ -1,13 +1,16 @@
+import { formatSuccess } from "../lib/format";
 import { currency, otherCosts, type Basis, type YearPoint } from "../lib/projection";
 
 interface Props {
   rows: YearPoint[];
   rule4Rows: YearPoint[];
   rule3Rows: YearPoint[];
+  /** The chance your money lasts to the end of each year, from year 0. */
+  odds: readonly number[];
   basis: Basis;
 }
 
-export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
+export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis }: Props) {
   const depletionIndex = rows.findIndex(row => row.depletedMonth !== null);
 
   // Income, costs and taxes get a column only when there are some.
@@ -34,6 +37,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
             <th scope="col">
               <span className="th-key"><i className="key key-custom" aria-hidden="true" />Your balance</span>
             </th>
+            <th scope="col" className="col-chance" title="The share of simulated markets in which your money lasts to the end of the year">Chance it lasts</th>
             <th scope="col">
               <span className="th-key"><i className="key key-rule4" aria-hidden="true" />4% rule</span>
             </th>
@@ -64,6 +68,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, basis }: Props) {
                   {row.year === 0 ? "—" : row.withdrawn[basis] < 0 ? `+${currency(-row.withdrawn[basis])} invested` : currency(row.withdrawn[basis])}
                 </td>
                 <td className="own col-balance">{currency(row.balance[basis])}</td>
+                <td>{row.year === 0 ? "—" : formatSuccess(odds[row.year] ?? 0)}</td>
                 <td>{currency(rule4Rows[index]?.balance[basis] ?? 0)}</td>
                 <td>{currency(rule3Rows[index]?.balance[basis] ?? 0)}</td>
               </tr>

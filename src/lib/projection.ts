@@ -91,7 +91,7 @@ export const scenarios: readonly ScenarioDefinition[] = [
     key: "steady",
     label: "Steady returns",
     shortLabel: "Steady",
-    summary: "Your portfolio earns the same return every year, with no downturns."
+    summary: "No rough start added. Your line on the chart earns the same return every year; the simulated markets swing around it."
   },
   {
     key: "early_bear",
@@ -829,7 +829,9 @@ export function rowsToCsv(
   rows: YearPoint[],
   basis: Basis,
   rule4Rows?: YearPoint[],
-  rule3Rows?: YearPoint[]
+  rule3Rows?: YearPoint[],
+  /** The chance the money lasts to the end of each year, from year 0. */
+  odds?: readonly number[]
 ): string {
   const basisLabel = basis === "real" ? "Today's Dollars (Real)" : "Future Dollars (Nominal)";
   // Income, costs and taxes get a column only when there are some.
@@ -845,7 +847,8 @@ export function rowsToCsv(
     ...(hasTax ? [`Annual Taxes (${basisLabel})`] : []),
     `Investment Growth (${basisLabel})`,
     `Annual Withdrawn (${basisLabel})`,
-    `Custom Ending Balance (${basisLabel})`
+    `Custom Ending Balance (${basisLabel})`,
+    ...(odds ? ["Chance It Lasts (% of simulated markets)"] : [])
   ];
   if (rule4Rows && rule3Rows) {
     columns.push(`Standard 4% Rule Ending Balance (${basisLabel})`);
@@ -870,7 +873,8 @@ export function rowsToCsv(
       ...(hasTax ? [Math.round(row.tax[basis])] : []),
       Math.round(row.growth[basis]),
       Math.round(row.withdrawn[basis]),
-      Math.round(row.balance[basis])
+      Math.round(row.balance[basis]),
+      ...(odds ? [((odds[row.year] ?? 0) * 100).toFixed(1)] : [])
     ];
     if (rule4Rows && rule3Rows) {
       line.push(Math.round(rule4Rows[index]?.balance[basis] ?? 0));

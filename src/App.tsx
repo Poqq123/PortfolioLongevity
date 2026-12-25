@@ -28,8 +28,9 @@ import {
 import {
   balanceBands,
   drawNormals,
-  fundedMonthsPercentile,
   hasPathFormula,
+  lastsOn,
+  oddsByYear,
   randomSeed,
   runSimulation,
   searchSpendForSuccess,
@@ -158,15 +159,25 @@ export default function App() {
     [markets, portfolio, spend, guardrails]
   );
   const planBands = useMemo(() => balanceBands(planRun), [planRun]);
-  const worstDecileMonths = useMemo(() => fundedMonthsPercentile(planRun, 0.1), [planRun]);
-  const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
-  const ruleSuccess = useMemo(
-    () => ({
-      rule4: runSimulation(markets, portfolio, rule4MonthlySpend, { guardrails }).successRate,
-      rule3: runSimulation(markets, portfolio, rule3MonthlySpend, { guardrails }).successRate
-    }),
-    [markets, portfolio, rule4MonthlySpend, rule3MonthlySpend, guardrails]
+  const planLasts = useMemo(
+    () => ({ most: lastsOn(planRun, 0.9), many: lastsOn(planRun, 0.75), half: lastsOn(planRun, 0.5) }),
+    [planRun]
   );
+  const planOdds = useMemo(() => oddsByYear(planRun), [planRun]);
+  // The same markets without the stress scenario, to say what it costs.
+  const lastsUnstressed = useMemo(() => {
+    if (scenario === "steady") return null;
+    const unstressed = simulateMarkets(draws, { rate, volatility, inflation, years }, "steady", extras);
+    return lastsOn(runSimulation(unstressed, portfolio, spend, { guardrails }), 0.9);
+  }, [draws, rate, volatility, inflation, years, scenario, extras, portfolio, spend, guardrails]);
+  const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
+  const ruleRuns = useMemo(() => {
+    const outcome = (monthlySpend: number) => {
+      const run = runSimulation(markets, portfolio, monthlySpend, { guardrails });
+      return { successRate: run.successRate, lasts: lastsOn(run, 0.9) };
+    };
+    return { rule4: outcome(rule4MonthlySpend), rule3: outcome(rule3MonthlySpend) };
+  }, [markets, portfolio, rule4MonthlySpend, rule3MonthlySpend, guardrails]);
 
   // With fixed spending, each path's highest sustainable spend (ascending) gives any spend's odds at once.
   // Guardrails make every path's spending depend on its own balance, and tax on top of income breaks the
@@ -195,12 +206,16 @@ export default function App() {
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
   const endingBalance = (series: YearPoint[]) => series[series.length - 1].balance[basis];
 
-  // Income keeps arriving after the savings are gone. The year after they run out is the first whole one without them.
-  const yearAfter = depletionYear === null ? null : rows[Math.min(depletionYear + 1, years)];
-  const incomeAfter = yearAfter && yearAfter.income.nominal > 0
+  // Income keeps arriving after the savings are gone. When they don't last, this is what it covers in the first whole
+  // year without them, of the spending planned for then.
+  const { flow, priceLevel } = markets;
+  const yearAfter = Math.min(Math.floor(planLasts.most / 12) + 2, years);
+  const startPrice = priceLevel[(yearAfter - 1) * 12];
+  const shownPrice = basis === "real" ? startPrice : 1;
+  const incomeAfter = flow && planLasts.most < years * 12 && flow.income[yearAfter - 1] > 0
     ? {
-        covers: ((yearAfter.income.nominal - yearAfter.tax.nominal) / 12 / yearAfter.monthlySpend.nominal) * yearAfter.monthlySpend[basis],
-        spending: yearAfter.monthlySpend[basis] + yearAfter.bills[basis] / 12
+        covers: (flow.income[yearAfter - 1] * flow.keeps) / shownPrice,
+        spending: (spend * startPrice * flow.share[yearAfter - 1] + flow.bill[yearAfter - 1]) / shownPrice
       }
     : null;
 
@@ -212,6 +227,7 @@ export default function App() {
       withdrawal: benchmarks.firstWithdrawal,
       fundedMonths,
       endingBalance: endingBalance(rows),
+      lasts: planLasts.most,
       successRate: planRun.successRate
     },
     {
@@ -221,7 +237,7 @@ export default function App() {
       withdrawal: benchmarks.rule4Withdrawal,
       fundedMonths: rule4.fundedMonths,
       endingBalance: endingBalance(rule4.rows),
-      successRate: ruleSuccess.rule4
+      ...ruleRuns.rule4
     },
     {
       key: "rule3",
@@ -230,7 +246,7 @@ export default function App() {
       withdrawal: benchmarks.rule3Withdrawal,
       fundedMonths: rule3.fundedMonths,
       endingBalance: endingBalance(rule3.rows),
-      successRate: ruleSuccess.rule3
+      ...ruleRuns.rule3
     }
   ];
 
@@ -246,7 +262,7 @@ export default function App() {
   };
 
   const handleDownloadCsv = () => {
-    const csv = rowsToCsv(rows, basis, rule4.rows, rule3.rows);
+    const csv = rowsToCsv(rows, basis, rule4.rows, rule3.rows, planOdds);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -333,7 +349,7 @@ export default function App() {
                 <span className="mini-text">
                   <b>{formatSuccess(planRun.successRate)} success · {verdict.label}</b>
                   <span>
-                    {scenario === "steady" ? "Steady returns" : activeScenario.shortLabel}: {formatLasts(fundedMonths, values.years)}
+                    {scenario !== "steady" && `${activeScenario.shortLabel}: `}9 in 10 last {formatLasts(planLasts.most, values.years)}
                   </span>
                 </span>
                 <span className="mini-cta">
@@ -380,7 +396,6 @@ export default function App() {
               horizonYears={values.years}
               basis={basis}
               scenario={activeScenario}
-              baselineFundedMonths={scenario === "steady" ? null : baselineProjection.fundedMonths}
               withdrawal={benchmarks.firstWithdrawal}
               extras={describeExtras(extras)}
               incomeAfter={incomeAfter}
@@ -394,7 +409,7 @@ export default function App() {
               rule4={strategies[1]}
               rule3={strategies[2]}
               guardrails={guardrails && cuts ? { maxCut: guardrails.maxCut, ...cuts } : null}
-              simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, worstDecileMonths }}
+              simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, lasts: planLasts, lastsUnstressed }}
               onRedraw={() => setSeed(randomSeed())}
             />
 
@@ -426,6 +441,7 @@ export default function App() {
                   rule3Rows={rule3.rows}
                   baselineRows={scenario === "steady" ? undefined : baselineProjection.rows}
                   band={planBands[basis]}
+                  odds={planOdds}
                   basis={basis}
                   depletionYear={depletionYear}
                   customMonthlySpend={values.spend}
@@ -433,7 +449,7 @@ export default function App() {
                   rule3MonthlySpend={rule3MonthlySpend}
                 />
               ) : (
-                <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} basis={basis} />
+                <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} odds={planOdds} basis={basis} />
               )}
             </section>
 

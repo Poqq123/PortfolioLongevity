@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { successVerdict } from "./format";
 import {
   calculateBenchmarks,
   defaults,
@@ -12,9 +13,10 @@ import {
 import {
   balanceBands,
   drawNormals,
-  fundedMonthsPercentile,
+  lastsOn,
   logVolatility,
   mulberry32,
+  oddsByYear,
   runSimulation,
   searchSpendForSuccess,
   simulateMarkets,
@@ -89,7 +91,8 @@ describe("Monte Carlo simulation", () => {
         const { run, bands } = simulatePlan(plan, 3, key, 50);
         expect(Array.from(run.fundedMonths)).toEqual(Array(50).fill(expected.fundedMonths));
         expect(run.successRate).toBe(expected.fullyFunded ? 1 : 0);
-        expect(fundedMonthsPercentile(run, 0.1)).toBe(expected.fundedMonths);
+        for (const share of [0.5, 0.75, 0.9]) expect(lastsOn(run, share)).toBe(expected.fundedMonths);
+        expect(oddsByYear(run)).toEqual(expected.rows.map(row => (row.year * 12 <= expected.fundedMonths ? 1 : 0)));
         for (const basis of ["nominal", "real"] as const) {
           const balances = expected.rows.map(row => row.balance[basis]);
           expect(bands[basis].p10).toEqual(balances);
@@ -191,6 +194,60 @@ describe("Monte Carlo simulation", () => {
           });
         }
       }
+    }
+  });
+});
+
+describe("how long the money lasts in the simulations", () => {
+  it("is the longest that 9 in 10, 3 in 4 or half of the paths last", () => {
+    for (const [values, scenario] of SPEND_CASES) {
+      const markets = simulateMarkets(drawNormals(21), values, scenario);
+      for (let spend = 1_000; spend <= 35_000; spend += 850) {
+        const run = runSimulation(markets, values.portfolio, spend);
+        const lasting = (months: number) => run.fundedMonths.filter(funded => funded >= months).length / run.paths;
+        const [most, many, half] = [0.9, 0.75, 0.5].map(share => lastsOn(run, share));
+        for (const [months, percent] of [[most, 90], [many, 75], [half, 50]]) {
+          expect(Math.round(lasting(months) * 100)).toBeGreaterThanOrEqual(percent);
+          if (months < values.years * 12) expect(Math.round(lasting(months + 1) * 100)).toBeLessThan(percent);
+        }
+        expect(most).toBeLessThanOrEqual(many);
+        expect(many).toBeLessThanOrEqual(half);
+      }
+    }
+  });
+
+  it("covers the whole horizon in 9 of 10 exactly when the plan reads as low risk, and in 3 of 4 when it isn't high risk", () => {
+    // Every success rate 1,000 paths can give: the first ones run out after a year, the rest last all ten.
+    for (let successes = 0; successes <= 1_000; successes++) {
+      const run = {
+        paths: 1_000,
+        years: 10,
+        successRate: successes / 1_000,
+        fundedMonths: Int32Array.from({ length: 1_000 }, (_, path) => (path < 1_000 - successes ? 12 : 120)),
+        balances: null,
+        priceLevel: new Float64Array(1),
+        lowestSpend: null
+      };
+      const { tone } = successVerdict(run.successRate);
+      expect(lastsOn(run, 0.9) === 120, `${successes} of 1,000`).toBe(tone === "good");
+      expect(lastsOn(run, 0.75) === 120, `${successes} of 1,000`).toBe(tone !== "crit");
+    }
+  });
+
+  it("has odds by year that start at certain, never rise, and end at the success rate", () => {
+    for (const [values, scenario] of SPEND_CASES) {
+      const { run } = simulatePlan(values, 5, scenario);
+      const odds = oddsByYear(run);
+      expect(odds).toHaveLength(values.years + 1);
+      expect(odds[0]).toBe(1);
+      odds.slice(1).forEach((chance, index) => expect(chance).toBeLessThanOrEqual(odds[index]));
+      expect(odds[values.years]).toBe(run.successRate);
+      // Counted another way: a path that's out of money by the end of a year has nothing left in its balance.
+      odds.forEach((chance, year) => {
+        let empty = 0;
+        for (let path = 0; path < run.paths; path++) if ((run.balances?.[path * (values.years + 1) + year] ?? 0) <= 0) empty++;
+        expect(1 - empty / run.paths).toBeCloseTo(chance, 2);
+      });
     }
   });
 });

@@ -184,6 +184,13 @@ describe("portfolio projection", () => {
     expect(lines).toHaveLength(custom.years + 2);
     expect(lines[0]).toContain("Standard 4% Rule Ending Balance");
     expect(lines[0]).toContain("Conservative 3% Rule Ending Balance");
+
+    // With the odds, each year also gets the chance the money lasts to its end.
+    expect(lines[0]).not.toContain("Chance It Lasts");
+    const odds = comparison.custom.rows.map(row => 1 - row.year / 100);
+    const cells = rowsToCsv(comparison.custom.rows, "real", undefined, undefined, odds).split("\n").map(line => line.split(","));
+    const column = cells[0].findIndex(name => name.includes("Chance It Lasts (% of simulated markets)"));
+    expect([cells[1], cells[11], cells[46]].map(line => line[column])).toEqual(["100.0", "90.0", "55.0"]);
   });
 
   it("reads links made before volatility and the seed existed, and ignores seeds that aren't 32-bit whole numbers", () => {

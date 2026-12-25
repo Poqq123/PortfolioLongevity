@@ -86,6 +86,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
         <div id="guide-panel" role="tabpanel" aria-labelledby={`guide-tab-${tab}`}>
           {tab === "glossary" ? (
             <dl className="guide-list">
+              <dt>How long your money lasts</dt>
+              <dd>
+                The big number is how long your savings last in at least <b>9 of every 10</b> simulated markets, so it leaves room for bad years. The bar under it adds how long they last in 3 of 4 and in half of them. A plus sign means they outlast your horizon. The summary below describes the same plan with <b>steady returns</b>, where every year earns exactly your market return. Real markets swing, so that one usually looks better than you should count on.
+              </dd>
               <dt><i className="key key-custom" aria-hidden="true" />Your plan (blue line)</dt>
               <dd>
                 Your own monthly spending from the inputs. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power. With guardrails on, it can also be cut or raised, as described below.
@@ -179,7 +183,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Counting longevity</dt>
               <dd>
-                Longevity counts the months in which your full withdrawal is covered. When the balance can no longer cover a month, the simulator pays out what’s left and marks that year and month as the point the money runs out.
+                Longevity counts the months in which your full withdrawal is covered. When the balance can no longer cover a month, the simulator pays out what’s left and marks that year and month as the point the money runs out. The headline is the longest that at least 90% of the simulated paths last, judged on the rounded percentage like the risk badge. The <b>chance it lasts</b> in the yearly table is the share of paths still funded at the end of each year.
               </dd>
               <dt>Simulated markets: Market return is the compound (geometric) average</dt>
               <dd>

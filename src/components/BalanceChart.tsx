@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { compactMoney, currency, otherCosts, type Basis, type YearPoint } from "../lib/projection";
+import { formatSuccess } from "../lib/format";
 import type { BalanceBand } from "../lib/simulation";
 
 type SeriesKey = "custom" | "rule4" | "rule3";
@@ -37,6 +38,8 @@ interface Props {
   baselineRows?: YearPoint[];
   /** Simulated 10th, 50th and 90th percentile balances for your plan, in the same basis. */
   band?: BalanceBand;
+  /** The chance your money lasts to the end of each year, from year 0. */
+  odds: readonly number[];
   basis: Basis;
   depletionYear: number | null;
   customMonthlySpend: number;
@@ -50,6 +53,7 @@ export function BalanceChart({
   rule3Rows,
   baselineRows,
   band,
+  odds,
   basis,
   depletionYear,
   customMonthlySpend,
@@ -239,7 +243,7 @@ export function BalanceChart({
             shownBand
               ? `. Simulations: median ${currency(shownBand.p50[selected])}, middle 80% from ${currency(shownBand.p10[selected])} to ${currency(shownBand.p90[selected])}`
               : ""
-          }`}
+          }${visible.custom && selected > 0 ? `. Your money lasts this long in ${formatSuccess(odds[selected] ?? 0)} of simulations` : ""}`}
           onFocus={() => setActive(current => current ?? last)}
           onBlur={() => setActive(null)}
           onPointerDown={event => setActive(pickYear(event.clientX, event.currentTarget))}
@@ -403,6 +407,9 @@ export function BalanceChart({
             </div>
             {visible.custom && index > 0 && (
               <div className="tooltip-foot">
+                <span>
+                  Lasts this long in <b>{formatSuccess(odds[index] ?? 0)}</b> of simulations
+                </span>
                 {activeRow.income[basis] > 0 && (
                   <span>
                     Income <b>{currency(activeRow.income[basis])}</b>

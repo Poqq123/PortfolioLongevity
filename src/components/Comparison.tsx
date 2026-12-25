@@ -1,6 +1,6 @@
-import { CircleAlert, CircleCheck } from "lucide-react";
 import { compactMoney, currency, type Basis, type FirstWithdrawal, type Guardrails, type ScenarioDefinition } from "../lib/projection";
-import { formatLasts, formatRate, formatSuccess, isFullHorizon } from "../lib/format";
+import { formatLasts, formatRate, formatSuccess, successVerdict } from "../lib/format";
+import { toneIcon } from "./toneIcon";
 
 export interface StrategyRow {
   key: "custom" | "rule4" | "rule3";
@@ -8,8 +8,11 @@ export interface StrategyRow {
   monthlySpend: number;
   /** When it first draws on the savings, or null when income covers all of its spending. */
   withdrawal: FirstWithdrawal | null;
+  /** How long it lasts, and what it ends with, on the scenario's single fixed path through the markets. */
   fundedMonths: number;
   endingBalance: number;
+  /** The longest it lasts in at least 9 in 10 simulated markets, in months. */
+  lasts: number;
   /** Share of simulated markets in which this strategy lasts the whole horizon, from 0 to 1. */
   successRate: number;
 }
@@ -18,7 +21,7 @@ interface Props {
   rows: StrategyRow[];
   horizonYears: number;
   basis: Basis;
-  /** The market the Lasts and Ending balance columns assume. */
+  /** The market the ending balances assume. */
   scenario: ScenarioDefinition;
   /** The guardrails every strategy follows, or null when spending is fixed. */
   guardrails: Guardrails | null;
@@ -27,7 +30,7 @@ interface Props {
 }
 
 export function Comparison({ rows, horizonYears, basis, scenario, guardrails, paths }: Props) {
-  const market = scenario.key === "steady" ? "assume steady returns" : `follow the ${scenario.shortLabel.toLowerCase()} scenario`;
+  const market = scenario.key === "steady" ? "assumes steady returns" : `follows the ${scenario.shortLabel.toLowerCase()} scenario`;
   return (
     <section className="card compare-card" aria-labelledby="compare-title">
       <div className="card-head">
@@ -37,8 +40,9 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
             {guardrails
               ? `Same markets, same horizon, same guardrails (cuts of up to ${guardrails.maxCut}%). Only the starting spend changes.`
               : "Same markets, same horizon. Only the spending changes."}{" "}
-            Lasts and ending balance {market}, in {basis === "real" ? "today’s" : "future"} dollars. Success rate is
-            the share of the same {paths.toLocaleString("en-US")} simulated markets that last all {horizonYears} years.
+            Lasts is how long the money holds out in at least 9 of 10 of the same {paths.toLocaleString("en-US")} simulated
+            markets, and success rate is the share of them that last all {horizonYears} years. Ending balance {market}, in{" "}
+            {basis === "real" ? "today’s" : "future"} dollars.
             {rows.some(row => row.withdrawal && row.withdrawal.year > 1) && " Withdrawal rates are for the first year each one draws on your savings."}
           </p>
         </div>
@@ -64,8 +68,8 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
           </thead>
           <tbody>
             {rows.map(row => {
-              const full = isFullHorizon(row.fundedMonths, horizonYears);
-              const Icon = full ? CircleCheck : CircleAlert;
+              const { tone } = successVerdict(row.successRate);
+              const Icon = toneIcon[tone];
               const monthly = currency(Math.round(row.monthlySpend));
               const rate = formatRate(row.withdrawal?.rate ?? 0);
               return (
@@ -86,9 +90,9 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
                   </td>
                   <td className="col-wide num">{rate}</td>
                   <td>
-                    <span className={full ? "lasts is-good" : "lasts is-crit"}>
+                    <span className={`lasts is-${tone}`}>
                       <Icon size={15} aria-hidden="true" />
-                      {formatLasts(row.fundedMonths, horizonYears)}
+                      {formatLasts(row.lasts, horizonYears)}
                     </span>
                   </td>
                   <td className="num">

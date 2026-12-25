@@ -359,10 +359,20 @@ export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
 }
 
 /**
- * How long the money lasts on the path at percentile p (in months, capped at the horizon), so `p = 0.1`
- * reads as "1 in 10 simulations runs out within this long".
+ * The longest the money lasts on at least this share of the paths, in months, up to the horizon. The share is
+ * judged on the whole percentage it rounds to, as the risk verdict is, so at 0.9 the answer is the whole
+ * horizon exactly when the success rate reads 90% or more.
  */
-export function fundedMonthsPercentile(run: SimulationRun, p: number): number {
-  const sorted = Int32Array.from(run.fundedMonths).sort();
-  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+export function lastsOn({ paths, fundedMonths }: SimulationRun, share: number): number {
+  const needed = Math.min(paths, Math.max(1, Math.ceil((share - 0.005) * paths - 1e-9)));
+  return Int32Array.from(fundedMonths).sort()[paths - needed];
+}
+
+/** The share of paths on which the money lasts to the end of each year, from 1 at the start to the success rate at the horizon. */
+export function oddsByYear({ paths, years, fundedMonths }: SimulationRun): number[] {
+  return Array.from({ length: years + 1 }, (_, year) => {
+    let lasting = 0;
+    for (const months of fundedMonths) if (months >= year * 12) lasting++;
+    return lasting / paths;
+  });
 }
