@@ -1,12 +1,13 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { compactMoney, currency, type Basis, type Guardrails, type ScenarioDefinition } from "../lib/projection";
-import { formatLasts, formatSuccess, isFullHorizon } from "../lib/format";
+import { compactMoney, currency, type Basis, type FirstWithdrawal, type Guardrails, type ScenarioDefinition } from "../lib/projection";
+import { formatLasts, formatRate, formatSuccess, isFullHorizon } from "../lib/format";
 
 export interface StrategyRow {
   key: "custom" | "rule4" | "rule3";
   name: string;
   monthlySpend: number;
-  rate: number;
+  /** When it first draws on the savings, or null when income covers all of its spending. */
+  withdrawal: FirstWithdrawal | null;
   fundedMonths: number;
   endingBalance: number;
   /** Share of simulated markets in which this strategy lasts the whole horizon, from 0 to 1. */
@@ -38,6 +39,7 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
               : "Same markets, same horizon. Only the spending changes."}{" "}
             Lasts and ending balance {market}, in {basis === "real" ? "today’s" : "future"} dollars. Success rate is
             the share of the same {paths.toLocaleString("en-US")} simulated markets that last all {horizonYears} years.
+            {rows.some(row => row.withdrawal && row.withdrawal.year > 1) && " Withdrawal rates are for the first year each one draws on your savings."}
           </p>
         </div>
       </div>
@@ -65,6 +67,7 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
               const full = isFullHorizon(row.fundedMonths, horizonYears);
               const Icon = full ? CircleCheck : CircleAlert;
               const monthly = currency(Math.round(row.monthlySpend));
+              const rate = formatRate(row.withdrawal?.rate ?? 0);
               return (
                 <tr key={row.key}>
                   <th scope="row">
@@ -73,7 +76,7 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
                       <span className="strategy-name">{row.name}</span>
                       <span className="strategy-sub">
                         <span>{monthly}/mo</span>
-                        <span>{row.rate.toFixed(2)}% a year</span>
+                        <span>{rate} a year</span>
                       </span>
                     </span>
                   </th>
@@ -81,7 +84,7 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
                     {monthly}
                     <span className="unit">/mo</span>
                   </td>
-                  <td className="col-wide num">{row.rate.toFixed(2)}%</td>
+                  <td className="col-wide num">{rate}</td>
                   <td>
                     <span className={full ? "lasts is-good" : "lasts is-crit"}>
                       <Icon size={15} aria-hidden="true" />

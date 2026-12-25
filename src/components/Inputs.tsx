@@ -11,12 +11,12 @@ import {
   shortcutSpends,
   type Assumptions,
   type Benchmarks,
+  type FirstWithdrawal,
   type InputKey,
   type ScenarioDefinition
 } from "../lib/projection";
-import { firstYearIncome } from "../lib/cashflow";
 import { hasCashFlow, type Extras } from "../lib/extras";
-import { formatSuccess, signedPercent, spendGuidance, successVerdict } from "../lib/format";
+import { formatRate, formatSuccess, signedPercent, spendGuidance, successVerdict } from "../lib/format";
 import { MoreInputs } from "./MoreInputs";
 import { Segmented } from "./Segmented";
 import { toneIcon } from "./toneIcon";
@@ -81,6 +81,7 @@ export function Inputs({
   };
 
   const {
+    firstWithdrawal,
     initialWithdrawalRate,
     maxWithdrawalRate,
     realReturnRate,
@@ -88,7 +89,7 @@ export function Inputs({
     capitalPreservingSpend
   } = benchmarks;
   const afterTax = extras.tax > 0 ? ", after tax" : "";
-  const earlyIncome = firstYearIncome(extras) > 0;
+  const hasIncome = extras.incomes.some(income => income.monthly > 0);
   const moving = hasCashFlow(extras);
   const stress = scenario.key !== "steady";
   // What the limits assume, for the guidance below: "in the Early crash scenario with guardrails".
@@ -117,7 +118,11 @@ export function Inputs({
   const withGuardrails = flexible ? ", with guardrails adjusting it each year" : "";
   const thenSpend = flexible ? "then adjusted by the guardrails" : "raised with inflation";
   const beforeTax = extras.tax > 0 ? " before tax" : "";
-  const onTop = earlyIncome ? " on top of the income you start with" : "";
+  const onTop = hasIncome ? " on top of income that lasts" : "";
+  const ruleTitle = (percent: 3 | 4, withdrawal: FirstWithdrawal | null) =>
+    withdrawal && withdrawal.year > 1
+      ? `Withdraw ${percent}% a year of what your savings grow to by year ${withdrawal.year}, when you first draw on them. It comes on top of income that lasts, and ${flexible ? "the guardrails adjust it each year" : "rises with inflation"}.`
+      : `Withdraw ${percent}% a year (${currency(Math.round(values.portfolio * (percent / 100)))}${beforeTax} in year 1)${onTop}, ${thenSpend}.`;
   const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
     {
       id: "success",
@@ -135,7 +140,7 @@ export function Inputs({
       note: "Conservative, built for 40+ years",
       value: shortcuts.rule3,
       unavailable: null,
-      title: `Withdraw 3% a year (${currency(Math.round(values.portfolio * 0.03))}${beforeTax} in year 1)${onTop}, ${thenSpend}.`
+      title: ruleTitle(3, benchmarks.rule3Withdrawal)
     },
     {
       id: "rule4",
@@ -143,7 +148,7 @@ export function Inputs({
       note: "The classic 30-year guideline",
       value: shortcuts.rule4,
       unavailable: null,
-      title: `Withdraw 4% a year (${currency(Math.round(values.portfolio * 0.04))}${beforeTax} in year 1)${onTop}, ${thenSpend}.`
+      title: ruleTitle(4, benchmarks.rule4Withdrawal)
     },
     {
       id: "preserve",
@@ -170,6 +175,13 @@ export function Inputs({
         : `The highest ${budget} that lasts all ${values.years} years under steady returns${withGuardrails}.`
     }
   ];
+  // What the rate measures, when it isn't simply year 1's withdrawals.
+  const rateNotes = firstWithdrawal
+    ? [
+        ...(firstWithdrawal.year > 1 ? [`From year ${firstWithdrawal.year}, when you first draw on your savings.`] : []),
+        ...(firstWithdrawal.leavesOut ? ["Leaves out income that stops."] : [])
+      ]
+    : [];
   const spendInput = inputConfig("spend");
   const floorSpend = Math.round(values.spend * (1 - maxCut / 100));
   const cutFill = ((maxCut - maxCutInput.min) / (maxCutInput.max - maxCutInput.min)) * 100;
@@ -302,9 +314,10 @@ export function Inputs({
           <div className="rate-head">
             <h3 className="block-title">Withdrawal rate</h3>
             <span className="rate-value">
-              {initialWithdrawalRate.toFixed(2)}%<small>/yr</small>
+              {formatRate(initialWithdrawalRate)}<small>/yr</small>
             </span>
           </div>
+          {rateNotes.length > 0 && <p className="field-hint">{rateNotes.join(" ")}</p>}
 
           <div className="gauge" aria-hidden="true">
             <span className={`gauge-max align-${align(maxAt)}`} style={{ left: `${maxAt}%` }}>

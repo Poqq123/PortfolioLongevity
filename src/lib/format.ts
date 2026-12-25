@@ -28,6 +28,11 @@ export function formatSuccess(rate: number): string {
   return `${percent}%`;
 }
 
+/** A withdrawal rate: "4.80%". It can be endless, when one-off costs use the savings up before they're first needed. */
+export function formatRate(rate: number): string {
+  return Number.isFinite(rate) ? `${rate.toFixed(2)}%` : "over 100%";
+}
+
 export type Tone = "good" | "warn" | "crit";
 
 /**
@@ -47,7 +52,7 @@ const NEAR_LIMIT = 0.9;
 interface SpendPosition {
   /** Share of simulated markets that last the whole horizon, from 0 to 1. */
   successRate: number;
-  /** The first year's spending as a percentage of the portfolio. */
+  /** The first year of withdrawals as a percentage of the savings, or 0 when income covers the spending. */
   withdrawalRate: number;
   spend: number;
   maxSustainableSpend: number;
@@ -67,6 +72,7 @@ export function spendGuidance(position: SpendPosition): { tone: Tone; text: stri
   let place = "At or below the 3% rule.";
   // Compare dollars, not rounded rates: even $1 over the max runs out before the horizon.
   if (spend > maxSustainableSpend) place = `Above the max sustainable rate${context}.`;
+  else if (withdrawalRate === 0) place = "Your income covers all of it.";
   else if (withdrawalRate > 4.05) place = "Above the 4% rule.";
   else if (spend > NEAR_LIMIT * maxSustainableSpend) place = `Close to the max sustainable rate${context}.`;
   else if (withdrawalRate > 3.05) place = "Within the 4% rule.";

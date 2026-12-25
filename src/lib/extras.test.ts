@@ -230,6 +230,75 @@ describe("income", () => {
   });
 });
 
+describe("a plan that starts before the last paycheck", () => {
+  // Three more years of work, then Social Security from year 8.
+  const values = { portfolio: 1_200_000, spend: 6_500, rate: 7, volatility: 11, inflation: 3, years: 35 };
+  const pay = (monthly: number, to: number | null, from = 1): Income => ({ name: "Pay", monthly, from, to, rises: true });
+  const security: Income = { name: "Social Security", monthly: 3_000, from: 8, to: null, rises: true };
+  const plan = (...incomes: Income[]): Extras => ({ ...noExtras, incomes });
+  const working = plan(pay(9_000, 3), security);
+
+  it("measures the withdrawal rate when pay stops, against what the savings have grown to", () => {
+    const limits = calculateBenchmarks(values, "steady", null, working);
+    const { rows } = project(values, "steady", null, working);
+    expect(limits.firstWithdrawal?.year).toBe(4);
+    expect(limits.firstWithdrawal?.leavesOut).toBe(false);
+    expect(limits.initialWithdrawalRate).toBeCloseTo((rows[4].withdrawn.nominal / rows[4].startBalance.nominal) * 100, 9);
+    expect(limits.initialWithdrawalRate).toBeCloseTo(5.42, 2);
+    // The rate doesn't depend on the market scenario or the spending rule, as in a plan without income.
+    const elsewhere = calculateBenchmarks(values, "stagflation", { maxCut: 20 }, working);
+    expect(elsewhere.firstWithdrawal).toEqual(limits.firstWithdrawal);
+    expect(elsewhere.standard4PercentSpend).toBe(limits.standard4PercentSpend);
+  });
+
+  it("starts the 4% and 3% rules then too, so they last", () => {
+    for (const extras of [working, { ...working, tax: 15 }, { ...working, fee: 1, costs: [{ name: "", amount: 60_000, year: 2 }] }]) {
+      const limits = calculateBenchmarks(values, "steady", null, extras);
+      for (const [percent, spend, withdrawal] of [
+        [4, limits.standard4PercentSpend, limits.rule4Withdrawal],
+        [3, limits.conservative3PercentSpend, limits.rule3Withdrawal]
+      ] as const) {
+        const share = (amount: number) => {
+          const { startBalance, withdrawn } = project({ ...values, spend: amount }, "steady", null, extras).rows[4];
+          return (withdrawn.nominal / startBalance.nominal) * 100;
+        };
+        expect(withdrawal?.year).toBe(4);
+        expect(share(spend)).toBeLessThanOrEqual(percent);
+        expect(share(spend + 1)).toBeGreaterThan(percent);
+        expect(project({ ...values, spend }, "steady", null, extras).fullyFunded).toBe(true);
+      }
+    }
+    // They used to add three years of pay to their spending for good, $13,000 a month here, and ran out in year 14.
+    expect(calculateBenchmarks(values, "steady", null, working).standard4PercentSpend).toBe(4_985);
+  });
+
+  it("leaves out income that stops, unless something takes its place", () => {
+    const partTime = calculateBenchmarks(values, "steady", null, plan(pay(2_000, 5), security));
+    expect(partTime.firstWithdrawal).toEqual({ year: 1, rate: 6.5, leavesOut: true });
+    expect(partTime.standard4PercentSpend).toBe(4_000);
+    const taken = calculateBenchmarks(values, "steady", null, plan(pay(3_000, 7), security));
+    expect(taken.firstWithdrawal).toMatchObject({ year: 1, leavesOut: false });
+    expect(taken.initialWithdrawalRate).toBeCloseTo(3.5, 10);
+    expect(taken.standard4PercentSpend).toBe(7_000);
+  });
+
+  it("has no withdrawal rate when income covers everything, and the rules spend on top of it", () => {
+    const covered = calculateBenchmarks(values, "steady", null, plan(pay(9_000, null)));
+    expect(covered.firstWithdrawal).toBeNull();
+    expect(covered.initialWithdrawalRate).toBe(0);
+    expect(covered.standard4PercentSpend).toBe(13_000);
+    expect(covered.rule4Withdrawal?.rate).toBeCloseTo(4, 10);
+  });
+
+  it("says so when a one-off cost uses the savings up before they're needed", () => {
+    const sunk = { ...plan(pay(9_000, 3)), costs: [{ name: "", amount: 2_000_000, year: 2 }] };
+    const limits = calculateBenchmarks(values, "steady", null, sunk);
+    expect(limits.firstWithdrawal).toEqual({ year: 4, rate: Infinity, leavesOut: false });
+    expect(limits.standard4PercentSpend).toBe(0);
+    expect(limits.rule4Withdrawal).toBeNull();
+  });
+});
+
 describe("later spending and one-off costs", () => {
   const cost = (amount: number, year: number, name = ""): OneOffCost => ({ name, amount, year });
   const less: Extras = { ...noExtras, change: { percent: -20, from: 21 } };

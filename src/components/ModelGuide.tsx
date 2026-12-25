@@ -116,7 +116,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Income</dt>
               <dd>
-                Money from outside your portfolio, such as Social Security, a pension or part-time work, in the years you choose. It pays for your spending first, so you withdraw less, and anything over your spending is invested. Income that <b>rises with inflation</b> is in today’s dollars; a fixed pension pays the same number of dollars every year, so it buys less over time. The 4% and 3% rules set what year 1 takes <b>out of your portfolio</b>, on top of any income you already have then. Income that starts later lowers their withdrawals just as it lowers yours. If your savings run out, the plan counts as failed even though the income carries on, and the summary says how much of your spending it still covers.
+                Money from outside your portfolio, such as pay from work, Social Security or a pension, in the years you choose. It pays for your spending first, so you withdraw less, and anything over your spending is invested. Income that <b>rises with inflation</b> is in today’s dollars; a fixed pension pays the same number of dollars every year, so it buys less over time. If your savings run out, the plan counts as failed even though the income carries on, and the summary says how much of your spending it still covers.
+              </dd>
+              <dt>Withdrawal rate</dt>
+              <dd>
+                What your savings pay in a year, as a percentage of what you have. It’s measured in the <b>first year you draw on them</b>. If you’re still working, that’s the year your pay stops covering your spending, and it’s a share of what your savings have grown to by then with steady returns. It counts only income that’s there for the rest of the plan: income that stops, or starts later, still lowers your withdrawals in the years you have it, but it doesn’t lower the rate. The 4% and 3% rules are measured the same way, so they set what comes <b>out of your savings</b>, on top of the income that lasts.
               </dd>
               <dt>Tax rate</dt>
               <dd>
@@ -147,7 +151,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Three projections side by side</dt>
               <dd>
-                The simulator runs three monthly cash-flow projections with the same return, inflation and market scenario: <b>your plan</b>, the <b>4% rule</b> (<code>0.04 × portfolio ÷ 12</code> in year 1) and the <b>3% rule</b> (<code>0.03 × portfolio ÷ 12</code> in year 1).
+                The simulator runs three monthly cash-flow projections with the same return, inflation and market scenario: <b>your plan</b>, the <b>4% rule</b> (<code>0.04 × portfolio ÷ 12</code> in year 1) and the <b>3% rule</b> (<code>0.03 × portfolio ÷ 12</code> in year 1). Income adds to what the rules spend, as described below.
               </dd>
               <dt>Annual fee</dt>
               <dd>
@@ -155,7 +159,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Income</dt>
               <dd>
-                Each month withdraws <code>spending − income</code>, and a negative withdrawal is added to the balance. Income steps up at the start of each year if it rises with inflation. Every simulated market gets the same income. A path’s highest sustainable spend is then the lowest, over every month, of the portfolio plus the present value of income so far, divided by the present value of $1 a month so far. With <b>guardrails</b>, the withdrawal rate is spending divided by the balance <b>plus what your remaining income is worth today</b> at your market return, so planned income doesn’t trigger a raise in the year it starts.
+                Each month withdraws <code>spending − income</code>, and a negative withdrawal is added to the balance. Income steps up at the start of each year if it rises with inflation. Every simulated market gets the same income. A path’s highest sustainable spend is then the lowest, over every month, of the portfolio plus the present value of income so far, divided by the present value of $1 a month so far. The rules spend <code>(rate × portfolio ÷ 12 + L) × (1 − t)</code>, where <code>L</code> is the lasting income: the least you have in any year of the plan. If that’s no more than year 1’s income after tax, the rules look to the first year <code>y</code> that income doesn’t cover, and spend the most whose withdrawals then, counting only income that lasts from year <code>y</code>, are 4% (or 3%) of the balance at the start of year <code>y</code> with steady returns. With <b>guardrails</b>, the withdrawal rate is spending divided by the balance <b>plus what your remaining income is worth today</b> at your market return, so planned income doesn’t trigger a raise in the year it starts.
               </dd>
               <dt>Tax rate</dt>
               <dd>

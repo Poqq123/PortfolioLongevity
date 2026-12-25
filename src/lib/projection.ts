@@ -1,4 +1,4 @@
-import { buildCashFlow, drawFor, firstYearIncome, type CashFlow } from "./cashflow";
+import { buildCashFlow, drawFor, firstYearIncome, lastingIncome, type CashFlow } from "./cashflow";
 import { EXTRA_URL_KEYS, feeKeeps, hasCashFlow, noExtras, parseExtras, returnAfterFee, taxKeeps, writeExtras, type Extras } from "./extras";
 
 export const inputs = [
@@ -234,16 +234,33 @@ export interface YearPoint {
   depletedMonth: number | null;
 }
 
+/** When a plan first draws on the portfolio, and how much of it that takes. */
+export interface FirstWithdrawal {
+  /** The first plan year that income doesn't cover. */
+  year: number;
+  /**
+   * What the portfolio has to pay in a year from then on, in percent of what it holds by then with steady returns.
+   * Only income that lasts for the rest of the plan counts, since the portfolio takes over from the rest.
+   */
+  rate: number;
+  /** Whether some of that year's income stops later, so the rate leaves it out. */
+  leavesOut: boolean;
+}
+
 export interface Benchmarks {
-  /** What year 1 takes out of the portfolio, after income, in percent of it. */
+  /** The plan's first withdrawal, or null when income covers all of its spending. */
+  firstWithdrawal: FirstWithdrawal | null;
+  /** The rate of that withdrawal, or 0 without one. */
   initialWithdrawalRate: number;
   /** The same rate at the max sustainable spend. */
   maxWithdrawalRate: number;
   /** The yearly return after inflation and fees, in percent. */
   realReturnRate: number;
-  /** Monthly spending that withdraws 4% (or 3%) of the portfolio in year 1, on top of any income by then. */
+  /** Monthly spending whose first withdrawal is 4% (or 3%) of the portfolio a year. */
   standard4PercentSpend: number;
   conservative3PercentSpend: number;
+  rule4Withdrawal: FirstWithdrawal | null;
+  rule3Withdrawal: FirstWithdrawal | null;
   /**
    * The highest monthly spend that lasts the whole horizon: exact under steady returns, whole
    * dollars under a stress scenario. Round it down, never up, before spending it.
@@ -274,9 +291,52 @@ export function highestSpend(works: (monthlySpend: number) => boolean, upper: nu
   return low;
 }
 
-/** The monthly spend a withdrawal rule starts from: its share of the portfolio plus the income year 1 already has, after tax. */
-function ruleSpend(portfolio: number, percent: 3 | 4, extras: Extras): number {
-  return ((portfolio * (percent / 100)) / 12 + firstYearIncome(extras)) * taxKeeps(extras.tax);
+/**
+ * The first withdrawal at any monthly spend. Returns are steady whatever the scenario and spending is fixed, so a rate
+ * means the same thing in all of them.
+ */
+function firstWithdrawals(values: PlanInputs, extras: Extras): (monthlySpend: number) => FirstWithdrawal | null {
+  const { portfolio, years } = values;
+  const market = scenarioMarket(values, "steady", extras);
+  const { priceLevel, flow } = market;
+  const keeps = taxKeeps(extras.tax);
+
+  return monthlySpend => {
+    for (let year = 1; year <= years; year++) {
+      const price = priceLevel[(year - 1) * 12];
+      const due = monthlySpend * price * (flow ? flow.share[year - 1] : 1);
+      const income = flow ? flow.income[year - 1] : 0;
+      // Less than a cent is rounding, not a withdrawal.
+      if (drawFor(due, income, keeps) < 0.01) continue;
+
+      let balance = portfolio;
+      if (year > 1) {
+        const balances = new Float64Array(year);
+        runWithdrawals({ portfolio, spend: monthlySpend, years: year - 1 }, market, { balances });
+        balance = balances[year - 1];
+      }
+      const lasting = lastingIncome(extras, year, years, price);
+      return {
+        year,
+        // One-off costs can use the money up before it's first needed for spending.
+        rate: balance > 0 ? (drawFor(due, lasting, keeps) * 12 / balance) * 100 : Infinity,
+        leavesOut: income - lasting >= 0.01
+      };
+    }
+    return null;
+  };
+}
+
+/** The monthly spend a withdrawal rule starts from: the most whose first withdrawal is `percent` of the portfolio a year. */
+function ruleSpend(values: PlanInputs, percent: 3 | 4, extras: Extras): number {
+  const { portfolio, years } = values;
+  const keeps = taxKeeps(extras.tax);
+  const first = firstWithdrawals(values, extras);
+  const fromYearOne = ((portfolio * (percent / 100)) / 12 + lastingIncome(extras, 1, years, 1)) * keeps;
+  if (first(fromYearOne)?.year === 1) return fromYearOne;
+  // Income covers that in year 1, as pay from work does, so the rule waits for the first year it doesn't. Spending
+  // more than year 1's income would draw on the portfolio at once, for more than the rule allows.
+  return highestSpend(monthlySpend => (first(monthlySpend)?.rate ?? 0) <= percent, firstYearIncome(extras) * keeps);
 }
 
 export function calculateBenchmarks(
@@ -289,13 +349,12 @@ export function calculateBenchmarks(
   const rate = returnAfterFee(values.rate, extras.fee);
   const r = rate / 100;
   const g = inflation / 100;
-  const income = firstYearIncome(extras);
-  const withdrawalRate = (monthlySpend: number) =>
-    portfolio > 0 ? (Math.max(0, drawFor(monthlySpend, income, taxKeeps(extras.tax))) * 12 / portfolio) * 100 : 0;
+  const first = firstWithdrawals(values, extras);
+  const firstWithdrawal = first(spend);
   const realReturnRate = ((1 + r) / (1 + g) - 1) * 100;
 
-  const standard4PercentSpend = ruleSpend(portfolio, 4, extras);
-  const conservative3PercentSpend = ruleSpend(portfolio, 3, extras);
+  const standard4PercentSpend = ruleSpend(values, 4, extras);
+  const conservative3PercentSpend = ruleSpend(values, 3, extras);
 
   const monthlyRate = (1 + r) ** (1 / 12) - 1;
   const cashFlowFactor = Math.abs(r) < 1e-9 ? 12 : r / monthlyRate;
@@ -321,6 +380,7 @@ export function calculateBenchmarks(
   // fails both tests, which bounds the search.
   if (scenario !== "steady" || guardrails || hasCashFlow(extras)) {
     const run = (monthlySpend: number) => project({ ...values, spend: monthlySpend }, scenario, guardrails, extras);
+    const income = firstYearIncome(extras);
     maxSustainableSpend = highestSpend(monthlySpend => run(monthlySpend).fullyFunded, portfolio + income);
     capitalPreservingSpend = highestSpend(
       monthlySpend => run(monthlySpend).rows[years].balance.real >= portfolio,
@@ -329,11 +389,14 @@ export function calculateBenchmarks(
   }
 
   return {
-    initialWithdrawalRate: withdrawalRate(spend),
-    maxWithdrawalRate: withdrawalRate(maxSustainableSpend),
+    firstWithdrawal,
+    initialWithdrawalRate: firstWithdrawal?.rate ?? 0,
+    maxWithdrawalRate: first(maxSustainableSpend)?.rate ?? 0,
     realReturnRate,
     standard4PercentSpend,
     conservative3PercentSpend,
+    rule4Withdrawal: first(standard4PercentSpend),
+    rule3Withdrawal: first(conservative3PercentSpend),
     maxSustainableSpend,
     capitalPreservingSpend,
     spendDeltaToSustainable: maxSustainableSpend - spend
@@ -635,8 +698,8 @@ export function projectRuleComparison(
   guardrails: Guardrails | null = null,
   extras: Extras = noExtras
 ): RuleComparisonProjections {
-  const rule4MonthlySpend = ruleSpend(values.portfolio, 4, extras);
-  const rule3MonthlySpend = ruleSpend(values.portfolio, 3, extras);
+  const rule4MonthlySpend = ruleSpend(values, 4, extras);
+  const rule3MonthlySpend = ruleSpend(values, 3, extras);
   return {
     custom: project(values, scenario, guardrails, extras),
     rule4: project({ ...values, spend: rule4MonthlySpend }, scenario, guardrails, extras),

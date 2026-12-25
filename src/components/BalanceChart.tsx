@@ -434,7 +434,7 @@ export function BalanceChart({
           </div>
         )}
       </div>
-      <div className="x-caption">Years in retirement</div>
+      <div className="x-caption">Years from today</div>
     </div>
   );
 }

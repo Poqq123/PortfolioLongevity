@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { Dices, ShieldCheck, TrendingDown } from "lucide-react";
-import { compactMoney, currency, type Basis, type ScenarioDefinition } from "../lib/projection";
-import { formatSpan, formatSuccess, isFullHorizon, successVerdict } from "../lib/format";
+import { compactMoney, currency, type Basis, type FirstWithdrawal, type ScenarioDefinition } from "../lib/projection";
+import { formatRate, formatSpan, formatSuccess, isFullHorizon, successVerdict } from "../lib/format";
 import { toneIcon } from "./toneIcon";
 
 interface StrategySummary {
@@ -33,7 +33,8 @@ interface Props {
   scenario: ScenarioDefinition;
   /** Funded months under steady returns; null when the steady scenario is already showing. */
   baselineFundedMonths: number | null;
-  withdrawalRate: number;
+  /** When the plan first draws on the savings, or null when income covers all of its spending. */
+  withdrawal: FirstWithdrawal | null;
   /** The optional parts of the plan that are on, as short phrases. */
   extras: string[];
   /** Whether spending changes partway through, so the guardrails' floor isn't one amount. */
@@ -57,7 +58,7 @@ export function Outlook({
   basis,
   scenario,
   baselineFundedMonths,
-  withdrawalRate,
+  withdrawal,
   extras,
   changesLater,
   incomeAfter,
@@ -87,7 +88,14 @@ export function Outlook({
   const scenarioActive = scenario.key !== "steady";
   const market = scenarioActive ? `in the ${scenario.shortLabel.toLowerCase()} scenario` : "with steady returns";
   const rule = guardrails ? (scenarioActive ? " with guardrails" : " and guardrails") : "";
-  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo${guardrails ? " to start" : ""} (${withdrawalRate.toFixed(2)}%${extras.length > 0 ? " of your savings in year 1" : " a year"}) ${market}${rule}`;
+  const share = withdrawal === null
+    ? "all paid by your income"
+    : `${formatRate(withdrawal.rate)} ` +
+      (withdrawal.year > 1
+        ? `of your savings in year ${withdrawal.year}, when you first draw on them`
+        : extras.length > 0 ? "of your savings in year 1" : "a year") +
+      (withdrawal.leavesOut ? ", leaving out income that stops" : "");
+  const spendPhrase = `At ${currency(plan.monthlySpend)}/mo${guardrails ? " to start" : ""} (${share}) ${market}${rule}`;
   const summary = plan.fullyFunded
     ? `${spendPhrase}, your portfolio covers all ${horizonYears} years and ends with ${compactMoney(plan.endingBalance)} in ${dollars}. The 4% rule would finish with ${compactMoney(rule4.endingBalance)}, the 3% rule with ${compactMoney(rule3.endingBalance)}.`
     : `${spendPhrase}, the money runs out ${formatSpan(horizonMonths - plan.fundedMonths)} before your ${horizonYears}-year horizon. The 4% rule (${currency(Math.round(rule4.monthlySpend))}/mo) lasts ${lasts(rule4)}; the 3% rule (${currency(Math.round(rule3.monthlySpend))}/mo) lasts ${lasts(rule3)}.`;

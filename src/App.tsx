@@ -209,7 +209,7 @@ export default function App() {
       key: "custom",
       name: "Your plan",
       monthlySpend: values.spend,
-      rate: benchmarks.initialWithdrawalRate,
+      withdrawal: benchmarks.firstWithdrawal,
       fundedMonths,
       endingBalance: endingBalance(rows),
       successRate: planRun.successRate
@@ -218,7 +218,7 @@ export default function App() {
       key: "rule4",
       name: "4% rule",
       monthlySpend: rule4MonthlySpend,
-      rate: 4,
+      withdrawal: benchmarks.rule4Withdrawal,
       fundedMonths: rule4.fundedMonths,
       endingBalance: endingBalance(rule4.rows),
       successRate: ruleSuccess.rule4
@@ -227,7 +227,7 @@ export default function App() {
       key: "rule3",
       name: "3% rule",
       monthlySpend: rule3MonthlySpend,
-      rate: 3,
+      withdrawal: benchmarks.rule3Withdrawal,
       fundedMonths: rule3.fundedMonths,
       endingBalance: endingBalance(rule3.rows),
       successRate: ruleSuccess.rule3
@@ -381,7 +381,7 @@ export default function App() {
               basis={basis}
               scenario={activeScenario}
               baselineFundedMonths={scenario === "steady" ? null : baselineProjection.fundedMonths}
-              withdrawalRate={benchmarks.initialWithdrawalRate}
+              withdrawal={benchmarks.firstWithdrawal}
               extras={describeExtras(extras)}
               incomeAfter={incomeAfter}
               changesLater={extras.change !== null}

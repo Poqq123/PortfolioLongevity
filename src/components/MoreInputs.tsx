@@ -80,7 +80,7 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
         <div className="field flows">
           <h3 className="block-title">Income</h3>
           <p className="field-hint">
-            Social Security, a pension, rent or part-time work. It pays for your spending first, and anything over that is invested. Enter it before tax.
+            Pay from work, Social Security, a pension or rent. It pays for your spending first, and anything over that is invested. Enter it before tax.
           </p>
           {extras.incomes.map((income, index) => {
             const { monthly, from, to, rises } = income;

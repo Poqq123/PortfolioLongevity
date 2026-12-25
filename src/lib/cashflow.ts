@@ -33,6 +33,22 @@ export function firstYearIncome(extras: Extras): number {
 }
 
 /**
+ * The income there is in every year from this one to the last, each month, before tax and in this year's dollars. Income
+ * that stops, or that starts later, counts only as far as something else takes its place.
+ */
+export function lastingIncome({ incomes }: Extras, year: number, years: number, price: number): number {
+  let least = Infinity;
+  for (let later = year; later <= years; later++) {
+    let coming = 0;
+    for (const income of incomes) {
+      if (paysIn(income, later)) coming += income.rises ? income.monthly * price : income.monthly;
+    }
+    least = Math.min(least, coming);
+  }
+  return least;
+}
+
+/**
  * What the portfolio has to pay in a month with `due` to spend after tax and `income` coming in before it.
  * A shortfall is withdrawn with the tax on top. Below zero, the income left after tax and spending is invested.
  */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSuccess, spendGuidance, successVerdict } from "./format";
+import { formatRate, formatSuccess, spendGuidance, successVerdict } from "./format";
 
 describe("success verdict", () => {
   it("reads 90% or more as low risk, 75–89% as some risk and below 75% as high risk", () => {
@@ -40,6 +40,12 @@ describe("spend guidance", () => {
         expect(tone).toBe(successVerdict(successRate).tone);
       }
     }
+  });
+
+  it("doesn't measure spending that income covers against the rules", () => {
+    expect(spendGuidance({ ...base, withdrawalRate: 0 }).text).toMatch(/^Your income covers all of it\. Lasts all 60 years/);
+    expect(spendGuidance({ ...base, withdrawalRate: 0, spend: 12_001 }).text).toMatch(/^Above the max sustainable rate\./);
+    expect([formatRate(0), formatRate(4.7996), formatRate(Infinity)]).toEqual(["0.00%", "4.80%", "over 100%"]);
   });
 
   it("names the limit's scenario once spending passes it by a dollar", () => {
