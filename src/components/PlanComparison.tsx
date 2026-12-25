@@ -46,7 +46,7 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
           <p className="card-sub">
             {apart.length > 0
               ? `Every plan faces the same ${paths.toLocaleString("en-US")} ${sameModel ? "simulated markets" : "random draws, each in its own market model"}. The lower rows show only what’s different.`
-              : "These are the same plan so far. Change anything under Your assumptions to see what it does."}
+              : "These are the same plan so far. Change anything under Your plan to see what it does."}
           </p>
         </div>
       </div>

@@ -109,10 +109,10 @@ const flows = (items: readonly MonthlyFlow[], describe: (item: MonthlyFlow, age:
 
 /** Everything that sets a plan's odds, as it reads in a table. */
 const SETUP: readonly { label: string; read: (plan: OddsPlan) => string }[] = [
-  { label: "Starting portfolio", read: money("portfolio") },
-  { label: "Monthly spend", read: money("spend") },
+  { label: "Savings", read: money("portfolio") },
+  { label: "Monthly spending", read: money("spend") },
   {
-    label: "Time horizon",
+    label: "Years to plan for",
     read: ({ values: { years }, ages }) => (ages ? `${years} years, to ${ages.you + years}` : `${years} years`)
   },
   { label: "Your age", read: ({ ages }) => (ages ? String(ages.you) : "Not set") },
@@ -120,7 +120,7 @@ const SETUP: readonly { label: string; read: (plan: OddsPlan) => string }[] = [
   { label: "Market return", read: percent("rate") },
   { label: "Volatility", read: percent("volatility") },
   { label: "Inflation", read: percent("inflation") },
-  { label: "Market scenario", read: ({ scenario }) => scenarios.find(({ key }) => key === scenario)?.shortLabel ?? scenario },
+  { label: "Stress test", read: ({ scenario }) => scenarios.find(({ key }) => key === scenario)?.shortLabel ?? scenario },
   { label: "Market model", read: ({ model }) => modelDefinition(model).label },
   { label: "Spending rule", read: ({ flexible, maxCut }) => (flexible ? `Guardrails, cuts up to ${maxCut}%` : "Fixed") },
   { label: "Income", read: ({ extras, ages }) => flows(extras.incomes, describePay, ages?.you ?? null) },

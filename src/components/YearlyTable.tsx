@@ -30,21 +30,21 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis, age }: Pr
         <thead>
           <tr>
             <th scope="col">{age === null ? "Year" : "Your age"}</th>
-            <th scope="col">Spend / mo</th>
+            <th scope="col">Spending / mo</th>
             {hasIncome && <th scope="col">Income</th>}
             {hasCosts && <th scope="col">Other costs</th>}
             {hasTax && <th scope="col">Taxes</th>}
             <th scope="col">Growth</th>
             <th scope="col">Withdrawn</th>
             <th scope="col">
-              <span className="th-key"><i className="key key-custom" aria-hidden="true" />Your balance</span>
+              Your balance
             </th>
             <th scope="col" className="col-chance" title="The share of simulated markets in which your money lasts to the end of the year">Chance it lasts</th>
             <th scope="col">
-              <span className="th-key"><i className="key key-rule4" aria-hidden="true" />4% rule</span>
+              4% rule
             </th>
             <th scope="col">
-              <span className="th-key"><i className="key key-rule3" aria-hidden="true" />3% rule</span>
+              3% rule
             </th>
           </tr>
         </thead>

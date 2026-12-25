@@ -6,8 +6,8 @@ import { isMarketModel, ORIGINAL_MODEL, type MarketModel } from "./models";
 export const inputs = [
   {
     key: "portfolio",
-    label: "Starting portfolio",
-    hint: "Invested savings you’ll draw from.",
+    label: "Savings",
+    hint: "Everything you have invested that you’ll draw from.",
     min: 100_000,
     max: 10_000_000,
     step: 10_000,
@@ -17,7 +17,7 @@ export const inputs = [
   },
   {
     key: "spend",
-    label: "Monthly spend",
+    label: "Monthly spending",
     hint: "What you spend each month in year 1. It rises with inflation every year.",
     // Wide enough that the 3% rule on the smallest portfolio and the max sustainable spend on the
     // largest (at default returns) both fit, so the spend shortcuts never fall outside it.
@@ -63,7 +63,7 @@ export const inputs = [
   },
   {
     key: "years",
-    label: "Time horizon",
+    label: "Years to plan for",
     hint: "How many years the money needs to last.",
     min: 10,
     max: 80,
@@ -92,8 +92,8 @@ export const scenarios: readonly ScenarioDefinition[] = [
   {
     key: "steady",
     label: "Steady returns",
-    shortLabel: "Steady",
-    summary: "No rough start added. Your line on the chart earns the same return every year; the simulated markets swing around it."
+    shortLabel: "None",
+    summary: "No rough start added."
   },
   {
     key: "early_bear",
@@ -158,6 +158,8 @@ export const currency = (amount: number) => amount.toLocaleString("en-US", {
 export const compactMoney = (amount: number, digits = 2) => amount.toLocaleString("en-US", {
   style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: digits
 });
+/** An amount in as few characters as still says enough: "$1.8M", "$933K". */
+export const shortMoney = (amount: number) => compactMoney(amount, amount < 1_000_000 ? 0 : 1);
 
 export function formatInput(key: InputKey, value: number) {
   if (key === "portfolio" || key === "spend") return currency(value);

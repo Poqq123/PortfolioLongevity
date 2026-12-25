@@ -53,14 +53,14 @@ export function HandoffNote({ handoff: { filled, missing, adjusted, incomes, age
         {filled.includes("spend") && incomes.length > 0 && (
           <p>
             Your income came along: {allOf.format(incomes.map(income => describePay(income, age)))}. These amounts are what you keep after
-            tax, and monthly spend already includes your other taxes, so leave the tax rate at 0%. Any other income in
-            your BracketWise plan is already taken off monthly spend.
+            tax, and monthly spending already includes your other taxes, so leave the tax rate at 0%. Any other income in
+            your BracketWise plan is already taken off monthly spending.
           </p>
         )}
         {filled.includes("spend") && incomes.length === 0 && (
           <p>
-            Monthly spend is what leaves your savings in year 1. Taxes are already added and the income you have then is
-            already taken off, so don’t enter either one again under <b>Income</b> or <b>Costs, taxes and fees</b>. Income that
+            Monthly spending is what leaves your savings in year 1. Taxes are already added and the income you have then is
+            already taken off, so don’t add either one again. Income that
             starts later, such as Social Security, isn’t counted yet: add what you’d keep of it after tax, with the{" "}
             {age === null ? "year" : "age"} it starts.
           </p>

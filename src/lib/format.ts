@@ -39,6 +39,16 @@ export function lastsUntil(fundedMonths: number, horizonYears: number, age: numb
   return isFullHorizon(fundedMonths, horizonYears) ? `to ${age + horizonYears}+` : `to ${age + Math.floor(fundedMonths / 12)}`;
 }
 
+/** The answer in one sentence: "Your money lasts to 92 and beyond", or without an age "Your money lasts about 24 years". */
+export function headline(fundedMonths: number, horizonYears: number, age: number | null): string {
+  const full = isFullHorizon(fundedMonths, horizonYears);
+  const years = full ? horizonYears : Math.floor(fundedMonths / 12);
+  if (fundedMonths <= 0) return "Your money runs out right away";
+  if (years === 0) return `Your money lasts about ${fundedMonths} ${fundedMonths === 1 ? "month" : "months"}`;
+  if (age !== null) return full ? `Your money lasts to ${age + years} and beyond` : `Your money lasts to about ${age + years}`;
+  return full ? `Your money lasts ${years} years and beyond` : `Your money lasts about ${years} ${years === 1 ? "year" : "years"}`;
+}
+
 /** A success rate (0–1) as a whole percentage that never rounds to a certainty: "84%", ">99%", "<1%". */
 export function formatSuccess(rate: number): string {
   if (rate >= 1) return "100%";

@@ -88,7 +88,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
             <dl className="guide-list">
               <dt>How long your money lasts</dt>
               <dd>
-                The big number is how long your savings last in at least <b>9 of every 10</b> simulated markets, so it leaves room for bad years. The bar under it adds how long they last in 3 of 4 and in half of them. A plus sign means they outlast your horizon. The summary below describes the same plan with <b>steady returns</b>, where every year earns exactly your market return. Real markets swing, so that one usually looks better than you should count on.
+                The sentence at the top is how long your savings last in at least <b>9 of every 10</b> simulated markets, so it leaves room for bad years. “And beyond” means they outlast the years you’re planning for. <b>The odds in detail</b> adds how long they last in 3 of 4 and in half of the markets, and how the same plan does with <b>steady returns</b>, where every year earns exactly your market return. Real markets swing, so that one usually looks better than you should count on.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
@@ -98,15 +98,15 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 Add <b>your age</b> and the whole plan goes by it: Social Security from 67, health insurance until 65. If you change it later, everything stays at the age you planned it for. The page then also shows the <b>chance your money lasts as long as you live</b>. Most people don’t live to the end of a long horizon, so this is often higher than the success rate, which needs the money to last to the very end. With a <b>partner’s age</b>, it has to last as long as either of you lives. It goes by the average American’s lifespan, and people with savings tend to live longer, so lean on the success rate if you expect a long life.
               </dd>
-              <dt><i className="key key-custom" aria-hidden="true" />Your plan (blue line)</dt>
+              <dt>Monthly spending</dt>
               <dd>
-                Your own monthly spending from the inputs. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power. With guardrails on, it can also be cut or raised, as described below.
+                What you spend each month. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power. With guardrails on, it can also be cut or raised, as described below.
               </dd>
-              <dt><i className="key key-rule4" aria-hidden="true" />Standard 4% rule (teal line)</dt>
+              <dt>Standard 4% rule</dt>
               <dd>
                 A popular rule of thumb from the Trinity Study: withdraw <b>4%</b> of your starting portfolio in year 1 ($10,000/month on a $3M portfolio), then raise that amount with inflation each year. Historically it funded most 30-year retirements.
               </dd>
-              <dt><i className="key key-rule3" aria-hidden="true" />Conservative 3% rule (gold line)</dt>
+              <dt>Conservative 3% rule</dt>
               <dd>
                 A safer benchmark for long retirements (40–60+ years) and early retirees. Withdraw <b>3%</b> in year 1 ($7,500/month on a $3M portfolio) and adjust for inflation, leaving more invested to compound and ride out crashes.
               </dd>
@@ -116,15 +116,15 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Max sustainable spend and keeping buying power</dt>
               <dd>
-                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon if returns arrive steadily. <b>Keep buying power</b> spends only the after-inflation gains, so with steady returns your starting portfolio never shrinks in real terms. With a market scenario selected, both are worked out for that scenario, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way. Both follow one fixed path through the markets, so when returns swing they run out far more often. Each shortcut shows its success rate in the simulated markets. With guardrails on, every shortcut is worked out with them.
+                <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon if returns arrive steadily. <b>Keep buying power</b> spends only the after-inflation gains, so with steady returns your starting portfolio never shrinks in real terms. With a stress test on, both are worked out for it, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way. Both follow one fixed path through the markets, so when returns swing they run out far more often. Each shortcut shows its success rate in the simulated markets. With guardrails on, every shortcut is worked out with them.
               </dd>
-              <dt>90% success</dt>
+              <dt>Most you can spend (90% success)</dt>
               <dd>
                 The highest monthly budget that lasts your whole horizon in at least <b>9 of every 10</b> simulated markets. It allows for good and bad years, so it usually sits well below max sustainable, and it shifts a little with each <b>New draw</b>.
               </dd>
               <dt>Ways to reach 90%</dt>
               <dd>
-                When your plan falls short of 90%, the page works out the <b>smallest change of each kind</b> that gets it there: spending less, starting with more savings, working longer, or cutting back after bad markets with guardrails. Working longer means pay you’ve entered carries on for more years. If you haven’t entered any, or that’s never enough, it means earning what your other income doesn’t cover from the year you’d first draw on your savings, so they’re left to grow. Pick one and it’s filled in under <b>Your assumptions</b>, so the whole page shows the changed plan. Pick it again to take it out. Each one is worked out by itself, so doing some of each takes less of any one.
+                When your plan falls short of 90%, the page works out the <b>smallest change of each kind</b> that gets it there: spending less, starting with more savings, working longer, or cutting back after bad markets with guardrails. Working longer means pay you’ve entered carries on for more years. If you haven’t entered any, or that’s never enough, it means earning what your other income doesn’t cover from the year you’d first draw on your savings, so they’re left to grow. Pick one and it’s filled in under <b>Your plan</b>, so the whole page shows the changed plan. Pick it again to take it out. Each one is worked out by itself, so doing some of each takes less of any one.
               </dd>
               <dt>Stocks in your mix</dt>
               <dd>
@@ -132,7 +132,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Market model</dt>
               <dd>
-                How the simulated markets are made. <b>Inflation that varies</b>, the one we recommend, draws random returns and lets inflation run above or below yours for years at a time, as much as it has since 1947. <b>Real history, reshuffled</b> strings together real years from 1928 to 2025 in random order, so crashes and inflation come the way they did, but it leans on one country that did unusually well. <b>Steady inflation</b> keeps inflation at exactly your number every year. All three keep your market return and volatility. They change the simulated markets, not the steady lines on the chart. Plans and links from before there was a choice stay on steady inflation, so their numbers don’t change until you pick another.
+                How the simulated markets are made. <b>Inflation that varies</b>, the one we recommend, draws random returns and lets inflation run above or below yours for years at a time, as much as it has since 1947. <b>Real history, reshuffled</b> strings together real years from 1928 to 2025 in random order, so crashes and inflation come the way they did, but it leans on one country that did unusually well. <b>Steady inflation</b> keeps inflation at exactly your number every year. All three keep your market return and volatility. They change the simulated markets, not the year-by-year table, where every year earns the same. Plans and links from before there was a choice stay on steady inflation, so their numbers don’t change until you pick another.
               </dd>
               <dt>Checking if you’re on track</dt>
               <dd>
@@ -144,11 +144,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Annual fee</dt>
               <dd>
-                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Costs, taxes and fees</b> in the inputs.
+                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Taxes and fees</b>.
               </dd>
               <dt>Income</dt>
               <dd>
-                Money from outside your portfolio, such as pay from work, Social Security or a pension, in the years you choose. It pays for your spending first, so you withdraw less, and anything over your spending is invested. Income that <b>rises with inflation</b> is in today’s dollars; a fixed pension pays the same number of dollars every year, so it buys less over time. If your savings run out, the plan counts as failed even though the income carries on, and the summary says how much of your spending it still covers.
+                Money from outside your portfolio, such as pay from work, Social Security or a pension, in the years you choose. It pays for your spending first, so you withdraw less, and anything over your spending is invested. Income that <b>rises with inflation</b> is in today’s dollars; a fixed pension pays the same number of dollars every year, so it buys less over time. If your savings run out, the plan counts as failed even though the income carries on, and the sentence at the top says how much of your spending it still covers.
               </dd>
               <dt>Withdrawal rate</dt>
               <dd>
@@ -162,21 +162,21 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 What you pay every month in only some years, on top of your monthly spend: a mortgage that ends, health insurance until Medicare, or care late in life. Leave them out of your monthly spend. One that <b>rises with inflation</b> is in today’s dollars; one that doesn’t, like most mortgages, stays the same number of dollars, so it weighs less every year. Guardrails and later spending don’t change them. The withdrawal rate includes the regular costs you have in the first year you draw on your savings, and so do the 4% and 3% rules, which leaves them less to spend. Costs that start after that are added when they come.
               </dd>
-              <dt>Later spending and one-off costs</dt>
+              <dt>Spending changes later and one-off costs</dt>
               <dd>
                 <b>Later spending</b> moves your spending up or down by a percentage from a year you choose, for the rest of the plan. <b>One-off costs</b> are paid once, at the start of their year, on top of your monthly spend. Both are in today’s dollars, so they grow with inflation until then. The 4% and 3% rules get the same changes and the same costs. With guardrails on, the deepest cut is measured from what you’ve planned for each year.
               </dd>
               <dt>Guardrails (flexible spending)</dt>
               <dd>
-                With <b>Guardrails</b> on, your spending responds to the markets instead of only rising with inflation. Once a year it compares your <b>withdrawal rate</b> (a year’s spending divided by what’s left) with where it started. If the rate has climbed more than 20% above its start, spending drops 10%; if it has fallen more than 20% below, spending rises 10%. After a year in which the markets lost money, the next inflation raise is skipped. The <b>deepest cut</b> sets a floor: spending never falls further than that below where it started, in today’s dollars. The success rate then counts the markets where the money lasts with spending at or above that floor, and the summary says how often the guardrails trim your spending and how often they cut it all the way to the floor. Being willing to cut usually lets you start higher at the same success rate.
+                With <b>Guardrails</b> on, your spending responds to the markets instead of only rising with inflation. Once a year it compares your <b>withdrawal rate</b> (a year’s spending divided by what’s left) with where it started. If the rate has climbed more than 20% above its start, spending drops 10%; if it has fallen more than 20% below, spending rises 10%. After a year in which the markets lost money, the next inflation raise is skipped. The <b>deepest cut</b> sets a floor: spending never falls further than that below where it started, in today’s dollars. The success rate then counts the markets where the money lasts with spending at or above that floor, and <b>The odds in detail</b> says how often the guardrails trim your spending and how often they cut it all the way to the floor. Being willing to cut usually lets you start higher at the same success rate.
               </dd>
-              <dt>Sequence-of-returns risk (market scenarios)</dt>
+              <dt>Sequence-of-returns risk (stress tests)</dt>
               <dd>
                 Even if markets average 8% a year over the long run, a crash in <b>years 1–2</b> hurts far more than one later on. Selling while prices are down permanently reduces the shares left to recover.
               </dd>
-              <dt><i className="key key-band" aria-hidden="true" />Volatility, success rate and the shaded band</dt>
+              <dt>Volatility, success rate and the chart</dt>
               <dd>
-                Real markets don’t return the same amount every year. <b>Volatility</b> is how far yearly returns typically swing from the average. The simulator replays your plan through <b>1,000 random markets</b> with that volatility. The <b>success rate</b> is the share of them in which the money lasts your whole horizon. The badge at the top of your results reads <b>low risk</b> at 90% or more, <b>some risk</b> at 75–89% and <b>high risk</b> below 75%. On the chart, the shaded band covers the middle 80% of those balances each year, and the dotted line is the median. When the luckiest markets push the top of the band past the chart, it’s cut off so the lines stay readable; point at the chart to see the full range. Use <b>New draw</b> to try a different set of random markets.
+                Real markets don’t return the same amount every year. <b>Volatility</b> is how far yearly returns typically swing from the average. The simulator replays your plan through <b>1,000 random markets</b> with that volatility. The <b>success rate</b> is the share of them in which the money lasts your whole horizon. The badge at the top of your results reads <b>low risk</b> at 90% or more, <b>some risk</b> at 75–89% and <b>high risk</b> below 75%. On the chart, the line is the <b>typical</b> market: half do better and half do worse. The shaded area holds 8 of 10 markets each year, between a <b>good</b> one that only 1 in 10 beats and a <b>poor</b> one that 9 in 10 beat. When the good end climbs far above the line, it’s cut off so the line stays readable; point at the chart to see every amount. Use <b>New draw</b> to try a different set of random markets.
               </dd>
             </dl>
           ) : (
@@ -185,9 +185,9 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 Each month the balance grows by the monthly equivalent of the annual return, <code>(1 + r)^(1/12) − 1</code>. Your spending is withdrawn at the end of each month.
               </dd>
-              <dt>Three projections side by side</dt>
+              <dt>Three projections in the yearly table</dt>
               <dd>
-                The simulator runs three monthly cash-flow projections with the same return, inflation and market scenario: <b>your plan</b>, the <b>4% rule</b> (<code>0.04 × portfolio ÷ 12</code> in year 1) and the <b>3% rule</b> (<code>0.03 × portfolio ÷ 12</code> in year 1). Income adds to what the rules spend, as described below.
+                The simulator runs three monthly cash-flow projections with the same return, inflation and stress test: <b>your plan</b>, the <b>4% rule</b> (<code>0.04 × portfolio ÷ 12</code> in year 1) and the <b>3% rule</b> (<code>0.03 × portfolio ÷ 12</code> in year 1). Income adds to what the rules spend, as described below.
               </dd>
               <dt>Annual fee</dt>
               <dd>
@@ -219,7 +219,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Success rate and percentile band</dt>
               <dd>
-                Each of the 1,000 paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+                Each of the 1,000 paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The chart’s shaded area runs from the 10th to the 90th percentile balance in each year, and the line is the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
               </dd>
               <dt>If markets earn less</dt>
               <dd>

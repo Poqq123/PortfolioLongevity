@@ -97,7 +97,7 @@ export function TrackCheck({ plan: { name, savedAt, settings }, current, onOpen,
           <FieldNote id="track-balance-note" text={noteFor("balance")} />
         </div>
         <div className="field">
-          <label htmlFor="track-spend">Monthly spend now</label>
+          <label htmlFor="track-spend">Monthly spending now</label>
           <ValueBox
             {...spendInput}
             {...box("spend")}
@@ -107,7 +107,7 @@ export function TrackCheck({ plan: { name, savedAt, settings }, current, onOpen,
             clamp={next => clampWhole(next, spendInput)}
             onChange={setSpent}
             onClear={() => setSpent(null)}
-            label="Monthly spend now"
+            label="Monthly spending now"
           />
           <p className="field-hint" id="track-spend-hint">
             {spent === null || spent === planned ? "What the plan has you spending by now. Change it if you spend more or less." : `The plan has ${currency(planned)} by now.`}
@@ -155,7 +155,7 @@ export function TrackCheck({ plan: { name, savedAt, settings }, current, onOpen,
         />
       )}
       {scenario && (
-        <p className="track-foot">Leaves out the {scenario.shortLabel} scenario this plan was saved with, since that tries a bad start.</p>
+        <p className="track-foot">Leaves out the {scenario.shortLabel} stress test this plan was saved with, since that tries a bad start.</p>
       )}
     </section>
   );

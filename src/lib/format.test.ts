@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRate, formatSuccess, spendGuidance, successVerdict } from "./format";
+import { formatRate, formatSuccess, headline, spendGuidance, successVerdict } from "./format";
 
 describe("success verdict", () => {
   it("reads 90% or more as low risk, 75–89% as some risk and below 75% as high risk", () => {
@@ -52,5 +52,21 @@ describe("spend guidance", () => {
     const context = " in the Early crash scenario";
     expect(spendGuidance({ ...base, spend: 12_001, context }).text).toMatch(/^Above the max sustainable rate in the Early crash scenario\./);
     expect(spendGuidance({ ...base, spend: 12_000, context }).text).toMatch(/^Close to the max sustainable rate in the Early crash scenario\./);
+  });
+});
+
+describe("headline", () => {
+  it("says how long the money lasts, in ages once there's one", () => {
+    expect(headline(360, 30, 62)).toBe("Your money lasts to 92 and beyond");
+    expect(headline(269, 30, 62)).toBe("Your money lasts to about 84");
+    expect(headline(360, 30, null)).toBe("Your money lasts 30 years and beyond");
+    expect(headline(299, 30, null)).toBe("Your money lasts about 24 years");
+    expect(headline(12, 30, null)).toBe("Your money lasts about 1 year");
+  });
+
+  it("stays true for money that hardly lasts at all", () => {
+    expect(headline(11, 30, 62)).toBe("Your money lasts about 11 months");
+    expect(headline(1, 30, null)).toBe("Your money lasts about 1 month");
+    expect(headline(0, 30, 62)).toBe("Your money runs out right away");
   });
 });

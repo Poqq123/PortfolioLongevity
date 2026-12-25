@@ -36,7 +36,7 @@ export function Ways({ plan, fallsShort, draws, trying, onTry, onUndo }: Props) 
   const stress = scenarios.find(({ key }) => key === scenario && key !== "steady");
 
   return (
-    <section className="card ways-card" aria-labelledby="ways-title" aria-busy={!settled}>
+    <section id="ways" className="card ways-card" aria-labelledby="ways-title" aria-busy={!settled}>
       <div className="card-head">
         <div>
           <h2 id="ways-title">Ways to reach 90%</h2>

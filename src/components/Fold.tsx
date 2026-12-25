@@ -3,13 +3,13 @@ import { ChevronDown } from "lucide-react";
 
 interface Props {
   title: string;
-  /** What's set inside, so it can stay folded. */
+  /** What's set or found inside, so it can stay folded. */
   summary: string;
   onToggle?: (open: boolean) => void;
   children: ReactNode;
 }
 
-/** A part of the inputs that's folded away until someone wants it. */
+/** One line that unfolds into the rest. What's inside is only drawn while it's open. */
 export function Fold({ title, summary, onToggle, children }: Props) {
   const [open, setOpen] = useState(false);
   return (
@@ -22,13 +22,11 @@ export function Fold({ title, summary, onToggle, children }: Props) {
       }}
     >
       <summary>
-        <span>
-          <span className="block-title">{title}</span>
-          <span className="more-sub">{summary}</span>
-        </span>
+        <span className="block-title">{title}</span>
+        <span className="more-sub">{summary}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
-      {children}
+      {open && <div className="more-body">{children}</div>}
     </details>
   );
 }

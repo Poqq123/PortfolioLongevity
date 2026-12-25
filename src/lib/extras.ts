@@ -272,6 +272,10 @@ export const describeChange = ({ percent, from }: SpendingChange, age: number | 
 export const describeCost = ({ name, amount, year }: OneOffCost, age: number | null): string =>
   `${name ? `${dollars(amount)} for ${name}` : `a ${dollars(amount)} cost`} ${inYear(year, age)}`;
 
+/** The tax rate and the fee on one line: "12% tax · 0.5% fee". */
+export const describeRates = ({ tax, fee }: Pick<Extras, "tax" | "fee">): string =>
+  [...(tax > 0 ? [`${tax}% tax`] : []), ...(fee > 0 ? [`${fee}% fee`] : [])].join(" · ") || "None";
+
 /** The extras that are on, each as a short phrase: "a 0.5% annual fee". With an age, it says when in ages. */
 export function describeExtras(extras: Extras, age: number | null = null): string[] {
   const parts: string[] = [];

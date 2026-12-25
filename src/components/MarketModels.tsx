@@ -25,7 +25,7 @@ export function MarketModels({ plan, draws, onChange }: Props) {
   return (
     <Fold
       title="Market model"
-      summary={modelDefinition(model).label + (recommended ? " · Recommended" : ` · We recommend “${modelDefinition(RECOMMENDED_MODEL).label}”`)}
+      summary={recommended ? "Recommended" : modelDefinition(model).label}
       onToggle={setOpen}
     >
       <fieldset className="models">

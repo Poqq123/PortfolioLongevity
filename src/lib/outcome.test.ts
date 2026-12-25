@@ -122,10 +122,10 @@ describe("what sets plans apart", () => {
   it("names each input that isn't shared, in every plan", () => {
     const other = change({ spend: 4_000, years: 35 }, { flexible: true, maxCut: 25, scenario: "early_bear", ages: { you: 60, partner: null } });
     expect(differences([plan, other])).toEqual([
-      { label: "Monthly spend", values: ["$3,500", "$4,000"] },
-      { label: "Time horizon", values: ["30 years", "35 years, to 95"] },
+      { label: "Monthly spending", values: ["$3,500", "$4,000"] },
+      { label: "Years to plan for", values: ["30 years", "35 years, to 95"] },
       { label: "Your age", values: ["Not set", "60"] },
-      { label: "Market scenario", values: ["Steady", "Early crash"] },
+      { label: "Stress test", values: ["None", "Early crash"] },
       { label: "Spending rule", values: ["Fixed", "Guardrails, cuts up to 25%"] }
     ]);
   });
