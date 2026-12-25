@@ -3,7 +3,7 @@
   "configurations": [
     {
       "name": "dev",
-      "runtimeExecutable": "/Users/AndyWongGeneral/Library/Application Support/Codex/artifact-sessions/runtime-generations/generation-mtsozv/runtime/bin/node",
+      "runtimeExecutable": "/Users/AndyWongGeneral/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node",
       "runtimeArgs": ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
       "port": 5173
     }
