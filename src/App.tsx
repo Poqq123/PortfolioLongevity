@@ -16,8 +16,9 @@ import { ResultDetails } from "./components/ResultDetails";
 import { SavedPlans } from "./components/SavedPlans";
 import { TrackCheck } from "./components/TrackCheck";
 import { Segmented } from "./components/Segmented";
-import { SpendingLevels } from "./components/SpendingLevels";
+import { SpendingShortcuts } from "./components/SpendingShortcuts";
 import { Ways } from "./components/Ways";
+import { WithdrawalRate } from "./components/WithdrawalRate";
 import type { Ages } from "./lib/ages";
 import { describeExtras, shiftYears, type Extras } from "./lib/extras";
 import {
@@ -467,6 +468,20 @@ export default function App() {
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
             onReset={handleReset}
             models={<MarketModels plan={settings} draws={draws} onChange={setModel} />}
+            shortcuts={
+              <SpendingShortcuts
+                values={values}
+                benchmarks={benchmarks}
+                successSpend={successSpend}
+                odds={shortcutOdds}
+                paths={SIMULATION_PATHS}
+                scenario={activeScenario}
+                flexible={flexible}
+                extras={extras}
+                age={age}
+                onChange={next => setValues(current => ({ ...current, spend: next }))}
+              />
+            }
           />
 
           <div className="results">
@@ -516,19 +531,15 @@ export default function App() {
               <Fold title="Compare with the 4% and 3% rules" summary={`${formatSuccess(ruleRuns.rule4.successRate)} and ${formatSuccess(ruleRuns.rule3.successRate)} success`}>
                 <Comparison rows={strategies} horizonYears={years} age={age} basis={basis} guardrails={guardrails} />
               </Fold>
-              <Fold title="Withdrawal rate and spending levels" summary={`${formatRate(benchmarks.initialWithdrawalRate)} a year`}>
-                <SpendingLevels
+              <Fold title="Withdrawal rate" summary={`${formatRate(benchmarks.initialWithdrawalRate)} a year`}>
+                <WithdrawalRate
                   values={values}
                   benchmarks={benchmarks}
                   successRate={planRun.successRate}
-                  successSpend={successSpend}
-                  odds={shortcutOdds}
-                  paths={SIMULATION_PATHS}
                   scenario={activeScenario}
                   flexible={flexible}
                   extras={extras}
                   age={age}
-                  onChange={next => setValues(current => ({ ...current, spend: next }))}
                 />
               </Fold>
               {lower && (

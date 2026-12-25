@@ -37,6 +37,8 @@ interface Props {
   onReset: () => void;
   /** The choice of market model. */
   models: ReactNode;
+  /** Monthly amounts to pick from, under the spending rule. */
+  shortcuts: ReactNode;
 }
 
 const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
@@ -65,7 +67,8 @@ export function Inputs({
   onMaxCutChange,
   onChange,
   onReset,
-  models
+  models,
+  shortcuts
 }: Props) {
   // Why a box doesn't show what was typed into it, until that input changes or is edited again.
   const [notice, setNotice] = useState<(BoxNotice & { key: InputKey | keyof Ages }) | null>(null);
@@ -338,6 +341,7 @@ export function Inputs({
                 </div>
               </div>
             )}
+            {shortcuts}
           </div>
         </Fold>
       </div>
