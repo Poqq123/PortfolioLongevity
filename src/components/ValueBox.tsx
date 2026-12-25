@@ -3,8 +3,15 @@ import { flushSync } from "react-dom";
 import { TriangleAlert } from "lucide-react";
 import { parseAmount, type AmountKind } from "../lib/projection";
 
+/** Why a box doesn't show what was typed, and the value it shows instead. */
+export interface BoxNotice {
+  text: string;
+  value: number | null;
+}
+
 interface Props {
-  value: number;
+  /** Null while an optional box is empty. */
+  value: number | null;
   /** What the box reads when it isn't being typed in. */
   format: (value: number) => string;
   kind: AmountKind;
@@ -16,25 +23,30 @@ interface Props {
   /** Fits a number that was read onto the range and its steps. */
   clamp: (value: number) => number;
   onChange: (value: number) => void;
+  /** Set for a box that can be left empty: runs when what's in it is deleted. */
+  onClear?: () => void;
   /** Says why the box doesn't show what was typed, or null once there's nothing to explain. */
-  onNotice: (notice: { text: string; value: number } | null) => void;
+  onNotice: (notice: BoxNotice | null) => void;
   label: string;
+  /** What an empty box reads. */
+  placeholder?: string;
   describedBy?: string;
   id?: string;
 }
 
 /** A box that shows a formatted amount and takes a typed one: "$1.5M", "7.5%", "30 years". */
-export function ValueBox({ value, format, kind, min, max, low, high, clamp, onChange, onNotice, label, describedBy, id }: Props) {
+export function ValueBox({ value, format, kind, min, max, low, high, clamp, onChange, onClear, onNotice, label, placeholder, describedBy, id }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelEdit = useRef(false);
   const focusingClick = useRef(false);
 
   const commit = () => {
+    if (!cancelEdit.current && draft?.trim() === "" && value !== null) onClear?.();
     if (!cancelEdit.current && draft !== null && draft.trim() !== "") {
       const typed = `“${draft.trim()}”`;
       const parsed = parseAmount(kind, draft);
       if (parsed === null) {
-        onNotice({ value, text: `Couldn’t read ${typed}, so this is still ${format(value)}.` });
+        onNotice({ value, text: `Couldn’t read ${typed}, so this is still ${value === null ? "empty" : format(value)}.` });
       } else {
         const next = clamp(parsed);
         onChange(next);
@@ -57,12 +69,13 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       aria-label={label}
       aria-describedby={describedBy}
       title={`Type an exact value between ${low} and ${high}`}
-      value={draft ?? format(value)}
+      placeholder={placeholder}
+      value={draft ?? (value === null ? "" : format(value))}
       onFocus={event => {
         // Swap the formatted text for the raw number, then select it so typing replaces it.
         const field = event.currentTarget;
         onNotice(null);
-        flushSync(() => setDraft(String(value)));
+        flushSync(() => setDraft(value === null ? "" : String(value)));
         field.select();
       }}
       onMouseDown={event => {

@@ -10,10 +10,12 @@ import { HandoffNote } from "./components/HandoffNote";
 import { SavedPlans } from "./components/SavedPlans";
 import { Segmented } from "./components/Segmented";
 import { toneIcon } from "./components/toneIcon";
-import { describeExtras, type Extras } from "./lib/extras";
+import { lifetimeOdds, lifetimeYears, type Ages } from "./lib/ages";
+import { describeExtras, shiftYears, type Extras } from "./lib/extras";
 import {
   buildUrlSearch,
   calculateBenchmarks,
+  clampInput,
   project,
   projectRuleComparison,
   rowsToCsv,
@@ -30,6 +32,7 @@ import {
   drawNormals,
   hasPathFormula,
   lastsOn,
+  MAX_YEARS,
   oddsByYear,
   randomSeed,
   runSimulation,
@@ -43,7 +46,7 @@ import {
   sustainableSpends
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
-import { formatLasts, formatSuccess, successVerdict } from "./lib/format";
+import { formatSuccess, lastsUntil, successVerdict } from "./lib/format";
 import {
   browserStorage,
   defaultSettings,
@@ -55,6 +58,12 @@ import {
 } from "./lib/storage";
 
 type View = "chart" | "table";
+
+/** The dated parts of a plan, and how old you are in its year 1. */
+interface PlanAtAge {
+  age: number;
+  extras: Extras;
+}
 
 const basisOptions = [
   { value: "real", label: "Today’s dollars", title: "Real: inflation removed, so amounts show today’s buying power" },
@@ -88,14 +97,20 @@ export default function App() {
   const [flexible, setFlexible] = useState(opening.flexible);
   const [maxCut, setMaxCut] = useState<number>(opening.maxCut);
   const [extras, setExtras] = useState<Extras>(opening.extras);
+  const [ages, setAges] = useState<Ages | null>(opening.ages);
+  const age = ages?.you ?? null;
+  // The plan from before your age last changed, with what the new age left out and the age it all runs to, so trying
+  // another age and going back brings back everything. Once an income or a cost is edited, the plan starts from there.
+  const [moved, setMoved] = useState<{ before: PlanAtAge; after: PlanAtAge; over: string[]; end: number } | null>(null);
+  const lastMove = moved && moved.after.extras === extras && moved.after.age === age ? moved : null;
   const guardrails = useMemo<Guardrails | null>(() => (flexible ? { maxCut } : null), [flexible, maxCut]);
   const [view, setView] = useState<View>("chart");
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const settings = useMemo<PlanSettings>(
-    () => ({ values, basis, scenario, seed, flexible, maxCut, extras }),
-    [values, basis, scenario, seed, flexible, maxCut, extras]
+    () => ({ values, basis, scenario, seed, flexible, maxCut, extras, ages }),
+    [values, basis, scenario, seed, flexible, maxCut, extras, ages]
   );
 
   // Keep the address in step with the plan. A plan that arrived after "#" stays there, out of what the
@@ -104,7 +119,7 @@ export default function App() {
   useEffect(() => {
     const plan = handoff && samePlan(settings, opening)
       ? "#" + link.query
-      : buildUrlSearch(values, basis, scenario, seed, guardrails, extras).replace("?", link.isPrivate ? "#" : "?");
+      : buildUrlSearch(values, basis, scenario, seed, guardrails, extras, ages).replace("?", link.isPrivate ? "#" : "?");
     const showPlan = () => window.history.replaceState(null, "", window.location.pathname + plan);
     showPlan();
 
@@ -116,7 +131,7 @@ export default function App() {
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [values, basis, scenario, seed, guardrails, extras, settings, opening, link, handoff]);
+  }, [values, basis, scenario, seed, guardrails, extras, ages, settings, opening, link, handoff]);
 
   // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
   // replace the plan kept from last time.
@@ -170,6 +185,13 @@ export default function App() {
     const unstressed = simulateMarkets(draws, { rate, volatility, inflation, years }, "steady", extras);
     return lastsOn(runSimulation(unstressed, portfolio, spend, { guardrails }), 0.9);
   }, [draws, rate, volatility, inflation, years, scenario, extras, portfolio, spend, guardrails]);
+  // The same markets again, run past the horizon for as long as anyone could live.
+  const lifetime = useMemo(() => {
+    if (!ages) return null;
+    const lifeYears = Math.max(years, lifetimeYears(ages, MAX_YEARS));
+    const life = simulateMarkets(draws, { rate, volatility, inflation, years: lifeYears }, scenario, extras, years);
+    return { odds: lifetimeOdds(runSimulation(life, portfolio, spend, { guardrails }), ages), couple: ages.partner !== null };
+  }, [ages, draws, rate, volatility, inflation, years, scenario, extras, portfolio, spend, guardrails]);
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
   const ruleRuns = useMemo(() => {
     const outcome = (monthlySpend: number) => {
@@ -202,7 +224,7 @@ export default function App() {
     return new Map(amounts.map(amount => [amount, odds(amount)]));
   }, [sustainable, markets, portfolio, guardrails, successSpend, rule3Shortcut, rule4Shortcut, preserveShortcut, maxShortcut]);
 
-  const { fundedMonths, fullyFunded, rows, depletionYear } = projection;
+  const { fundedMonths, fullyFunded, rows } = projection;
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
   const endingBalance = (series: YearPoint[]) => series[series.length - 1].balance[basis];
 
@@ -262,7 +284,7 @@ export default function App() {
   };
 
   const handleDownloadCsv = () => {
-    const csv = rowsToCsv(rows, basis, rule4.rows, rule3.rows, planOdds);
+    const csv = rowsToCsv(rows, basis, rule4.rows, rule3.rows, planOdds, age);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -281,6 +303,21 @@ export default function App() {
     setFlexible(next.flexible);
     setMaxCut(next.maxCut);
     setExtras(next.extras);
+    setAges(next.ages);
+    setMoved(null);
+  };
+
+  // A new age leaves everything at the age it was planned for, so the plan years move instead.
+  const changeAges = (next: Ages | null) => {
+    setAges(next);
+    if (age === null || !next || next.you === age) return;
+    const before = lastMove?.before ?? { age, extras };
+    const { extras: shifted, over } = shiftYears(before.extras, before.age - next.you);
+    setExtras(shifted);
+    // The plan runs to the same age too, or as near as the horizon can get.
+    const end = moved && clampInput("years", moved.end - age) === years ? moved.end : age + years;
+    setValues(current => ({ ...current, years: clampInput("years", end - next.you) }));
+    setMoved({ before, after: { age: next.you, extras: shifted }, over, end });
   };
 
   const handleReset = () => applySettings(defaultSettings);
@@ -338,7 +375,10 @@ export default function App() {
             flexible={flexible}
             maxCut={maxCut}
             extras={extras}
+            ages={ages}
+            over={lastMove?.over ?? []}
             onExtrasChange={setExtras}
+            onAgesChange={changeAges}
             onFlexibleChange={setFlexible}
             onMaxCutChange={setMaxCut}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
@@ -349,7 +389,7 @@ export default function App() {
                 <span className="mini-text">
                   <b>{formatSuccess(planRun.successRate)} success · {verdict.label}</b>
                   <span>
-                    {scenario !== "steady" && `${activeScenario.shortLabel}: `}9 in 10 last {formatLasts(planLasts.most, values.years)}
+                    {scenario !== "steady" && `${activeScenario.shortLabel}: `}9 in 10 last {lastsUntil(planLasts.most, values.years, age)}
                   </span>
                 </span>
                 <span className="mini-cta">
@@ -394,10 +434,12 @@ export default function App() {
 
             <Outlook
               horizonYears={values.years}
+              age={age}
+              lifetime={lifetime}
               basis={basis}
               scenario={activeScenario}
               withdrawal={benchmarks.firstWithdrawal}
-              extras={describeExtras(extras)}
+              extras={describeExtras(extras, age)}
               incomeAfter={incomeAfter}
               changesLater={extras.change !== null}
               plan={{
@@ -443,19 +485,20 @@ export default function App() {
                   band={planBands[basis]}
                   odds={planOdds}
                   basis={basis}
-                  depletionYear={depletionYear}
+                  age={age}
                   customMonthlySpend={values.spend}
                   rule4MonthlySpend={rule4MonthlySpend}
                   rule3MonthlySpend={rule3MonthlySpend}
                 />
               ) : (
-                <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} odds={planOdds} basis={basis} />
+                <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} odds={planOdds} basis={basis} age={age} />
               )}
             </section>
 
             <Comparison
               rows={strategies}
               horizonYears={values.years}
+              age={age}
               basis={basis}
               scenario={activeScenario}
               guardrails={guardrails}

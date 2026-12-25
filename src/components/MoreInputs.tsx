@@ -22,19 +22,25 @@ import {
   type MonthlyFlow,
   type OneOffCost
 } from "../lib/extras";
+import { capitalize } from "../lib/format";
 import { currency, type AmountKind } from "../lib/projection";
 import { Segmented } from "./Segmented";
-import { FieldNote, ValueBox } from "./ValueBox";
+import { FieldNote, ValueBox, type BoxNotice } from "./ValueBox";
 
 interface Props {
   extras: Extras;
   horizonYears: number;
+  /** How old you are in year 1, to go by ages, or null to go by plan years. */
+  age: number | null;
   onChange: (extras: Extras) => void;
 }
 
-type Notice = { key: string; text: string; value: number } | null;
+type Notice = (BoxNotice & { key: string }) | null;
 
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** Social Security pays in full from this age to anyone born since 1960. */
+const FULL_RETIREMENT_AGE = 67;
+/** Around when spending tends to fall off. */
+const SLOWER_AGE = 75;
 
 const laterOptions = [
   { value: "same", label: "Same", title: "Spending keeps its buying power for the whole plan" },
@@ -43,8 +49,8 @@ const laterOptions = [
 ] as const;
 
 /** The optional parts of a plan, folded away until someone wants them. */
-export function MoreInputs({ extras, horizonYears, onChange }: Props) {
-  const inUse = describeExtras(extras);
+export function MoreInputs({ extras, horizonYears, age, onChange }: Props) {
+  const inUse = describeExtras(extras, age);
   const [open, setOpen] = useState(inUse.length > 0);
   // Why a box doesn't show what was typed into it, until that input changes or is edited again.
   const [notice, setNotice] = useState<Notice>(null);
@@ -57,13 +63,19 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
   const changeCost = (index: number, next: Partial<OneOffCost>) =>
     change({ costs: extras.costs.map((cost, i) => (i === index ? { ...cost, ...next } : cost)) });
 
-  // Less spending is where most plans head, so that's what picking a direction starts from: 20% less from year 21,
-  // or the middle of a shorter plan.
+  // Less spending is where most plans head, so that's what picking a direction starts from: 20% less from your
+  // slower years, or without an age in the plan from year 21, or the middle of a shorter plan.
   const { change: later } = extras;
   const direction = later === null ? "same" : later.percent < 0 ? "less" : "more";
   const setLater = (size: number, from: number, to: "less" | "more") =>
     change({ change: cleanChange({ percent: to === "less" ? -size : size, from }) });
-  const startYear = Math.min(21, Math.max(2, Math.round(horizonYears / 2) + 1));
+  const slowerYear = age === null ? 0 : SLOWER_AGE - age + 1;
+  const startYear = slowerYear >= changeYearInput.min && slowerYear <= horizonYears
+    ? slowerYear
+    : Math.min(21, Math.max(changeYearInput.min, Math.round(horizonYears / 2) + 1));
+  const pastEnd = age === null
+    ? `your ${horizonYears}-year horizon, so it doesn’t count yet.`
+    : `your plan ends at ${age + horizonYears}, so it only counts towards the odds over your lifetime.`;
 
   return (
     <details className="more" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
@@ -86,9 +98,13 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
             flows={extras.incomes}
             most={MAX_INCOMES}
             horizonYears={horizonYears}
+            age={age}
+            pastEnd={pastEnd}
             placeholder="Name, such as Pension"
             add="Add income"
-            start={{ name: extras.incomes.length === 0 ? "Social Security" : "", monthly: 0, from: 1, to: null, rises: true }}
+            start={extras.incomes.length === 0
+              ? { name: "Social Security", monthly: 0, from: age === null ? 1 : Math.max(1, FULL_RETIREMENT_AGE - age + 1), to: null, rises: true }
+              : { name: "", monthly: 0, from: 1, to: null, rises: true }}
             noteFor={noteFor}
             onNotice={setNotice}
             onChange={incomes => change({ incomes })}
@@ -106,6 +122,8 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
             flows={extras.bills}
             most={MAX_BILLS}
             horizonYears={horizonYears}
+            age={age}
+            pastEnd={pastEnd}
             placeholder="Name, such as Health insurance"
             add="Add a regular cost"
             start={extras.bills.length === 0
@@ -131,10 +149,10 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
               onNotice={setNotice}
               onName={name => changeCost(index, { name })}
               onRemove={() => change({ costs: extras.costs.filter((_, i) => i !== index) })}
-              late={cost.amount > 0 && cost.year > horizonYears ? `Comes after your ${horizonYears}-year horizon, so it doesn’t count yet.` : null}
+              late={cost.amount > 0 && cost.year > horizonYears ? `Comes after ${pastEnd}` : null}
               boxes={[
                 { key: "amount", label: "Amount", value: cost.amount, kind: "money", range: costInput, set: value => changeCost(index, { amount: value }) },
-                { key: "from", label: "In year", value: cost.year, kind: "years", range: planYearInput, set: value => changeCost(index, { year: value }) }
+                yearBox(age, "in", cost.year, planYearInput, year => changeCost(index, { year }))
               ]}
             />
           ))}
@@ -172,12 +190,12 @@ export function MoreInputs({ extras, horizonYears, onChange }: Props) {
               onNotice={setNotice}
               boxes={[
                 { key: "amount", label: direction === "less" ? "Less by" : "More by", value: Math.abs(later.percent), kind: "percent", range: changeInput[direction], set: value => setLater(value, later.from, direction) },
-                { key: "from", label: "From year", value: later.from, kind: "years", range: changeYearInput, set: value => setLater(Math.abs(later.percent), value, direction) }
+                yearBox(age, "from", later.from, changeYearInput, from => setLater(Math.abs(later.percent), from, direction))
               ]}
             />
           )}
           {later && later.from > horizonYears && (
-            <p className="field-hint">Comes after your {horizonYears}-year horizon, so it doesn’t count yet.</p>
+            <p className="field-hint">Comes after {pastEnd}</p>
           )}
         </div>
 
@@ -217,6 +235,9 @@ interface MonthlyRowsProps {
   /** How many there can be. */
   most: number;
   horizonYears: number;
+  age: number | null;
+  /** Ends the note on one that starts after the horizon. */
+  pastEnd: string;
   placeholder: string;
   /** What the button to add one says, and what a new one starts as. */
   add: string;
@@ -227,7 +248,7 @@ interface MonthlyRowsProps {
 }
 
 /** Monthly amounts that start and stop, income or costs, with a button to add another. */
-function MonthlyRows({ id, kind, flows, most, horizonYears, placeholder, add, start, noteFor, onNotice, onChange }: MonthlyRowsProps) {
+function MonthlyRows({ id, kind, flows, most, horizonYears, age, pastEnd, placeholder, add, start, noteFor, onNotice, onChange }: MonthlyRowsProps) {
   return (
     <>
       {flows.map((flow, index) => {
@@ -244,14 +265,12 @@ function MonthlyRows({ id, kind, flows, most, horizonYears, placeholder, add, st
             onNotice={onNotice}
             onName={next => set({ name: next })}
             onRemove={() => onChange(flows.filter((_, i) => i !== index))}
-            late={monthly > 0 && from > horizonYears ? `Starts after your ${horizonYears}-year horizon, so it doesn’t count yet.` : null}
+            late={monthly > 0 && from > horizonYears ? `Starts after ${pastEnd}` : null}
             boxes={[
               { key: "amount", label: "Per month", value: monthly, kind: "money", range: monthlyInput, set: value => set({ monthly: value }) },
               // Moving the first year past the last one takes the last one along.
-              { key: "from", label: "From year", value: from, kind: "years", range: planYearInput, set: value => set({ from: value, to: to === null ? null : Math.max(value, to) }) },
-              ...(to === null
-                ? []
-                : [{ key: "to", label: "To year", value: to, kind: "years" as const, range: { ...planYearInput, min: from, low: `year ${from}` }, set: (value: number) => set({ to: value }) }])
+              yearBox(age, "from", from, planYearInput, year => set({ from: year, to: to === null ? null : Math.max(year, to) })),
+              ...(to === null ? [] : [yearBox(age, "to", to, { ...planYearInput, min: from }, year => set({ to: year }))])
             ]}
           >
             <div className="flow-checks">
@@ -339,6 +358,28 @@ interface Box {
   kind: AmountKind;
   range: { min: number; max: number; low: string; high: string };
   set: (value: number) => void;
+}
+
+const yearLabels = {
+  years: { from: "From year", to: "To year", in: "In year" },
+  ages: { from: "From age", to: "Until age", in: "At age" }
+} as const;
+
+/**
+ * A box for a plan year. Once your age is known it holds that instead: how old you are as the year starts, or for
+ * the last year of something, how old you are when it stops.
+ */
+function yearBox(age: number | null, end: "from" | "to" | "in", year: number, { min, max }: { min: number; max: number }, set: (year: number) => void): Box {
+  const offset = age === null ? 0 : end === "to" ? age : age - 1;
+  const unit = age === null ? "year" : "age";
+  return {
+    key: end,
+    label: yearLabels[age === null ? "years" : "ages"][end],
+    value: year + offset,
+    kind: "years",
+    range: { min: min + offset, max: max + offset, low: `${unit} ${min + offset}`, high: `${unit} ${max + offset}` },
+    set: value => set(value - offset)
+  };
 }
 
 interface BoxesProps {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { compactMoney, currency, otherCosts, type Basis, type YearPoint } from "../lib/projection";
-import { formatSuccess } from "../lib/format";
+import { capitalize, formatSuccess, inYear } from "../lib/format";
 import type { BalanceBand } from "../lib/simulation";
 
 type SeriesKey = "custom" | "rule4" | "rule3";
@@ -20,12 +20,18 @@ function valueTicks(maximum: number) {
   return Array.from({ length: Math.ceil(safeMax / step) + 1 }, (_, i) => i * step);
 }
 
-/** Year labels on round steps (1, 2, 5, 10, 20 …) so they never crowd. */
-function yearTicks(last: number, maxTicks: number) {
+/** Years to label, on round steps (1, 2, 5, 10, 20 …) so the labels never crowd. With an age, those are round ages. */
+function yearTicks(last: number, maxTicks: number, age: number) {
   const step = [1, 2, 5, 10, 20, 25, 50].find(s => last / s <= maxTicks) ?? Math.ceil(last / maxTicks);
   const ticks: number[] = [];
-  for (let year = 0; year <= last; year += step) ticks.push(year);
+  for (let year = (step - (age % step)) % step; year <= last; year += step) ticks.push(year);
   return ticks;
+}
+
+/** When the money runs out, in years from today, or null if it lasts. */
+function emptyFrom(rows: YearPoint[]): number | null {
+  const row = rows.find(({ depletedMonth }) => depletedMonth !== null);
+  return row ? row.year - 1 + ((row.depletedMonth ?? 1) - 1) / 12 : null;
 }
 
 const crisp = (value: number) => Math.round(value) + 0.5;
@@ -41,7 +47,8 @@ interface Props {
   /** The chance your money lasts to the end of each year, from year 0. */
   odds: readonly number[];
   basis: Basis;
-  depletionYear: number | null;
+  /** How old you are in year 1, or null while the plan goes by years. */
+  age: number | null;
   customMonthlySpend: number;
   rule4MonthlySpend: number;
   rule3MonthlySpend: number;
@@ -55,7 +62,7 @@ export function BalanceChart({
   band,
   odds,
   basis,
-  depletionYear,
+  age,
   customMonthlySpend,
   rule4MonthlySpend,
   rule3MonthlySpend
@@ -92,6 +99,11 @@ export function BalanceChart({
     rule4: rule4Rows.map(row => row.balance[basis]),
     rule3: rule3Rows.map(row => row.balance[basis])
   };
+  const empty: Record<SeriesKey, number | null> = {
+    custom: emptyFrom(rows),
+    rule4: emptyFrom(rule4Rows),
+    rule3: emptyFrom(rule3Rows)
+  };
   const spends: Record<SeriesKey, number> = {
     custom: customMonthlySpend,
     rule4: rule4MonthlySpend,
@@ -123,8 +135,14 @@ export function BalanceChart({
   const bottom = height - 28;
   const x = (year: number) => left + (year / Math.max(1, last)) * (right - left);
   const y = (value: number) => bottom - (value / topTick) * (bottom - top);
-  const toPath = (series: number[]) =>
-    series.map((value, year) => `${year ? "L" : "M"}${x(year).toFixed(2)},${y(value).toFixed(2)}`).join(" ");
+  /** A line through each year's balance. One that runs out reaches zero in that month, not at the end of the year. */
+  const toPath = (series: number[], runsOut: number | null = null) =>
+    series
+      .map((value, year) => {
+        const reachesZero = runsOut !== null && year > runsOut && year - 1 <= runsOut ? `L${x(runsOut).toFixed(2)},${y(0).toFixed(2)} ` : "";
+        return `${reachesZero}${year ? "L" : "M"}${x(year).toFixed(2)},${y(value).toFixed(2)}`;
+      })
+      .join(" ");
   /** A closed shape along the upper edge, then back along the lower edge. */
   const toArea = (upper: number[], lower: number[]) =>
     `${toPath(upper)} ${lower
@@ -132,7 +150,9 @@ export function BalanceChart({
       .reverse()
       .join(" ")} Z`;
 
-  const years = yearTicks(last, width < 420 ? 4 : width < 640 ? 6 : 10);
+  const years = yearTicks(last, width < 420 ? 4 : width < 640 ? 6 : 10, age ?? 0);
+  /** A point on the chart in words. The end of year 8 is "year 8", or with an age the birthday that ends it. */
+  const point = (year: number) => (age === null ? `year ${year}` : `age ${age + year}`);
   const index = active === null ? null : Math.min(last, Math.max(0, active));
   const selected = index ?? last;
 
@@ -154,15 +174,12 @@ export function BalanceChart({
       : null;
 
   const depletion =
-    visible.custom && depletionYear !== null && depletionYear <= last
+    visible.custom && empty.custom !== null
       ? {
-          x: x(depletionYear),
-          y: y(values.custom[depletionYear]),
-          anchor: (x(depletionYear) > right - 120 ? "end" : x(depletionYear) < left + 120 ? "start" : "middle") as
-            | "start"
-            | "middle"
-            | "end"
-        }
+          x: x(empty.custom),
+          anchor: x(empty.custom) > right - 120 ? "end" : x(empty.custom) < left + 120 ? "start" : "middle",
+          text: `Runs out ${inYear(Math.floor(empty.custom) + 1, age)}`
+        } as const
       : null;
 
   const pickYear = (clientX: number, target: SVGSVGElement) => {
@@ -237,7 +254,7 @@ export function BalanceChart({
           aria-valuemin={0}
           aria-valuemax={last}
           aria-valuenow={selected}
-          aria-valuetext={`Year ${selected}: ${shown
+          aria-valuetext={`${selected === 0 ? "Today" : capitalize(point(selected))}: ${shown
             .map(series => `${series.name} ${currency(values[series.key][selected])}`)
             .join(", ")}${
             shownBand
@@ -296,7 +313,7 @@ export function BalanceChart({
 
           {years.map(year => (
             <text key={year} className="tick" x={x(year)} y={bottom + 19} textAnchor="middle">
-              {year}
+              {(age ?? 0) + year}
             </text>
           ))}
 
@@ -308,22 +325,22 @@ export function BalanceChart({
           ) : (
             visible.custom && (
               <path
-                d={`${toPath(values.custom)} L${x(last).toFixed(2)},${bottom} L${left},${bottom} Z`}
+                d={`${toPath(values.custom, empty.custom)} L${x(last).toFixed(2)},${bottom} L${left},${bottom} Z`}
                 fill={`url(#${gradientId})`}
               />
             )
           )}
-          {showBaseline && baseline && <path className="series-line series-baseline" d={toPath(baseline)} />}
+          {showBaseline && baseline && <path className="series-line series-baseline" d={toPath(baseline, emptyFrom(baselineRows ?? []))} />}
           {[...shown].reverse().map(series => (
-            <path key={series.key} className={`series-line series-${series.key}`} d={toPath(values[series.key])} />
+            <path key={series.key} className={`series-line series-${series.key}`} d={toPath(values[series.key], empty[series.key])} />
           ))}
 
           {depletion && (
             <g>
               <line className="depletion-line" x1={crisp(depletion.x)} x2={crisp(depletion.x)} y1={top + 14} y2={bottom} />
-              <circle className="depletion-dot" cx={depletion.x} cy={depletion.y} r={5} />
+              <circle className="depletion-dot" cx={depletion.x} cy={bottom} r={5} />
               <text className="depletion-label" x={depletion.x} y={top + 6} textAnchor={depletion.anchor}>
-                Runs out in year {depletionYear}
+                {depletion.text}
               </text>
             </g>
           )}
@@ -344,7 +361,7 @@ export function BalanceChart({
           ))}
           {bandEnd !== null && (
             <text className="end-label band-end" x={right + 10} y={top + 4}>
-              <title>{`Top of the simulated range (90th percentile) in year ${last}: ${currency(bandEnd)}, above the chart`}</title>
+              <title>{`Top of the simulated range (90th percentile) ${age === null ? "in" : "at"} ${point(last)}: ${currency(bandEnd)}, above the chart`}</title>
               ↑ {compactMoney(bandEnd, 1)}
             </text>
           )}
@@ -368,9 +385,11 @@ export function BalanceChart({
         {index !== null && activeRow && (
           <div className="chart-tooltip" style={{ left: tooltipLeft, top }} aria-hidden="true">
             <div className="tooltip-title">
-              <span>{index === 0 ? "Start" : `Year ${index}`}</span>
+              <span>{age !== null ? `Age ${age + index}` : index === 0 ? "Start" : `Year ${index}`}</span>
               {visible.custom && activeRow.depletedMonth !== null && (
-                <span className="tooltip-flag">Runs out · mo {activeRow.depletedMonth}</span>
+                <span className="tooltip-flag">
+                  {age === null ? `Runs out · mo ${activeRow.depletedMonth}` : `Ran out at ${age + index - 1}`}
+                </span>
               )}
             </div>
             <div className="tooltip-rows">
@@ -410,6 +429,7 @@ export function BalanceChart({
                 <span>
                   Lasts this long in <b>{formatSuccess(odds[index] ?? 0)}</b> of simulations
                 </span>
+                {age !== null && <span className="tooltip-when">In the year before:</span>}
                 {activeRow.income[basis] > 0 && (
                   <span>
                     Income <b>{currency(activeRow.income[basis])}</b>
@@ -441,7 +461,7 @@ export function BalanceChart({
           </div>
         )}
       </div>
-      <div className="x-caption">Years from today</div>
+      <div className="x-caption">{age === null ? "Years from today" : "Your age"}</div>
     </div>
   );
 }

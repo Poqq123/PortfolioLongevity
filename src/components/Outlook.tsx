@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { Dices, ShieldCheck, TrendingDown } from "lucide-react";
 import { compactMoney, currency, type Basis, type FirstWithdrawal, type ScenarioDefinition } from "../lib/projection";
-import { formatLasts, formatRate, formatSpan, formatSuccess, isFullHorizon, successVerdict } from "../lib/format";
+import { formatLasts, formatRate, formatSpan, formatSuccess, inYear, isFullHorizon, lastsUntil, successVerdict } from "../lib/format";
 import { toneIcon } from "./toneIcon";
 
 /** How a strategy does on the scenario's single fixed path through the markets. */
@@ -32,6 +32,10 @@ interface GuardrailSummary {
 
 interface Props {
   horizonYears: number;
+  /** How old you are in year 1, or null while the plan goes by years. */
+  age: number | null;
+  /** The chance the money lasts as long as the people it's for, and whether that's two of them. Null without ages. */
+  lifetime: { odds: number; couple: boolean } | null;
   basis: Basis;
   scenario: ScenarioDefinition;
   /** When the plan first draws on the savings, or null when income covers all of its spending. */
@@ -56,6 +60,8 @@ const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 export function Outlook({
   horizonYears,
+  age,
+  lifetime,
   basis,
   scenario,
   withdrawal,
@@ -93,14 +99,14 @@ export function Outlook({
     ? "all paid by your income"
     : `${formatRate(withdrawal.rate)} ` +
       (withdrawal.year > 1
-        ? `of your savings in year ${withdrawal.year}, when you first draw on them`
-        : extras.length > 0 ? "of your savings in year 1" : "a year") +
+        ? `of your savings ${inYear(withdrawal.year, age)}, when you first draw on them`
+        : extras.length > 0 ? `of your savings ${inYear(1, age)}` : "a year") +
       (withdrawal.hasBills ? ", including regular costs" : "") +
       (withdrawal.leavesOut ? ", leaving out income that stops" : "");
   const spendPhrase = `At ${currency(plan.monthlySpend)}/mo${guardrails ? " to start" : ""} (${share}) ${market}`;
   const summary = plan.fullyFunded
     ? `${spendPhrase}, your portfolio covers all ${horizonYears} years and ends with ${compactMoney(plan.endingBalance)} in ${dollars}. The 4% rule would finish with ${compactMoney(rule4.endingBalance)}, the 3% rule with ${compactMoney(rule3.endingBalance)}.`
-    : `${spendPhrase}, the money runs out ${plan.fundedMonths > 0 ? `after ${formatSpan(plan.fundedMonths)}` : "right away"}. The 4% rule (${currency(Math.round(rule4.monthlySpend))}/mo) lasts ${lasts(rule4)}; the 3% rule (${currency(Math.round(rule3.monthlySpend))}/mo) lasts ${lasts(rule3)}.`;
+    : `${spendPhrase}, the money runs out ${plan.fundedMonths > 0 ? `after ${formatSpan(plan.fundedMonths)}${age === null ? "" : `, when you’re ${age + Math.floor(plan.fundedMonths / 12)}`}` : "right away"}. The 4% rule (${currency(Math.round(rule4.monthlySpend))}/mo) lasts ${lasts(rule4)}; the 3% rule (${currency(Math.round(rule3.monthlySpend))}/mo) lasts ${lasts(rule3)}.`;
 
   // What flexibility costs: how often the guardrails trim spending in the simulations, and how often all the way.
   let guardrailNote = "";
@@ -181,6 +187,7 @@ export function Outlook({
               )}
             </p>
             <p className="figure-caption">
+              {age !== null && (lastsAll ? `to ${age + horizonYears} or beyond, ` : `until you’re ${age + years}, `)}
               in at least 9 of 10 simulated markets
               {scenarioActive && `, with the ${scenario.shortLabel.toLowerCase()} scenario`}
               {guardrails && (scenarioActive ? " and guardrails" : ", with guardrails")}
@@ -190,7 +197,9 @@ export function Outlook({
           <div className="figure-block">
             <p className="odds" aria-live="polite" aria-atomic="true">
               <b className="odds-figure">{formatSuccess(simulation.successRate)}</b>
-              <span className="odds-label">of simulations last the full {horizonYears} years</span>
+              <span className="odds-label">
+                of simulations last {age === null ? `the full ${horizonYears} years` : `until you’re ${age + horizonYears}`}
+              </span>
             </p>
             <p className="figure-caption">
               <span>
@@ -216,17 +225,24 @@ export function Outlook({
             ))}
           </div>
           <div className="runway-scale" aria-hidden="true">
-            <span>Today</span>
-            <span>{horizonYears}-year horizon</span>
+            <span>{age === null ? "Today" : `Age ${age}`}</span>
+            <span>{age === null ? `${horizonYears}-year horizon` : `Age ${age + horizonYears}`}</span>
           </div>
           {!lastsAll && (
             <ul className="runway-odds" aria-label="How long the money lasts in the simulated markets">
-              <li><i className="odds-most" aria-hidden="true" />9 in 10 last <b>{formatLasts(most, horizonYears)}</b></li>
-              <li><i className="odds-many" aria-hidden="true" />3 in 4 last <b>{formatLasts(many, horizonYears)}</b></li>
-              <li><i className="odds-half" aria-hidden="true" />Half last <b>{formatLasts(half, horizonYears)}</b></li>
+              <li><i className="odds-most" aria-hidden="true" />9 in 10 last <b>{lastsUntil(most, horizonYears, age)}</b></li>
+              <li><i className="odds-many" aria-hidden="true" />3 in 4 last <b>{lastsUntil(many, horizonYears, age)}</b></li>
+              <li><i className="odds-half" aria-hidden="true" />Half last <b>{lastsUntil(half, horizonYears, age)}</b></li>
             </ul>
           )}
         </div>
+
+        {lifetime && (
+          <p className="lifetime" title="Weighs every simulated market by how long people your age live, from Social Security’s 2023 life table">
+            <b>{formatSuccess(lifetime.odds)}</b>
+            <span>chance it lasts as long as {lifetime.couple ? "either of you lives" : "you live"}, at average lifespans</span>
+          </p>
+        )}
 
         <p className="outlook-summary">{summary}{incomeNote}{guardrailNote}{extrasNote}</p>
       </div>

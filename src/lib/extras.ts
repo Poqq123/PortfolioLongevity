@@ -1,3 +1,5 @@
+import { duringYears, fromYear, inYear } from "./format";
+
 /**
  * The optional parts of a plan, on top of the main inputs. Every one of them starts off, and a plan with
  * all of them off gives exactly the results it did before they existed.
@@ -66,9 +68,9 @@ export const changeInput = {
   more: { min: 1, max: 100, low: "1%", high: "100%" }
 } as const;
 /** Year 1 is the monthly spend itself, so a change comes later. */
-export const changeYearInput = { min: 2, max: 80, low: "year 2", high: "year 80" } as const;
+export const changeYearInput = { min: 2, max: 80 } as const;
 /** Plan years an income or a cost can start or stop in: up to the longest horizon. */
-export const planYearInput = { min: 1, max: 80, low: "year 1", high: "year 80" } as const;
+export const planYearInput = { min: 1, max: 80 } as const;
 
 export const feeInput = { min: 0, max: 3, step: 0.05, low: "0%", high: "3%" } as const;
 
@@ -126,6 +128,36 @@ export function cleanChange({ percent, from }: SpendingChange): SpendingChange |
   if (!Number.isFinite(percent) || Math.round(percent) === 0) return null;
   const size = clampWhole(Math.abs(percent), percent < 0 ? changeInput.less : changeInput.more);
   return { percent: percent < 0 ? -size : size, from: clampWhole(from, changeYearInput) };
+}
+
+/**
+ * Moves everything a plan has dated by this many years, for when someone's age changes but the ages things happen at
+ * don't. What's already going on in year 1 still is. What would be over before the plan starts is left out, and named.
+ */
+export function shiftYears(extras: Extras, by: number): { extras: Extras; over: string[] } {
+  if (by === 0) return { extras, over: [] };
+  const over: string[] = [];
+  const flows = (items: MonthlyFlow[], unnamed: string) =>
+    items.flatMap(flow => {
+      const to = flow.to === null ? null : flow.to + by;
+      if (to === null || to >= 1) return [cleanFlow({ ...flow, from: flow.from === 1 ? 1 : flow.from + by, to })];
+      if (flow.monthly > 0) over.push(cleanLabel(flow.name) || unnamed);
+      return [];
+    });
+  const incomes = flows(extras.incomes, "an income");
+  const bills = flows(extras.bills, "a regular cost");
+  const costs = extras.costs.flatMap(cost => {
+    if (cost.year + by >= 1) return [cleanCost({ ...cost, year: cost.year + by })];
+    if (cost.amount > 0) over.push(cleanLabel(cost.name) || "a one-off cost");
+    return [];
+  });
+  let { change } = extras;
+  if (change) {
+    const from = change.from + by;
+    if (from < changeYearInput.min) over.push("the later change in spending");
+    change = from < changeYearInput.min ? null : cleanChange({ ...change, from });
+  }
+  return { extras: { ...extras, incomes, bills, change, costs }, over };
 }
 
 /** Whether anything besides steady spending moves money, so the plain formulas no longer cover the plan. */
@@ -220,43 +252,44 @@ export function sameExtras(a: Extras, b: Extras): boolean {
 
 const dollars = (amount: number) => amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-/** The years a monthly amount is paid in: "from year 21", "in years 1–12". */
-const describeYears = ({ from, to }: MonthlyFlow) =>
-  to === null ? `from year ${from}` : from === to ? `in year ${from}` : `in years ${from}–${to}`;
+/** When a monthly amount is paid: "from year 21", "in years 1–12", or the same in ages for someone this old in year 1. */
+const describeYears = ({ from, to }: MonthlyFlow, age: number | null) =>
+  to === null ? fromYear(from, age) : from === to ? inYear(from, age) : duringYears(from, to, age);
 
-/** One income in words: "$4,000/mo of Social Security from year 21". */
-export const describeIncome = (income: Income): string =>
-  `${dollars(income.monthly)}/mo of ${income.name || "income"} ${describeYears(income)}`;
+const describePay = (income: Income, age: number | null): string =>
+  `${dollars(income.monthly)}/mo of ${income.name || "income"} ${describeYears(income, age)}`;
 
-/** One regular cost in words: "$1,800/mo for Mortgage in years 1–12". */
-const describeBill = (bill: Bill): string =>
-  `${dollars(bill.monthly)}/mo ${bill.name ? `for ${bill.name}` : "of regular costs"} ${describeYears(bill)}`;
+const describeBill = (bill: Bill, age: number | null): string =>
+  `${dollars(bill.monthly)}/mo ${bill.name ? `for ${bill.name}` : "of regular costs"} ${describeYears(bill, age)}`;
 
-/** The extras that are on, each as a short phrase: "a 0.5% annual fee". */
-export function describeExtras(extras: Extras): string[] {
+/** One income in words, in plan years: "$4,000/mo of Social Security from year 21". */
+export const describeIncome = (income: Income): string => describePay(income, null);
+
+/** The extras that are on, each as a short phrase: "a 0.5% annual fee". With an age, it says when in ages. */
+export function describeExtras(extras: Extras, age: number | null = null): string[] {
   const parts: string[] = [];
   if (extras.fee > 0) parts.push(`a ${extras.fee}% annual fee`);
   if (extras.tax > 0) parts.push(`${extras.tax}% tax`);
   const incomes = extras.incomes.filter(income => income.monthly > 0);
   if (incomes.length === 1) {
-    parts.push(describeIncome(incomes[0]));
+    parts.push(describePay(incomes[0], age));
   } else if (incomes.length > 1) {
     parts.push(`income from ${incomes.length} sources`);
   }
   const bills = extras.bills.filter(bill => bill.monthly > 0);
   if (bills.length === 1) {
-    parts.push(describeBill(bills[0]));
+    parts.push(describeBill(bills[0], age));
   } else if (bills.length > 1) {
     parts.push(`${bills.length} regular costs`);
   }
   if (extras.change) {
     const { percent, from } = extras.change;
-    parts.push(`${Math.abs(percent)}% ${percent < 0 ? "less" : "more"} spending from year ${from}`);
+    parts.push(`${Math.abs(percent)}% ${percent < 0 ? "less" : "more"} spending ${fromYear(from, age)}`);
   }
   const costs = extras.costs.filter(cost => cost.amount > 0);
   if (costs.length === 1) {
     const [{ name, amount, year }] = costs;
-    parts.push(name ? `${dollars(amount)} for ${name} in year ${year}` : `a ${dollars(amount)} cost in year ${year}`);
+    parts.push(`${name ? `${dollars(amount)} for ${name}` : `a ${dollars(amount)} cost`} ${inYear(year, age)}`);
   } else if (costs.length > 1) {
     parts.push(`${costs.length} one-off costs`);
   }

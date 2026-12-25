@@ -90,6 +90,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 The big number is how long your savings last in at least <b>9 of every 10</b> simulated markets, so it leaves room for bad years. The bar under it adds how long they last in 3 of 4 and in half of them. A plus sign means they outlast your horizon. The summary below describes the same plan with <b>steady returns</b>, where every year earns exactly your market return. Real markets swing, so that one usually looks better than you should count on.
               </dd>
+              <dt>Your age and how long you’ll live</dt>
+              <dd>
+                Add <b>your age</b> under the time horizon and the whole plan goes by it: Social Security from 67, health insurance until 65. If you change it later, everything stays at the age you planned it for. The page then also shows the <b>chance your money lasts as long as you live</b>. Most people don’t live to the end of a long horizon, so this is often higher than the success rate, which needs the money to last to the very end. With a <b>partner’s age</b>, it has to last as long as either of you lives. It goes by the average American’s lifespan, and people with savings tend to live longer, so lean on the success rate if you expect a long life.
+              </dd>
               <dt><i className="key key-custom" aria-hidden="true" />Your plan (blue line)</dt>
               <dd>
                 Your own monthly spending from the inputs. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power. With guardrails on, it can also be cut or raised, as described below.
@@ -192,6 +196,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>Success rate and percentile band</dt>
               <dd>
                 Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+              </dd>
+              <dt>Chance it lasts as long as you live</dt>
+              <dd>
+                The same paths run on past your horizon, to age 120 or for 80 years at most, with the same income and costs. Beyond the horizon, guardrails make no more changes and spending keeps its buying power. If the money on a path runs out after <code>m</code> months, that path counts against the plan by <code>S(m)</code>, the chance of still being alive then. The figure is 1 minus the average of those over every path. <code>S</code> comes from Social Security’s 2023 period life table, as used in the 2026 Trustees Report. It takes the average of a man’s and a woman’s chances and spreads deaths evenly over each year. For a couple, <code>S = 1 − (1 − S₁) × (1 − S₂)</code>, as if one life said nothing about the other. The table describes how people of every age fared in 2023, so it doesn’t count on lifespans growing.
               </dd>
               <dt>Guardrails</dt>
               <dd>

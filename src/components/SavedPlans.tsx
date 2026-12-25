@@ -38,12 +38,13 @@ interface Status {
 
 const WRITE_FAILED = "Couldn’t save: this browser’s storage is full or blocked.";
 
-/** One line on what a plan sets up: "$3M · $12,000/mo · 60 yrs · Early crash · guardrails". */
-function describePlan({ values, scenario, flexible, extras }: PlanSettings): string {
-  const parts = [compactMoney(values.portfolio), `${currency(values.spend)}/mo`, `${values.years} yrs`];
+/** One line on what a plan sets up: "$3M · $12,000/mo · 60 yrs · Early crash · guardrails", or "35 yrs from 60" with an age. */
+function describePlan({ values, scenario, flexible, extras, ages }: PlanSettings): string {
+  const age = ages?.you ?? null;
+  const parts = [compactMoney(values.portfolio), `${currency(values.spend)}/mo`, `${values.years} yrs${age === null ? "" : ` from ${age}`}`];
   if (scenario !== "steady") parts.push(scenarios.find(item => item.key === scenario)?.shortLabel ?? scenario);
   if (flexible) parts.push("guardrails");
-  parts.push(...describeExtras(extras));
+  parts.push(...describeExtras(extras, age));
   return parts.join(" · ");
 }
 

@@ -8,9 +8,11 @@ interface Props {
   /** The chance your money lasts to the end of each year, from year 0. */
   odds: readonly number[];
   basis: Basis;
+  /** How old you are in year 1, or null while the plan goes by years. */
+  age: number | null;
 }
 
-export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis }: Props) {
+export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis, age }: Props) {
   const depletionIndex = rows.findIndex(row => row.depletedMonth !== null);
 
   // Income, costs and taxes get a column only when there are some.
@@ -27,7 +29,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis }: Props) 
         </caption>
         <thead>
           <tr>
-            <th scope="col">Year</th>
+            <th scope="col">{age === null ? "Year" : "Your age"}</th>
             <th scope="col">Spend / mo</th>
             {hasIncome && <th scope="col">Income</th>}
             {hasCosts && <th scope="col">Other costs</th>}
@@ -54,7 +56,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis }: Props) 
             return (
               <tr key={row.year} className={isDepletion ? "is-depletion" : isAfter ? "is-after" : undefined}>
                 <th scope="row">
-                  {row.year === 0 ? "Start" : `Year ${row.year}`}
+                  {row.year === 0 ? "Start" : age === null ? `Year ${row.year}` : `${age + row.year - 1}–${age + row.year}`}
                   {isDepletion && <span className="row-flag">Runs out · mo {row.depletedMonth}</span>}
                 </th>
                 <td className="own">{currency(row.monthlySpend[basis])}</td>

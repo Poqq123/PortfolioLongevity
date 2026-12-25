@@ -18,6 +18,25 @@ export function formatLasts(fundedMonths: number, horizonYears: number): string 
   return isFullHorizon(fundedMonths, horizonYears) ? `${horizonYears}+ yrs` : formatSpan(fundedMonths);
 }
 
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** When a plan year is, in a sentence: "in year 4", or "at 63" for someone who's 60 in year 1. */
+export const inYear = (year: number, age: number | null): string => (age === null ? `in year ${year}` : `at ${age + year - 1}`);
+
+/** "from year 8", or "from age 67". */
+export const fromYear = (year: number, age: number | null): string =>
+  age === null ? `from year ${year}` : `from age ${age + year - 1}`;
+
+/** "in years 1–5", or "from age 60 to 65": with ages, a stretch ends at the birthday that closes its last year. */
+export const duringYears = (from: number, to: number, age: number | null): string =>
+  age === null ? `in years ${from}–${to}` : `from age ${age + from - 1} to ${age + to}`;
+
+/** How far money lasts, to follow "lasts": "24 yrs 9 mo" or "35+ yrs", or with an age "to 84" or "to 95+". */
+export function lastsUntil(fundedMonths: number, horizonYears: number, age: number | null): string {
+  if (age === null) return formatLasts(fundedMonths, horizonYears);
+  return isFullHorizon(fundedMonths, horizonYears) ? `to ${age + horizonYears}+` : `to ${age + Math.floor(fundedMonths / 12)}`;
+}
+
 /** A success rate (0–1) as a whole percentage that never rounds to a certainty: "84%", ">99%", "<1%". */
 export function formatSuccess(rate: number): string {
   if (rate >= 1) return "100%";

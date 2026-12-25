@@ -3,6 +3,7 @@ import { ArrowRight, Check, RotateCcw } from "lucide-react";
 import {
   clampInput,
   currency,
+  defaults,
   formatInput,
   inputConfig,
   inputKind,
@@ -15,12 +16,13 @@ import {
   type InputKey,
   type ScenarioDefinition
 } from "../lib/projection";
-import { hasCashFlow, type Extras } from "../lib/extras";
-import { formatRate, formatSuccess, signedPercent, spendGuidance, successVerdict } from "../lib/format";
+import { ageInput, describeReach, sensibleYears, type Ages } from "../lib/ages";
+import { clampWhole, hasCashFlow, type Extras } from "../lib/extras";
+import { capitalize, formatRate, formatSuccess, fromYear, signedPercent, spendGuidance, successVerdict } from "../lib/format";
 import { MoreInputs } from "./MoreInputs";
 import { Segmented } from "./Segmented";
 import { toneIcon } from "./toneIcon";
-import { FieldNote, ValueBox } from "./ValueBox";
+import { FieldNote, ValueBox, type BoxNotice } from "./ValueBox";
 
 interface Props {
   values: Assumptions;
@@ -39,7 +41,11 @@ interface Props {
   flexible: boolean;
   maxCut: number;
   extras: Extras;
+  ages: Ages | null;
+  /** What was left out of the plan when your age last changed, because it's over by then. */
+  over: string[];
   onExtrasChange: (extras: Extras) => void;
+  onAgesChange: (ages: Ages | null) => void;
   onFlexibleChange: (on: boolean) => void;
   onMaxCutChange: (percent: number) => void;
   onChange: (key: InputKey, value: number) => void;
@@ -47,6 +53,8 @@ interface Props {
   /** Rendered last inside the card (the sticky mobile summary). */
   footer?: ReactNode;
 }
+
+const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 const ruleOptions = [
   { value: "fixed", label: "Fixed", title: "Spending rises with inflation every year" },
@@ -64,7 +72,10 @@ export function Inputs({
   flexible,
   maxCut,
   extras,
+  ages,
+  over,
   onExtrasChange,
+  onAgesChange,
   onFlexibleChange,
   onMaxCutChange,
   onChange,
@@ -72,12 +83,25 @@ export function Inputs({
   footer
 }: Props) {
   // Why a box doesn't show what was typed into it, until that input changes or is edited again.
-  const [notice, setNotice] = useState<{ key: InputKey; text: string; value: number } | null>(null);
+  const [notice, setNotice] = useState<(BoxNotice & { key: InputKey | keyof Ages }) | null>(null);
+  const noteFor = (key: InputKey | keyof Ages, value: number | null) =>
+    notice?.key === key && notice.value === value ? notice.text : null;
+  const age = ages?.you ?? null;
 
   /** A change made any other way than typing leaves nothing to explain. */
   const change = (key: InputKey, value: number) => {
     setNotice(null);
     onChange(key, value);
+  };
+
+  const changeAge = (you: number) => {
+    onAgesChange({ partner: null, ...ages, you });
+    // The horizon a plan starts with is for early retirees, so it can run to 120 for someone who's 60.
+    const years = ages || values.years !== defaults.years ? null : sensibleYears(you, values.years);
+    if (years === null) return;
+    const horizon = clampInput("years", years);
+    onChange("years", horizon);
+    setNotice({ key: "years", value: horizon, text: `Almost nobody your age lives ${values.years} more years, so this is set to ${formatInput("years", horizon)}.` });
   };
 
   const {
@@ -122,7 +146,7 @@ export function Inputs({
   const onTop = hasIncome ? " on top of income that lasts" : "";
   const ruleTitle = (percent: 3 | 4, withdrawal: FirstWithdrawal | null) =>
     withdrawal && withdrawal.year > 1
-      ? `Withdraw ${percent}% a year of what your savings grow to by year ${withdrawal.year}, when you first draw on them. It comes on top of income that lasts, and ${flexible ? "the guardrails adjust it each year" : "rises with inflation"}.`
+      ? `Withdraw ${percent}% a year of what your savings grow to by ${age === null ? "year" : "age"} ${(age ?? 1) + withdrawal.year - 1}, when you first draw on them. It comes on top of income that lasts, and ${flexible ? "the guardrails adjust it each year" : "rises with inflation"}.`
       : `Withdraw ${percent}% a year (${currency(Math.round(values.portfolio * (percent / 100)))}${beforeTax} in year 1)${onTop}, ${thenSpend}.`;
   const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
     {
@@ -179,7 +203,7 @@ export function Inputs({
   // What the rate measures, when it isn't simply year 1's withdrawals.
   const rateNotes = firstWithdrawal
     ? [
-        ...(firstWithdrawal.year > 1 ? [`From year ${firstWithdrawal.year}, when you first draw on your savings.`] : []),
+        ...(firstWithdrawal.year > 1 ? [`${capitalize(fromYear(firstWithdrawal.year, age))}, when you first draw on your savings.`] : []),
         ...(firstWithdrawal.hasBills ? ["Includes regular costs."] : []),
         ...(firstWithdrawal.leavesOut ? ["Leaves out income that stops."] : [])
       ]
@@ -213,7 +237,7 @@ export function Inputs({
         {inputs.map(({ key, label, hint, min, max, step, low, high }) => {
           const value = values[key];
           const formatted = formatInput(key, value);
-          const note = notice?.key === key && notice.value === value ? notice.text : null;
+          const note = noteFor(key, value);
           const fill = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
           return (
             <div className="field" key={key}>
@@ -231,7 +255,9 @@ export function Inputs({
                 />
               </div>
               <p className="field-hint" id={`${key}-hint`}>
-                {key === "spend" && flexible
+                {key === "years" && ages
+                  ? `How long the money needs to last: until you’re ${ages.you + value}${ages.partner === null ? "" : ` and your partner is ${ages.partner + value}`}. ${describeReach(ages, value)}`
+                  : key === "spend" && flexible
                   ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation unless the guardrails below adjust it.`
                   : key === "spend" && (besides || afterTax)
                     ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation every year.`
@@ -258,9 +284,35 @@ export function Inputs({
             </div>
           );
         })}
+        <AgeBox
+          id="age"
+          label="Your age"
+          value={age}
+          hint={ages
+            ? "The plan goes by your age. If you change it, everything stays at the age you planned it for."
+            : "Optional. The plan then goes by your age instead of years, and shows the chance your money lasts as long as you live."}
+          note={noteFor("you", age) ?? (over.length > 0 ? `Left out, as it’s over by ${age}: ${allOf.format(over)}.` : null)}
+          onNotice={next => setNotice(next && { key: "you", ...next })}
+          onChange={changeAge}
+          onClear={() => onAgesChange(null)}
+        />
+        {ages && (
+          <AgeBox
+            id="partner-age"
+            label="Partner’s age"
+            value={ages.partner}
+            hint={ages.partner === null
+              ? "Optional. The money then has to last as long as either of you lives."
+              : "Only counts towards how long the money has to last. Every other age in the plan is yours."}
+            note={noteFor("partner", ages.partner)}
+            onNotice={next => setNotice(next && { key: "partner", ...next })}
+            onChange={partner => onAgesChange({ ...ages, partner })}
+            onClear={() => onAgesChange({ ...ages, partner: null })}
+          />
+        )}
       </div>
 
-      <MoreInputs extras={extras} horizonYears={values.years} onChange={onExtrasChange} />
+      <MoreInputs extras={extras} horizonYears={values.years} age={age} onChange={onExtrasChange} />
 
       <div className="rule-block">
         <div className="rule-intro">
@@ -395,5 +447,38 @@ export function Inputs({
 
       {footer}
     </section>
+  );
+}
+
+interface AgeBoxProps {
+  id: string;
+  label: string;
+  hint: string;
+  value: number | null;
+  note: string | null;
+  onNotice: (notice: BoxNotice | null) => void;
+  onChange: (age: number) => void;
+  onClear: () => void;
+}
+
+/** An age, which can be left empty. */
+function AgeBox({ id, label, hint, value, note, onNotice, onChange, onClear }: AgeBoxProps) {
+  return (
+    <div className="field">
+      <div className="field-head">
+        <label htmlFor={id}>{label}</label>
+        <ValueBox
+          {...ageInput}
+          {...{ id, label, value, onNotice, onChange, onClear }}
+          kind="years"
+          format={String}
+          clamp={next => clampWhole(next, ageInput)}
+          placeholder="Not set"
+          describedBy={note ? `${id}-note ${id}-hint` : `${id}-hint`}
+        />
+      </div>
+      <p className="field-hint" id={`${id}-hint`}>{hint}</p>
+      <FieldNote id={`${id}-note`} text={note} />
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { AGE_URL_KEYS, parseAges, writeAges, type Ages } from "./ages";
 import { buildCashFlow, drawFor, firstYearIncome, lastingIncome, type CashFlow } from "./cashflow";
 import { EXTRA_URL_KEYS, feeKeeps, hasCashFlow, noExtras, parseExtras, returnAfterFee, taxKeeps, writeExtras, type Extras } from "./extras";
 
@@ -504,6 +505,11 @@ export interface MarketPath {
 
 /** What a withdrawal plan spends: the starting monthly spend, raised with inflation, and optionally guardrails. */
 export interface SpendingPlan extends Pick<PlanInputs, "portfolio" | "spend" | "years"> {
+  /**
+   * The plan's last year, when the markets run past it to see how long the money really lasts. Guardrails aim for
+   * this year, and after it spending just keeps its buying power. It's the last of the `years` when missing.
+   */
+  horizon?: number;
   /** Null or missing keeps spending fixed in today's dollars. */
   guardrails?: Guardrails | null;
 }
@@ -541,7 +547,7 @@ export interface WithdrawalRecord {
  * the plan has failed: income still arrives, but no later month counts as funded.
  */
 export function runWithdrawals(
-  { portfolio, spend, years, guardrails = null }: SpendingPlan,
+  { portfolio, spend, years, horizon = years, guardrails = null }: SpendingPlan,
   { growth, growthStart = 0, priceLevel, flow = null }: MarketPath,
   { rows, balances, balancesStart = 0 }: WithdrawalRecord = {}
 ): WithdrawalOutcome {
@@ -568,7 +574,7 @@ export function runWithdrawals(
     const monthlyGrowth = growth[growthStart + year - 1];
     const startPrice = priceLevel[monthsBefore];
 
-    if (guardrails && year > 1) {
+    if (guardrails && year > 1 && year <= horizon) {
       // This year's spending at the starting level, in future dollars, so the withdrawal rate is that
       // times the level over what's left.
       const yearlySpend = 12 * spend * startPrice;
@@ -582,7 +588,7 @@ export function runWithdrawals(
       //    started (except near the end of the horizon), raise it when the rate has fallen too far below.
       const rate = rateOf(yearlySpend * level, balance, year);
       if (rate > startRate * GUARDRAILS.upper) {
-        if (years - year + 1 > GUARDRAILS.noCutYears) level *= 1 - GUARDRAILS.step;
+        if (horizon - year + 1 > GUARDRAILS.noCutYears) level *= 1 - GUARDRAILS.step;
       } else if (rate < startRate * GUARDRAILS.lower && startRate < Infinity) {
         level *= 1 + GUARDRAILS.step;
       }
@@ -755,7 +761,7 @@ export const PARAM_MAP: Record<InputKey, string> = {
 };
 
 /** Every query parameter a link to a plan can carry. */
-const URL_KEYS = [...Object.values(PARAM_MAP), "basis", "scenario", "seed", "cut", ...EXTRA_URL_KEYS];
+const URL_KEYS = [...Object.values(PARAM_MAP), "basis", "scenario", "seed", "cut", ...EXTRA_URL_KEYS, ...AGE_URL_KEYS];
 
 /**
  * Whether a query string carries any part of a plan, so the page opens what the link says rather than
@@ -774,6 +780,7 @@ export function parseUrlState(search: string): {
   /** Only links made with guardrails on carry them. */
   guardrails?: Guardrails;
   extras: Extras;
+  ages: Ages | null;
 } {
   const params = new URLSearchParams(search);
   const values: Assumptions = { ...defaults };
@@ -800,7 +807,7 @@ export function parseUrlState(search: string): {
   const cut = rawCut !== null && rawCut.trim() !== "" ? Number(rawCut) : Number.NaN;
   const guardrails = Number.isFinite(cut) ? { maxCut: clampMaxCut(cut) } : undefined;
 
-  return { values, basis, scenario, seed, guardrails, extras: parseExtras(params) };
+  return { values, basis, scenario, seed, guardrails, extras: parseExtras(params), ages: parseAges(params) };
 }
 
 export function buildUrlSearch(
@@ -809,7 +816,8 @@ export function buildUrlSearch(
   scenario: ScenarioKey,
   seed: number,
   guardrails: Guardrails | null = null,
-  extras: Extras = noExtras
+  extras: Extras = noExtras,
+  ages: Ages | null = null
 ): string {
   const params = new URLSearchParams();
   (Object.keys(PARAM_MAP) as InputKey[]).forEach(key => {
@@ -822,6 +830,7 @@ export function buildUrlSearch(
   params.set("seed", String(seed));
   if (guardrails) params.set("cut", String(guardrails.maxCut));
   writeExtras(params, extras);
+  writeAges(params, ages);
   return "?" + params.toString();
 }
 
@@ -831,7 +840,9 @@ export function rowsToCsv(
   rule4Rows?: YearPoint[],
   rule3Rows?: YearPoint[],
   /** The chance the money lasts to the end of each year, from year 0. */
-  odds?: readonly number[]
+  odds?: readonly number[],
+  /** How old you are in year 1, for a column with your age. */
+  age: number | null = null
 ): string {
   const basisLabel = basis === "real" ? "Today's Dollars (Real)" : "Future Dollars (Nominal)";
   // Income, costs and taxes get a column only when there are some.
@@ -840,6 +851,7 @@ export function rowsToCsv(
   const hasTax = rows.some(row => row.tax.nominal > 0);
   const columns = [
     "Year",
+    ...(age === null ? [] : ["Age at Start of Year"]),
     `Starting Balance (${basisLabel})`,
     `Custom Monthly Spend (${basisLabel})`,
     ...(hasIncome ? [`Annual Income (${basisLabel})`] : []),
@@ -866,6 +878,7 @@ export function rowsToCsv(
           : "Funded";
     const line: (string | number)[] = [
       row.year === 0 ? "Start" : row.year,
+      ...(age === null ? [] : [age + Math.max(0, row.year - 1)]),
       Math.round(row.startBalance[basis]),
       Math.round(row.monthlySpend[basis]),
       ...(hasIncome ? [Math.round(row.income[basis])] : []),

@@ -25,7 +25,7 @@ describe("plans carried after the #", () => {
     const values = { ...defaults, portfolio: 2_500_000, spend: 10_500 };
     const hash = buildUrlSearch(values, "nominal", "early_bear", 7, { maxCut: 35 }).replace("?", "#");
     expect(settingsFromUrl(readPlanLink("", hash).query)).toEqual({
-      values, basis: "nominal", scenario: "early_bear", seed: 7, flexible: true, maxCut: 35, extras: noExtras
+      values, basis: "nominal", scenario: "early_bear", seed: 7, flexible: true, maxCut: 35, extras: noExtras, ages: null
     });
     // The marker is gone once the plan has been changed, so it no longer counts as a hand-off.
     expect(read(hash)).toBeNull();

@@ -25,7 +25,7 @@ export const DEFAULT_SEED = 1;
  * Every path draws a return for the longest horizon the inputs allow. A path's year-5 return then stays
  * the same when the horizon changes, so dragging the horizon slider doesn't reshuffle the markets.
  */
-const MAX_YEARS = inputs.find(input => input.key === "years")?.max ?? 80;
+export const MAX_YEARS = inputs.find(input => input.key === "years")?.max ?? 80;
 
 /** mulberry32: a small, fast 32-bit generator. The same seed always gives the same sequence in [0, 1). */
 export function mulberry32(seed: number): () => number {
@@ -80,6 +80,8 @@ export function logVolatility(rate: number, volatility: number): number {
 export interface SimulatedMarkets {
   paths: number;
   years: number;
+  /** The plan's last year. The markets can run past it, to see how long the money really lasts. */
+  horizon: number;
   /** Path p, year y (from 1) sits at `growth[p × years + y − 1]`. */
   growth: Float64Array;
   priceLevel: Float64Array;
@@ -89,13 +91,15 @@ export interface SimulatedMarkets {
 /**
  * Turns the normal draws into lognormal yearly returns: ln(1 + R) ~ Normal(ln(1 + r), σ²). Inflation stays
  * at the input. A stress scenario keeps its fixed years; only the other years are drawn at random. Fees come
- * out of every year.
+ * out of every year. With a `horizon` before the last of the `years`, a plan's own years go exactly as they do
+ * without the ones after it.
  */
 export function simulateMarkets(
   draws: NormalDraws,
   { rate, volatility, inflation, years }: Pick<Assumptions, "rate" | "volatility" | "inflation" | "years">,
   scenario: ScenarioKey = "steady",
-  extras: Extras = noExtras
+  extras: Extras = noExtras,
+  horizon: number = years
 ): SimulatedMarkets {
   const { paths, yearsPerPath, z } = draws;
   if (years > yearsPerPath) throw new RangeError(`The draws cover ${yearsPerPath} years, not ${years}.`);
@@ -116,7 +120,7 @@ export function simulateMarkets(
   }
 
   const priceLevel = priceLevels(inflation, years, scenario);
-  return { paths, years, growth, priceLevel, flow: buildCashFlow(extras, rate, priceLevel, years) };
+  return { paths, years, horizon, growth, priceLevel, flow: buildCashFlow(extras, rate, priceLevel, years, horizon) };
 }
 
 export interface SimulationRun {
@@ -140,8 +144,8 @@ export function runSimulation(
   spend: number,
   { recordBalances = false, guardrails = null }: { recordBalances?: boolean; guardrails?: Guardrails | null } = {}
 ): SimulationRun {
-  const { paths, years, growth, priceLevel, flow } = markets;
-  const plan = { portfolio, spend, years, guardrails };
+  const { paths, years, horizon, growth, priceLevel, flow } = markets;
+  const plan = { portfolio, spend, years, horizon, guardrails };
   const fundedMonths = new Int32Array(paths);
   const balances = recordBalances ? new Float64Array(paths * (years + 1)) : null;
   const lowestSpend = guardrails ? new Float64Array(paths) : null;

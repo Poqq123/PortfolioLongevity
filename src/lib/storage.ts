@@ -1,3 +1,4 @@
+import { readAges, sameAges, type Ages } from "./ages";
 import { noExtras, readExtras, sameExtras, type Extras } from "./extras";
 import {
   clampInput,
@@ -30,6 +31,8 @@ export interface PlanSettings {
   maxCut: number;
   /** Fees and the other optional parts of a plan. */
   extras: Extras;
+  /** Whose lives it's for, or null while the plan counts in years. */
+  ages: Ages | null;
 }
 
 export const defaultSettings: PlanSettings = {
@@ -39,12 +42,13 @@ export const defaultSettings: PlanSettings = {
   seed: DEFAULT_SEED,
   flexible: false,
   maxCut: maxCutInput.initial,
-  extras: noExtras
+  extras: noExtras,
+  ages: null
 };
 
 /** The plan a link opens. Anything the link leaves out takes its default, as in links made before it existed. */
 export function settingsFromUrl(search: string): PlanSettings {
-  const { values, basis, scenario, seed, guardrails, extras } = parseUrlState(search);
+  const { values, basis, scenario, seed, guardrails, extras, ages } = parseUrlState(search);
   return {
     values,
     basis: basis ?? defaultSettings.basis,
@@ -52,7 +56,8 @@ export function settingsFromUrl(search: string): PlanSettings {
     seed: seed ?? defaultSettings.seed,
     flexible: guardrails !== undefined,
     maxCut: guardrails?.maxCut ?? defaultSettings.maxCut,
-    extras
+    extras,
+    ages
   };
 }
 
@@ -65,7 +70,8 @@ export function samePlan(a: PlanSettings, b: PlanSettings): boolean {
     a.seed === b.seed &&
     a.flexible === b.flexible &&
     a.maxCut === b.maxCut &&
-    sameExtras(a.extras, b.extras)
+    sameExtras(a.extras, b.extras) &&
+    sameAges(a.ages, b.ages)
   );
 }
 
@@ -92,7 +98,8 @@ export function readSettings(raw: unknown): PlanSettings | null {
     seed: isSeed(raw.seed) ? raw.seed : defaultSettings.seed,
     flexible: raw.flexible === true,
     maxCut: typeof raw.maxCut === "number" ? clampMaxCut(raw.maxCut) : defaultSettings.maxCut,
-    extras: readExtras(raw.extras)
+    extras: readExtras(raw.extras),
+    ages: readAges(raw.ages)
   };
 }
 

@@ -1,5 +1,5 @@
 import { compactMoney, currency, type Basis, type FirstWithdrawal, type Guardrails, type ScenarioDefinition } from "../lib/projection";
-import { formatLasts, formatRate, formatSuccess, successVerdict } from "../lib/format";
+import { formatRate, formatSuccess, lastsUntil, successVerdict } from "../lib/format";
 import { toneIcon } from "./toneIcon";
 
 export interface StrategyRow {
@@ -20,6 +20,8 @@ export interface StrategyRow {
 interface Props {
   rows: StrategyRow[];
   horizonYears: number;
+  /** How old you are in year 1, or null while the plan goes by years. */
+  age: number | null;
   basis: Basis;
   /** The market the ending balances assume. */
   scenario: ScenarioDefinition;
@@ -29,7 +31,7 @@ interface Props {
   paths: number;
 }
 
-export function Comparison({ rows, horizonYears, basis, scenario, guardrails, paths }: Props) {
+export function Comparison({ rows, horizonYears, age, basis, scenario, guardrails, paths }: Props) {
   const market = scenario.key === "steady" ? "assumes steady returns" : `follows the ${scenario.shortLabel.toLowerCase()} scenario`;
   return (
     <section className="card compare-card" aria-labelledby="compare-title">
@@ -92,7 +94,7 @@ export function Comparison({ rows, horizonYears, basis, scenario, guardrails, pa
                   <td>
                     <span className={`lasts is-${tone}`}>
                       <Icon size={15} aria-hidden="true" />
-                      {formatLasts(row.lasts, horizonYears)}
+                      {lastsUntil(row.lasts, horizonYears, age)}
                     </span>
                   </td>
                   <td className="num">

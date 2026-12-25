@@ -68,7 +68,8 @@ const plan: PlanSettings = {
   seed: 123_456,
   flexible: true,
   maxCut: 35,
-  extras: noExtras
+  extras: noExtras,
+  ages: null
 };
 
 function savedPlan(id: string, name: string, settings: PlanSettings = plan): SavedPlan {
@@ -141,7 +142,8 @@ describe("plans read back from storage", () => {
       seed: DEFAULT_SEED,
       flexible: false,
       maxCut: 20,
-      extras: noExtras
+      extras: noExtras,
+      ages: null
     });
     expect(readSettings({ ...plan, seed: 4_294_967_295 })?.seed).toBe(4_294_967_295);
     for (const seed of [4_294_967_296, 1.5, "12"]) expect(readSettings({ ...plan, seed })?.seed).toBe(DEFAULT_SEED);

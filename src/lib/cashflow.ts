@@ -59,9 +59,16 @@ export function drawFor(due: number, income: number, keeps: number): number {
 /**
  * The money moving in each year of a plan, or null when it's all steady spending. Income and regular costs that
  * rise with inflation, and one-off costs, follow prices at the start of their year, as spending does; other
- * income and costs stay the same number of dollars throughout.
+ * income and costs stay the same number of dollars throughout. The guardrails only look ahead to the plan's
+ * `horizon`, whatever years there are after it.
  */
-export function buildCashFlow(extras: Extras, rate: number, priceLevel: Float64Array, years: number): CashFlow | null {
+export function buildCashFlow(
+  extras: Extras,
+  rate: number,
+  priceLevel: Float64Array,
+  years: number,
+  horizon: number = years
+): CashFlow | null {
   if (!hasCashFlow(extras)) return null;
   const { incomes, bills, costs, change } = extras;
   const keeps = taxKeeps(extras.tax);
@@ -90,7 +97,7 @@ export function buildCashFlow(extras: Extras, rate: number, priceLevel: Float64A
   let worth = 0;
   let spending = 0;
   let steadySpending = 0;
-  for (let year = years; year >= 1; year--) {
+  for (let year = Math.min(years, horizon); year >= 1; year--) {
     const price = priceLevel[(year - 1) * 12];
     worth = worth / yearly + (income[year - 1] - bill[year - 1] / keeps) * yearOfDollars - cost[year - 1] / keeps / monthly;
     spending = spending / yearly + share[year - 1] * price * yearOfDollars;
