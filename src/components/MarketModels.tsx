@@ -1,10 +1,10 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { formatSuccess, lastsUntil, successVerdict } from "../lib/format";
 import { modelDefinition, MODELS, RECOMMENDED_MODEL, type MarketModel } from "../lib/models";
 import { modelOutcomes } from "../lib/outcome";
 import type { NormalDraws } from "../lib/simulation";
 import type { OddsPlan } from "../lib/storage";
+import { Fold } from "./Fold";
 
 interface Props {
   plan: OddsPlan;
@@ -23,17 +23,11 @@ export function MarketModels({ plan, draws, onChange }: Props) {
   const fixed = extras.incomes.find(({ monthly, rises }) => monthly > 0 && !rises);
 
   return (
-    <details className="more" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>
-        <span>
-          <span className="block-title">Market model</span>
-          <span className="more-sub">
-            {modelDefinition(model).label}
-            {recommended ? " · Recommended" : ` · We recommend “${modelDefinition(RECOMMENDED_MODEL).label}”`}
-          </span>
-        </span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </summary>
+    <Fold
+      title="Market model"
+      summary={modelDefinition(model).label + (recommended ? " · Recommended" : ` · We recommend “${modelDefinition(RECOMMENDED_MODEL).label}”`)}
+      onToggle={setOpen}
+    >
       <fieldset className="models">
         <legend className="field-hint">How the simulated markets are made. The figures show how your plan does in each.</legend>
         <div className="target-list">
@@ -65,6 +59,6 @@ export function MarketModels({ plan, draws, onChange }: Props) {
           {fixed && ` It matters more for you, because ${fixed.name ? `your ${fixed.name}` : "some of your income"} doesn’t rise with inflation.`}
         </p>
       </fieldset>
-    </details>
+    </Fold>
   );
 }

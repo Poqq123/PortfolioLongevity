@@ -446,11 +446,17 @@ export function spendForSuccess(sorted: Float64Array, target: number): number {
 }
 
 /** Linear interpolation between the closest ranks of an ascending array. */
-function percentile(sorted: ArrayLike<number>, p: number): number {
+export function percentile(sorted: ArrayLike<number>, p: number): number {
   const position = (sorted.length - 1) * p;
   const lower = Math.floor(position);
   const upper = Math.min(sorted.length - 1, lower + 1);
   return sorted[lower] + (position - lower) * (sorted[upper] - sorted[lower]);
+}
+
+/** Every path's balance after this many years, in future dollars. */
+export function balancesAt({ paths, years, balances }: SimulationRun, year: number): Float64Array {
+  if (!balances) throw new Error("This run didn't record its balances.");
+  return Float64Array.from({ length: paths }, (_, path) => balances[path * (years + 1) + year]);
 }
 
 const PERCENTILES = [["p10", 0.1], ["p50", 0.5], ["p90", 0.9]] as const;

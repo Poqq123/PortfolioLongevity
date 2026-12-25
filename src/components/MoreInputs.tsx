@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import {
   changeInput,
   changeYearInput,
@@ -24,6 +24,7 @@ import {
 } from "../lib/extras";
 import { capitalize } from "../lib/format";
 import { currency, type AmountKind } from "../lib/projection";
+import { Fold } from "./Fold";
 import { Segmented } from "./Segmented";
 import { FieldNote, ValueBox, type BoxNotice } from "./ValueBox";
 
@@ -48,17 +49,58 @@ const laterOptions = [
   { value: "more", label: "More", title: "Spending goes up from a year you choose" }
 ] as const;
 
-/** The optional parts of a plan, folded away until someone wants them. */
-export function MoreInputs({ extras, horizonYears, age, onChange }: Props) {
-  const inUse = describeExtras(extras, age);
-  const [open, setOpen] = useState(inUse.length > 0);
-  // Why a box doesn't show what was typed into it, until that input changes or is edited again.
+/** Ends the note on something that starts after the plan's horizon. */
+const afterHorizon = (horizonYears: number, age: number | null) =>
+  age === null
+    ? `your ${horizonYears}-year horizon, so it doesn’t count yet.`
+    : `your plan ends at ${age + horizonYears}, so it only counts towards the odds over your lifetime.`;
+
+/** Changes some of a plan's extras, and keeps why a box doesn't show what was typed until it changes or is edited again. */
+function useExtras(extras: Extras, onChange: (extras: Extras) => void) {
   const [notice, setNotice] = useState<Notice>(null);
   const noteFor = (key: string, value: number) => (notice?.key === key && notice.value === value ? notice.text : null);
   const change = (next: Partial<Extras>) => {
     setNotice(null);
     onChange({ ...extras, ...next });
   };
+  return { noteFor, setNotice, change };
+}
+
+/** Money from outside the portfolio. */
+export function IncomeInputs({ extras, horizonYears, age, onChange }: Props) {
+  const { noteFor, setNotice, change } = useExtras(extras, onChange);
+  const pastEnd = afterHorizon(horizonYears, age);
+  return (
+    <div className="field flows">
+      <h3 className="block-title">Income</h3>
+      <p className="field-hint">
+        Pay from work, Social Security, a pension or rent. It pays for your spending first, and anything over that is invested. Enter it before tax.
+      </p>
+      <MonthlyRows
+        id="income"
+        kind="income"
+        flows={extras.incomes}
+        most={MAX_INCOMES}
+        horizonYears={horizonYears}
+        age={age}
+        pastEnd={pastEnd}
+        placeholder="Name, such as Pension"
+        add="Add income"
+        start={extras.incomes.length === 0
+          ? { name: "Social Security", monthly: 0, from: age === null ? 1 : Math.max(1, FULL_RETIREMENT_AGE - age + 1), to: null, rises: true }
+          : { name: "", monthly: 0, from: 1, to: null, rises: true }}
+        noteFor={noteFor}
+        onNotice={setNotice}
+        onChange={incomes => change({ incomes })}
+      />
+    </div>
+  );
+}
+
+/** Every cost besides the monthly spend, folded away until someone wants them. */
+export function MoreInputs({ extras, horizonYears, age, onChange }: Props) {
+  const inUse = describeExtras({ ...extras, incomes: [] }, age);
+  const { noteFor, setNotice, change } = useExtras(extras, onChange);
 
   const changeCost = (index: number, next: Partial<OneOffCost>) =>
     change({ costs: extras.costs.map((cost, i) => (i === index ? { ...cost, ...next } : cost)) });
@@ -73,44 +115,11 @@ export function MoreInputs({ extras, horizonYears, age, onChange }: Props) {
   const startYear = slowerYear >= changeYearInput.min && slowerYear <= horizonYears
     ? slowerYear
     : Math.min(21, Math.max(changeYearInput.min, Math.round(horizonYears / 2) + 1));
-  const pastEnd = age === null
-    ? `your ${horizonYears}-year horizon, so it doesn’t count yet.`
-    : `your plan ends at ${age + horizonYears}, so it only counts towards the odds over your lifetime.`;
+  const pastEnd = afterHorizon(horizonYears, age);
 
   return (
-    <details className="more" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>
-        <span>
-          <span className="block-title">Income, costs, taxes and fees</span>
-          <span className="more-sub">{inUse.length > 0 ? capitalize(inUse.join(" · ")) : "None added"}</span>
-        </span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </summary>
+    <Fold title="Costs, taxes and fees" summary={inUse.length > 0 ? capitalize(inUse.join(" · ")) : "None added"}>
       <div className="more-body fields">
-        <div className="field flows">
-          <h3 className="block-title">Income</h3>
-          <p className="field-hint">
-            Pay from work, Social Security, a pension or rent. It pays for your spending first, and anything over that is invested. Enter it before tax.
-          </p>
-          <MonthlyRows
-            id="income"
-            kind="income"
-            flows={extras.incomes}
-            most={MAX_INCOMES}
-            horizonYears={horizonYears}
-            age={age}
-            pastEnd={pastEnd}
-            placeholder="Name, such as Pension"
-            add="Add income"
-            start={extras.incomes.length === 0
-              ? { name: "Social Security", monthly: 0, from: age === null ? 1 : Math.max(1, FULL_RETIREMENT_AGE - age + 1), to: null, rises: true }
-              : { name: "", monthly: 0, from: 1, to: null, rises: true }}
-            noteFor={noteFor}
-            onNotice={setNotice}
-            onChange={incomes => change({ incomes })}
-          />
-        </div>
-
         <div className="field flows">
           <h3 className="block-title">Regular costs</h3>
           <p className="field-hint">
@@ -224,7 +233,7 @@ export function MoreInputs({ extras, horizonYears, age, onChange }: Props) {
           onChange={fee => change({ fee })}
         />
       </div>
-    </details>
+    </Fold>
   );
 }
 

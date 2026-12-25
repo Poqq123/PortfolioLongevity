@@ -23,6 +23,7 @@ import {
   type SavedPlan,
   type StorageLike
 } from "../lib/storage";
+import { yearsSince } from "../lib/track";
 
 interface Props {
   /** This browser's storage, or null when the browser won't let the page keep anything. */
@@ -40,6 +41,8 @@ interface Props {
   onCompare: (id: string) => void;
   /** Goes to where they're shown. */
   onShowComparison: () => void;
+  /** Opens the yearly check for a saved plan. */
+  onCheck: (id: string) => void;
 }
 
 interface Status {
@@ -61,6 +64,13 @@ function describePlan({ values, scenario, flexible, extras, ages, model }: PlanS
   return parts.join(" · ");
 }
 
+/** "Saved Dec 25, 2025", and how long ago once it's been a year. */
+function savedWhen(savedAt: number, now: number): string {
+  const years = yearsSince(savedAt, now);
+  const date = new Date(savedAt).toLocaleDateString("en-US", { dateStyle: "medium" });
+  return `Saved ${date}${years > 0 ? `, ${years === 1 ? "a year" : `${years} years`} ago` : ""}`;
+}
+
 /** The header button and panel for saving the plan on screen in this browser, and opening or deleting saved ones. */
 export function SavedPlans({
   storage,
@@ -70,9 +80,12 @@ export function SavedPlans({
   onOpen,
   compared,
   onCompare,
-  onShowComparison
+  onShowComparison,
+  onCheck
 }: Props) {
   const [open, setOpen] = useState(false);
+  // When the page or the panel was last opened, to tell which plans are due their yearly check.
+  const [now, setNow] = useState(() => Date.now());
   const [remember, setRemember] = useState(() => (storage ? remembersLatest(storage) : false));
   const [name, setName] = useState("");
   // The plan last opened or saved here: the form offers its name, so saving again updates it.
@@ -131,6 +144,7 @@ export function SavedPlans({
     const latest = storage ? loadSavedPlans(storage) : [];
     setPlans(latest);
     if (storage) setRemember(remembersLatest(storage));
+    setNow(Date.now());
     const active = latest.find(plan => plan.id === activeId) ?? latest.find(plan => samePlan(plan.settings, current));
     setName(active?.name ?? suggestName(latest));
     setStatus(null);
@@ -225,6 +239,8 @@ export function SavedPlans({
   const hintId = `${id}-hint`;
   const rememberId = `${id}-remember`;
   const replacing = match !== undefined && !upToDate;
+  // Saving anything newer starts the year again.
+  const due = plans.length > 0 && yearsSince(Math.max(...plans.map(plan => plan.savedAt)), now) > 0;
 
   return (
     <div
@@ -242,11 +258,12 @@ export function SavedPlans({
         className="btn btn-outline"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        title="Save this plan in your browser, or open one you saved"
+        title={due ? "It’s been a year since you saved a plan: see if you’re on track" : "Save this plan in your browser, or open one you saved"}
         onClick={() => (open ? hide(false) : show())}
       >
         <Bookmark size={16} aria-hidden="true" />
         <span className="btn-label">Plans</span>
+        {due && <span className="plans-due"><span className="sr-only">, one is due its yearly check</span></span>}
       </button>
 
       {open && (
@@ -365,6 +382,20 @@ export function SavedPlans({
                         >
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
+                        <p className="plan-check">
+                          <span>{plan.savedAt > 0 && savedWhen(plan.savedAt, now)}</span>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            aria-label={`Check if “${plan.name}” is on track`}
+                            onClick={() => {
+                              hide(false);
+                              onCheck(plan.id);
+                            }}
+                          >
+                            Am I on track?
+                          </button>
+                        </p>
                       </li>
                     );
                   })}

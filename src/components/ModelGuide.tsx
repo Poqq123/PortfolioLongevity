@@ -96,7 +96,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Your age and how long you’ll live</dt>
               <dd>
-                Add <b>your age</b> under the time horizon and the whole plan goes by it: Social Security from 67, health insurance until 65. If you change it later, everything stays at the age you planned it for. The page then also shows the <b>chance your money lasts as long as you live</b>. Most people don’t live to the end of a long horizon, so this is often higher than the success rate, which needs the money to last to the very end. With a <b>partner’s age</b>, it has to last as long as either of you lives. It goes by the average American’s lifespan, and people with savings tend to live longer, so lean on the success rate if you expect a long life.
+                Add <b>your age</b> and the whole plan goes by it: Social Security from 67, health insurance until 65. If you change it later, everything stays at the age you planned it for. The page then also shows the <b>chance your money lasts as long as you live</b>. Most people don’t live to the end of a long horizon, so this is often higher than the success rate, which needs the money to last to the very end. With a <b>partner’s age</b>, it has to last as long as either of you lives. It goes by the average American’s lifespan, and people with savings tend to live longer, so lean on the success rate if you expect a long life.
               </dd>
               <dt><i className="key key-custom" aria-hidden="true" />Your plan (blue line)</dt>
               <dd>
@@ -134,13 +134,17 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 How the simulated markets are made. <b>Inflation that varies</b>, the one we recommend, draws random returns and lets inflation run above or below yours for years at a time, as much as it has since 1947. <b>Real history, reshuffled</b> strings together real years from 1928 to 2025 in random order, so crashes and inflation come the way they did, but it leans on one country that did unusually well. <b>Steady inflation</b> keeps inflation at exactly your number every year. All three keep your market return and volatility. They change the simulated markets, not the steady lines on the chart. Plans and links from before there was a choice stay on steady inflation, so their numbers don’t change until you pick another.
               </dd>
+              <dt>Checking if you’re on track</dt>
+              <dd>
+                Save a plan, and about once a year open <b>Plans</b> and pick <b>Am I on track?</b> Enter what you have today. The page shows what the plan expected by now, and how likely your money is to last <b>from here</b>, with today’s savings and spending. <b>On track</b> means your savings are in the middle half of the simulated markets for this point; above that is ahead, and below is behind. Being on track isn’t the same as being safe, so look at the success rate too. Income and costs that rise with inflation are raised by your plan’s inflation. <b>Continue from today</b> makes what’s left your new plan.
+              </dd>
               <dt>Comparing saved plans</dt>
               <dd>
                 Save a plan under <b>Plans</b>, then use the columns button beside it to see it <b>side by side</b> with what’s on screen. Up to three saved plans fit. They all face the same simulated markets, or the same random draws if their market models differ, so what differs comes from the plans and not from luck. It can shift a saved plan’s odds slightly from what it showed on its own markets.
               </dd>
               <dt>Annual fee</dt>
               <dd>
-                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Income, costs, taxes and fees</b> in the inputs.
+                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Costs, taxes and fees</b> in the inputs.
               </dd>
               <dt>Income</dt>
               <dd>

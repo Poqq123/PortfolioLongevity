@@ -1,4 +1,4 @@
-import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight, Check, RotateCcw } from "lucide-react";
 import {
   clampInput,
@@ -7,7 +7,6 @@ import {
   formatInput,
   inputConfig,
   inputKind,
-  inputs,
   maxCutInput,
   shortcutSpends,
   type Assumptions,
@@ -20,7 +19,8 @@ import { ageInput, describeReach, sensibleYears, type Ages } from "../lib/ages";
 import { clampWhole, hasCashFlow, type Extras } from "../lib/extras";
 import { capitalize, formatRate, formatSuccess, fromYear, signedPercent, spendGuidance, successVerdict } from "../lib/format";
 import { MIXES, mixOf } from "../lib/mix";
-import { MoreInputs } from "./MoreInputs";
+import { Fold } from "./Fold";
+import { IncomeInputs, MoreInputs } from "./MoreInputs";
 import { Segmented } from "./Segmented";
 import { toneIcon } from "./toneIcon";
 import { FieldNote, ValueBox, type BoxNotice } from "./ValueBox";
@@ -230,12 +230,65 @@ export function Inputs({
   const floorSpend = Math.round(values.spend * (1 - maxCut / 100));
   const cutFill = ((maxCut - maxCutInput.min) / (maxCutInput.max - maxCutInput.min)) * 100;
 
+  /** One of the main inputs, with a box and a slider. */
+  const field = (key: InputKey) => {
+    const { label, hint, min, max, step, low, high } = inputConfig(key);
+    const value = values[key];
+    const formatted = formatInput(key, value);
+    const note = noteFor(key, value);
+    const fill = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
+    return (
+      <div className="field">
+        <div className="field-head">
+          <label htmlFor={key}>{label}</label>
+          <ValueBox
+            {...{ min, max, low, high, value }}
+            format={next => formatInput(key, next)}
+            kind={inputKind(key)}
+            clamp={next => clampInput(key, next)}
+            onChange={next => onChange(key, next)}
+            onNotice={next => setNotice(next && { key, ...next })}
+            label={`${label}, exact value`}
+            describedBy={note ? `${key}-note` : undefined}
+          />
+        </div>
+        <p className="field-hint" id={`${key}-hint`}>
+          {key === "years" && ages
+            ? `How long the money needs to last: until you’re ${ages.you + value}${ages.partner === null ? "" : ` and your partner is ${ages.partner + value}`}. ${describeReach(ages, value)}`
+            : key === "spend" && flexible
+              ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation unless the guardrails below adjust it.`
+              : key === "spend" && (besides || afterTax)
+                ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation every year.`
+                : hint}
+        </p>
+        <FieldNote id={`${key}-note`} text={note} />
+        <input
+          id={key}
+          className="range"
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          aria-valuetext={formatted}
+          aria-describedby={`${key}-hint`}
+          style={{ "--fill": `${fill}%` } as CSSProperties}
+          onChange={event => change(key, event.currentTarget.valueAsNumber)}
+        />
+        <div className="range-limits" aria-hidden="true">
+          <span>{low}</span>
+          <span>{high}</span>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <section className="card inputs-card" aria-labelledby="inputs-title">
       <div className="inputs-head">
         <div>
           <h2 id="inputs-title">Your assumptions</h2>
-          <p className="card-sub">Drag a slider or type an exact value.</p>
+          <p className="card-sub">Start with these. Everything folded below is already filled in.</p>
         </div>
         <button
           type="button"
@@ -252,69 +305,8 @@ export function Inputs({
       </div>
 
       <div className="fields">
-        {inputs.map(({ key, label, hint, min, max, step, low, high }) => {
-          const value = values[key];
-          const formatted = formatInput(key, value);
-          const note = noteFor(key, value);
-          const fill = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
-          return (
-            <Fragment key={key}>
-              {key === "rate" && (
-                <div className="field mix-field">
-                  <span className="mix-label" id="mix-label">Stocks in your mix</span>
-                  <p className="field-hint">
-                    {mix
-                      ? `With ${mix.stocks < 100 ? `the other ${100 - mix.stocks}% in bonds` : "no bonds"}, it earned ${mix.rate.toFixed(1)}% a year from 1928 to 2025, with ${mix.volatility.toFixed(1)}% volatility. The future may pay less.`
-                      : "Optional. Fills in the return and volatility below with what that mix of stocks and bonds earned from 1928 to 2025."}
-                  </p>
-                  <Segmented className="segmented-mix" labelledBy="mix-label" value={mix ? String(mix.stocks) : null} onChange={changeMix} options={mixOptions} />
-                </div>
-              )}
-              <div className="field">
-                <div className="field-head">
-                  <label htmlFor={key}>{label}</label>
-                  <ValueBox
-                    {...{ min, max, low, high, value }}
-                    format={next => formatInput(key, next)}
-                    kind={inputKind(key)}
-                    clamp={next => clampInput(key, next)}
-                    onChange={next => onChange(key, next)}
-                    onNotice={next => setNotice(next && { key, ...next })}
-                    label={`${label}, exact value`}
-                    describedBy={note ? `${key}-note` : undefined}
-                  />
-                </div>
-                <p className="field-hint" id={`${key}-hint`}>
-                  {key === "years" && ages
-                    ? `How long the money needs to last: until you’re ${ages.you + value}${ages.partner === null ? "" : ` and your partner is ${ages.partner + value}`}. ${describeReach(ages, value)}`
-                    : key === "spend" && flexible
-                    ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation unless the guardrails below adjust it.`
-                    : key === "spend" && (besides || afterTax)
-                      ? `What you spend each month in year 1${besides}${afterTax}. It rises with inflation every year.`
-                      : hint}
-                </p>
-                <FieldNote id={`${key}-note`} text={note} />
-                <input
-                  id={key}
-                  className="range"
-                  type="range"
-                  min={min}
-                  max={max}
-                  step={step}
-                  value={value}
-                  aria-valuetext={formatted}
-                  aria-describedby={`${key}-hint`}
-                  style={{ "--fill": `${fill}%` } as CSSProperties}
-                  onChange={event => change(key, event.currentTarget.valueAsNumber)}
-                />
-                <div className="range-limits" aria-hidden="true">
-                  <span>{low}</span>
-                  <span>{high}</span>
-                </div>
-              </div>
-            </Fragment>
-          );
-        })}
+        {field("portfolio")}
+        {field("spend")}
         <AgeBox
           id="age"
           label="Your age"
@@ -341,142 +333,161 @@ export function Inputs({
             onClear={() => onAgesChange({ ...ages, partner: null })}
           />
         )}
+        {field("years")}
+        <IncomeInputs extras={extras} horizonYears={values.years} age={age} onChange={onExtrasChange} />
       </div>
+
+      <div className={`rate-block tone-${tone}`}>
+        <div className="rate-head">
+          <h3 className="block-title">Withdrawal rate</h3>
+          <span className="rate-value">
+            {formatRate(initialWithdrawalRate)}<small>/yr</small>
+          </span>
+        </div>
+        {rateNotes.length > 0 && <p className="field-hint">{rateNotes.join(" ")}</p>}
+
+        <div className="gauge" aria-hidden="true">
+          <span className={`gauge-max align-${align(maxAt)}`} style={{ left: `${maxAt}%` }}>
+            Max {maxWithdrawalRate.toFixed(1)}%
+          </span>
+          <div className="gauge-track">
+            <span className="gauge-fill" style={{ width: `${at(initialWithdrawalRate)}%` }} />
+          </div>
+          <span className="gauge-pin" style={{ left: `${maxAt}%` }} />
+          {[3, 4].map(rate => (
+            <span key={rate} className="gauge-tick" style={{ left: `${at(rate)}%` }}>
+              {rate}%
+            </span>
+          ))}
+          <span className="gauge-knob" style={{ left: `${at(initialWithdrawalRate)}%` }} />
+        </div>
+
+        <p className="rate-note">
+          <ToneIcon size={15} aria-hidden="true" />
+          <span>{guidance}</span>
+        </p>
+        <p className="rate-meta">
+          <span>Real return after inflation{extras.fee > 0 && " and fees"}</span>
+          <b>{signedPercent(realReturnRate)}/yr</b>
+        </p>
+      </div>
+
+      <Fold title="Spending shortcuts" summary={`90% success: ${currency(successSpend)}/mo`}>
+        <p className="field-hint targets-hint">Pick one to set your monthly spend to it.</p>
+        <ul className="target-list" aria-label="Monthly spends to choose from">
+          {targets.map(target => {
+            // A shortcut outside the spend range is switched off rather than quietly clamped.
+            const outOfRange = target.value < spendInput.min
+              ? `Below the ${spendInput.low}/mo minimum`
+              : target.value > spendInput.max
+                ? `Above the ${spendInput.high}/mo maximum`
+                : null;
+            const blocked = target.unavailable ?? outOfRange;
+            const isCurrent = blocked === null && values.spend === target.value;
+            // Each shortcut's odds in the same simulated markets, so the steady-return limits can't pass for safe.
+            const rate = blocked === null ? odds.get(target.value) ?? null : null;
+            return (
+              <li key={target.id}>
+                <button
+                  type="button"
+                  className={isCurrent ? "target is-current" : "target"}
+                  disabled={blocked !== null}
+                  title={target.title}
+                  onClick={() => change("spend", target.value)}
+                >
+                  <span className="target-text">
+                    <span className="target-name">{target.name}</span>
+                    <span className="target-note">{blocked ?? target.note}</span>
+                  </span>
+                  <span className="target-figures">
+                    <span className="target-amount">
+                      {currency(target.value)}
+                      <small>/mo</small>
+                    </span>
+                    {rate !== null && (
+                      <span className={`target-odds tone-${successVerdict(rate).tone}`}>{formatSuccess(rate)} success</span>
+                    )}
+                  </span>
+                  {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
+                  {isCurrent && <span className="sr-only"> (current spend)</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </Fold>
+
+      <Fold
+        title="Returns and inflation"
+        summary={[...(mix ? [`${mix.stocks}% stocks`] : []), `${formatInput("rate", values.rate)} return`, `${formatInput("volatility", values.volatility)} volatility`, `${formatInput("inflation", values.inflation)} inflation`].join(" · ")}
+      >
+        <div className="more-body fields">
+          <div className="field mix-field">
+            <span className="mix-label" id="mix-label">Stocks in your mix</span>
+            <p className="field-hint">
+              {mix
+                ? `With ${mix.stocks < 100 ? `the other ${100 - mix.stocks}% in bonds` : "no bonds"}, it earned ${mix.rate.toFixed(1)}% a year from 1928 to 2025, with ${mix.volatility.toFixed(1)}% volatility. The future may pay less.`
+                : "Optional. Fills in the return and volatility below with what that mix of stocks and bonds earned from 1928 to 2025."}
+            </p>
+            <Segmented className="segmented-mix" labelledBy="mix-label" value={mix ? String(mix.stocks) : null} onChange={changeMix} options={mixOptions} />
+          </div>
+          {field("rate")}
+          {field("volatility")}
+          {field("inflation")}
+        </div>
+      </Fold>
 
       <MoreInputs extras={extras} horizonYears={values.years} age={age} onChange={onExtrasChange} />
 
       {models}
 
-      <div className="rule-block">
-        <div className="rule-intro">
-          <div className="rule-head">
-            <h3 className="block-title" id="rule-title">Spending rule</h3>
+      <Fold title="Spending rule" summary={flexible ? `Guardrails, with cuts up to ${maxCut}%` : "Fixed: rises with inflation every year"}>
+        <div className="rule-block">
+          <div className="rule-intro">
             <Segmented
-              labelledBy="rule-title"
+              label="Spending rule"
               value={flexible ? "guardrails" : "fixed"}
               onChange={value => onFlexibleChange(value === "guardrails")}
               options={ruleOptions}
             />
-          </div>
-          <p className="field-hint">
-            {flexible
-              ? "Each year, spending drops 10% if your withdrawal rate has climbed 20% above where it started, and rises 10% if it has fallen 20% below. A losing year skips the next inflation raise."
-              : "Spending rises with inflation every year, whatever the markets do."}
-          </p>
-        </div>
-        {flexible && (
-          <div className="field">
-            <div className="field-head">
-              <label htmlFor="max-cut">Deepest cut</label>
-              <output className="field-output" htmlFor="max-cut">{maxCut}%</output>
-            </div>
-            <p className="field-hint" id="max-cut-hint">
-              {extras.change
-                ? `Spending never drops more than ${maxCut}% below what you’ve planned for that year.`
-                : `Spending never drops below ${currency(floorSpend)}/mo in today’s dollars.`}
+            <p className="field-hint">
+              {flexible
+                ? "Each year, spending drops 10% if your withdrawal rate has climbed 20% above where it started, and rises 10% if it has fallen 20% below. A losing year skips the next inflation raise."
+                : "Spending rises with inflation every year, whatever the markets do."}
             </p>
-            <input
-              id="max-cut"
-              className="range"
-              type="range"
-              min={maxCutInput.min}
-              max={maxCutInput.max}
-              step={maxCutInput.step}
-              value={maxCut}
-              aria-valuetext={`${maxCut}%`}
-              aria-describedby="max-cut-hint"
-              style={{ "--fill": `${cutFill}%` } as CSSProperties}
-              onChange={event => onMaxCutChange(event.currentTarget.valueAsNumber)}
-            />
-            <div className="range-limits" aria-hidden="true">
-              <span>{maxCutInput.min}%</span>
-              <span>{maxCutInput.max}%</span>
+          </div>
+          {flexible && (
+            <div className="field">
+              <div className="field-head">
+                <label htmlFor="max-cut">Deepest cut</label>
+                <output className="field-output" htmlFor="max-cut">{maxCut}%</output>
+              </div>
+              <p className="field-hint" id="max-cut-hint">
+                {extras.change
+                  ? `Spending never drops more than ${maxCut}% below what you’ve planned for that year.`
+                  : `Spending never drops below ${currency(floorSpend)}/mo in today’s dollars.`}
+              </p>
+              <input
+                id="max-cut"
+                className="range"
+                type="range"
+                min={maxCutInput.min}
+                max={maxCutInput.max}
+                step={maxCutInput.step}
+                value={maxCut}
+                aria-valuetext={`${maxCut}%`}
+                aria-describedby="max-cut-hint"
+                style={{ "--fill": `${cutFill}%` } as CSSProperties}
+                onChange={event => onMaxCutChange(event.currentTarget.valueAsNumber)}
+              />
+              <div className="range-limits" aria-hidden="true">
+                <span>{maxCutInput.min}%</span>
+                <span>{maxCutInput.max}%</span>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
-
-      <div className="inputs-extras">
-        <div className={`rate-block tone-${tone}`}>
-          <div className="rate-head">
-            <h3 className="block-title">Withdrawal rate</h3>
-            <span className="rate-value">
-              {formatRate(initialWithdrawalRate)}<small>/yr</small>
-            </span>
-          </div>
-          {rateNotes.length > 0 && <p className="field-hint">{rateNotes.join(" ")}</p>}
-
-          <div className="gauge" aria-hidden="true">
-            <span className={`gauge-max align-${align(maxAt)}`} style={{ left: `${maxAt}%` }}>
-              Max {maxWithdrawalRate.toFixed(1)}%
-            </span>
-            <div className="gauge-track">
-              <span className="gauge-fill" style={{ width: `${at(initialWithdrawalRate)}%` }} />
-            </div>
-            <span className="gauge-pin" style={{ left: `${maxAt}%` }} />
-            {[3, 4].map(rate => (
-              <span key={rate} className="gauge-tick" style={{ left: `${at(rate)}%` }}>
-                {rate}%
-              </span>
-            ))}
-            <span className="gauge-knob" style={{ left: `${at(initialWithdrawalRate)}%` }} />
-          </div>
-
-          <p className="rate-note">
-            <ToneIcon size={15} aria-hidden="true" />
-            <span>{guidance}</span>
-          </p>
-          <p className="rate-meta">
-            <span>Real return after inflation{extras.fee > 0 && " and fees"}</span>
-            <b>{signedPercent(realReturnRate)}/yr</b>
-          </p>
+          )}
         </div>
-
-        <div className="targets">
-          <h3 className="block-title" id="targets-title">Set monthly spend to</h3>
-          <ul className="target-list" aria-labelledby="targets-title">
-            {targets.map(target => {
-              // A shortcut outside the spend range is switched off rather than quietly clamped.
-              const outOfRange = target.value < spendInput.min
-                ? `Below the ${spendInput.low}/mo minimum`
-                : target.value > spendInput.max
-                  ? `Above the ${spendInput.high}/mo maximum`
-                  : null;
-              const blocked = target.unavailable ?? outOfRange;
-              const isCurrent = blocked === null && values.spend === target.value;
-              // Each shortcut's odds in the same simulated markets, so the steady-return limits can't pass for safe.
-              const rate = blocked === null ? odds.get(target.value) ?? null : null;
-              return (
-                <li key={target.id}>
-                  <button
-                    type="button"
-                    className={isCurrent ? "target is-current" : "target"}
-                    disabled={blocked !== null}
-                    title={target.title}
-                    onClick={() => change("spend", target.value)}
-                  >
-                    <span className="target-text">
-                      <span className="target-name">{target.name}</span>
-                      <span className="target-note">{blocked ?? target.note}</span>
-                    </span>
-                    <span className="target-figures">
-                      <span className="target-amount">
-                        {currency(target.value)}
-                        <small>/mo</small>
-                      </span>
-                      {rate !== null && (
-                        <span className={`target-odds tone-${successVerdict(rate).tone}`}>{formatSuccess(rate)} success</span>
-                      )}
-                    </span>
-                    {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
-                    {isCurrent && <span className="sr-only"> (current spend)</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      </div>
+      </Fold>
 
       {footer}
     </section>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ArrowDown, BookOpen, ChartLine, Check, Download, Info, Link2, Table2 } from "lucide-react";
 import { Inputs } from "./components/Inputs";
 import { Outlook } from "./components/Outlook";
@@ -10,6 +11,7 @@ import { MarketModels } from "./components/MarketModels";
 import { HandoffNote } from "./components/HandoffNote";
 import { PlanComparison } from "./components/PlanComparison";
 import { SavedPlans } from "./components/SavedPlans";
+import { TrackCheck } from "./components/TrackCheck";
 import { Segmented } from "./components/Segmented";
 import { Ways } from "./components/Ways";
 import { toneIcon } from "./components/toneIcon";
@@ -136,6 +138,16 @@ export default function App() {
   );
   const toggleCompared = (id: string) =>
     setComparedIds(ids => (ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]));
+
+  // The saved plan being checked against what someone has today.
+  const [checkedId, setCheckedId] = useState<string | null>(null);
+  const checked = plans.find(plan => plan.id === checkedId);
+  const startCheck = (id: string) => {
+    // Shown before going there, so there's somewhere to go.
+    flushSync(() => setCheckedId(id));
+    scrollTo("track-check");
+    document.getElementById("track-balance")?.focus({ preventScroll: true });
+  };
 
   // Keep the address in step with the plan. A plan that arrived after "#" stays there, out of what the
   // browser sends to the web host, and a hand-off keeps its own link until it's changed, so reloading
@@ -395,6 +407,7 @@ export default function App() {
               compared={compared}
               onCompare={toggleCompared}
               onShowComparison={() => scrollTo("plan-comparison")?.focus({ preventScroll: true })}
+              onCheck={startCheck}
             />
             <button type="button" className="btn btn-outline" onClick={handleCopyLink} title="Copy a link to this exact scenario">
               {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
@@ -507,6 +520,16 @@ export default function App() {
               simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, caption: modelDefinition(model).caption, lasts: planLasts, lastsUnstressed, lower }}
               onRedraw={() => setSeed(randomSeed())}
             />
+
+            {checked && (
+              <TrackCheck
+                key={`${checked.id}-${checked.savedAt}`}
+                plan={checked}
+                current={settings}
+                onOpen={applySettings}
+                onClose={() => setCheckedId(null)}
+              />
+            )}
 
             {compared.length > 0 && (
               <PlanComparison
