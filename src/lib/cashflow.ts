@@ -1,6 +1,14 @@
 import { feeKeeps, hasCashFlow, taxKeeps, type Extras, type MonthlyFlow } from "./extras";
 
-/** Money that moves in a plan besides its starting spend, in future dollars. */
+/** The amounts in a plan that follow prices. When prices run above or below the planned ones, these move with them. */
+export interface RisingFlow {
+  income: Float64Array;
+  bill: Float64Array;
+  cost: Float64Array;
+  ahead: Float64Array;
+}
+
+/** Money that moves in a plan besides its starting spend, in future dollars at the planned prices. */
 export interface CashFlow {
   /** The share of each dollar left after tax. Income is before tax; spending and costs are after it. */
   keeps: number;
@@ -25,6 +33,8 @@ export interface CashFlow {
    * change in spending doesn't set them off either.
    */
   shareAhead: Float64Array;
+  /** The part of `income`, `bill`, `cost` and `ahead` that follows prices. */
+  rising: RisingFlow;
 }
 
 /** Whether a monthly amount is paid in this plan year. */
@@ -76,11 +86,17 @@ export function buildCashFlow(
   const income = new Float64Array(years);
   const bill = new Float64Array(years);
   const cost = new Float64Array(years);
+  const risingIncome = new Float64Array(years);
+  const risingBill = new Float64Array(years);
+  const follows = ({ rises }: MonthlyFlow) => rises;
+  const [risingIncomes, risingBills] = [incomes.filter(follows), bills.filter(follows)];
   for (let year = 1; year <= years; year++) {
     const price = priceLevel[(year - 1) * 12];
     if (change && year >= change.from) share[year - 1] = 1 + change.percent / 100;
     income[year - 1] = monthlyTotal(incomes, year, price);
     bill[year - 1] = monthlyTotal(bills, year, price);
+    risingIncome[year - 1] = monthlyTotal(risingIncomes, year, price);
+    risingBill[year - 1] = monthlyTotal(risingBills, year, price);
     for (const item of costs) {
       if (item.year === year) cost[year - 1] += item.amount * price;
     }
@@ -94,16 +110,20 @@ export function buildCashFlow(
 
   const ahead = new Float64Array(years);
   const shareAhead = new Float64Array(years);
+  const risingAhead = new Float64Array(years);
   let worth = 0;
+  let risingWorth = 0;
   let spending = 0;
   let steadySpending = 0;
   for (let year = Math.min(years, horizon); year >= 1; year--) {
     const price = priceLevel[(year - 1) * 12];
     worth = worth / yearly + (income[year - 1] - bill[year - 1] / keeps) * yearOfDollars - cost[year - 1] / keeps / monthly;
+    risingWorth = risingWorth / yearly + (risingIncome[year - 1] - risingBill[year - 1] / keeps) * yearOfDollars - cost[year - 1] / keeps / monthly;
     spending = spending / yearly + share[year - 1] * price * yearOfDollars;
     steadySpending = steadySpending / yearly + price * yearOfDollars;
     ahead[year - 1] = worth;
+    risingAhead[year - 1] = risingWorth;
     shareAhead[year - 1] = spending / steadySpending;
   }
-  return { keeps, share, income, bill, cost, ahead, shareAhead };
+  return { keeps, share, income, bill, cost, ahead, shareAhead, rising: { income: risingIncome, bill: risingBill, cost, ahead: risingAhead } };
 }

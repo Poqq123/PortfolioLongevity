@@ -229,6 +229,21 @@ svg { flex-shrink: 0; }
 .more summary .block-title { display: block; }
 .more-sub { display: block; margin-top: 1px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
 .more-body { align-items: start; margin-top: 16px; }
+.models { display: grid; gap: 12px; min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.models legend { margin-bottom: 10px; padding: 0; }
+.models .field-hint { margin-top: 0; }
+.models > .field-hint b { color: var(--ink-2); font-weight: 600; }
+.model { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; padding: 11px 12px; background: var(--surface); cursor: pointer; transition: background-color 0.15s; }
+.model + .model { border-top: 1px solid var(--line); }
+.model:hover { background: var(--surface-2); }
+.model.is-current { background: var(--brand-tint); }
+.model:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.model input { width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--brand); cursor: pointer; }
+.model input:focus-visible { outline: none; }
+.model .target-name { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
+.model-badge { padding: 0 7px; border-radius: 99px; background: var(--brand); color: var(--on-brand); font-size: 10.5px; line-height: 1.6; font-weight: 640; }
+.model-outcome { display: block; margin-top: 5px; color: var(--ink-2); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.model-outcome b { color: var(--tone-ink); font-weight: 640; }
 .flows .btn { margin-top: 10px; }
 .flow { display: grid; gap: 10px; margin-top: 10px; padding: 10px 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .flow-head { display: flex; align-items: center; gap: 4px; }

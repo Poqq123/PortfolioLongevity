@@ -17,6 +17,8 @@ interface SimulationSummary {
   successRate: number;
   paths: number;
   volatility: number;
+  /** What the market model adds to that, or null. */
+  caption: string | null;
   /** The longest the money lasts in at least 9 in 10, 3 in 4 and half of the simulated markets, in months. */
   lasts: { most: number; many: number; half: number };
   /** `lasts.most` in the same markets without the stress scenario, or null when there isn't one. */
@@ -213,7 +215,7 @@ export function Outlook({
             </p>
             <p className="figure-caption">
               <span>
-                {paths} random markets · {simulation.volatility.toFixed(1)}% volatility
+                {paths} simulated markets · {simulation.volatility.toFixed(1)}% volatility{simulation.caption && ` · ${simulation.caption}`}
               </span>
               <button
                 type="button"

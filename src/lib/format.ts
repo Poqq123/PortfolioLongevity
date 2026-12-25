@@ -20,6 +20,8 @@ export function formatLasts(fundedMonths: number, horizonYears: number): string 
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+export const uncapitalize = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
 /** When a plan year is, in a sentence: "in year 4", or "at 63" for someone who's 60 in year 1. */
 export const inYear = (year: number, age: number | null): string => (age === null ? `in year ${year}` : `at ${age + year - 1}`);
 

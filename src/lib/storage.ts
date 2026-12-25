@@ -14,6 +14,8 @@ import {
   type Basis,
   type ScenarioKey
 } from "./projection";
+import { isHandoffQuery } from "./handoff";
+import { isMarketModel, ORIGINAL_MODEL, RECOMMENDED_MODEL, type MarketModel } from "./models";
 import { DEFAULT_SEED } from "./simulation";
 
 /**
@@ -33,6 +35,8 @@ export interface PlanSettings {
   extras: Extras;
   /** Whose lives it's for, or null while the plan counts in years. */
   ages: Ages | null;
+  /** How the simulated markets are made. */
+  model: MarketModel;
 }
 
 /** Everything in a plan that its odds depend on, besides which markets are drawn. */
@@ -46,12 +50,17 @@ export const defaultSettings: PlanSettings = {
   flexible: false,
   maxCut: maxCutInput.initial,
   extras: noExtras,
-  ages: null
+  ages: null,
+  model: RECOMMENDED_MODEL
 };
 
-/** The plan a link opens. Anything the link leaves out takes its default, as in links made before it existed. */
+/**
+ * The plan a link opens. Anything the link leaves out takes its default, as in links made before it existed. The market
+ * model is the exception: without one, a link keeps the original so its numbers don't change, unless BracketWise has
+ * just made it.
+ */
 export function settingsFromUrl(search: string): PlanSettings {
-  const { values, basis, scenario, seed, guardrails, extras, ages } = parseUrlState(search);
+  const { values, basis, scenario, seed, guardrails, extras, ages, model } = parseUrlState(search);
   return {
     values,
     basis: basis ?? defaultSettings.basis,
@@ -60,7 +69,8 @@ export function settingsFromUrl(search: string): PlanSettings {
     flexible: guardrails !== undefined,
     maxCut: guardrails?.maxCut ?? defaultSettings.maxCut,
     extras,
-    ages
+    ages,
+    model: model ?? (isHandoffQuery(search) ? RECOMMENDED_MODEL : ORIGINAL_MODEL)
   };
 }
 
@@ -75,6 +85,7 @@ export function sameOdds(a: OddsPlan, b: OddsPlan): boolean {
     a.scenario === b.scenario &&
     a.flexible === b.flexible &&
     a.maxCut === b.maxCut &&
+    a.model === b.model &&
     sameExtras(a.extras, b.extras) &&
     sameAges(a.ages, b.ages)
   );
@@ -104,7 +115,9 @@ export function readSettings(raw: unknown): PlanSettings | null {
     flexible: raw.flexible === true,
     maxCut: typeof raw.maxCut === "number" ? clampMaxCut(raw.maxCut) : defaultSettings.maxCut,
     extras: readExtras(raw.extras),
-    ages: readAges(raw.ages)
+    ages: readAges(raw.ages),
+    // Plans saved before there was a choice go on with the original.
+    model: isMarketModel(raw.model) ? raw.model : ORIGINAL_MODEL
   };
 }
 

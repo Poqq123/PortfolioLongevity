@@ -1,6 +1,7 @@
 import { lifetimeOdds, lifetimeYears, type Ages } from "./ages";
 import { describeBill, describeChange, describeCost, describePay, type MonthlyFlow } from "./extras";
 import { capitalize } from "./format";
+import { MODELS, modelDefinition, type MarketModel } from "./models";
 import { currency, formatInput, scenarios, type Basis } from "./projection";
 import {
   balanceBands,
@@ -37,11 +38,11 @@ export interface LowerReturns {
  * years. Guardrails go on expecting what the plan does, since nobody is told beforehand. Null at a 0% return.
  */
 export function withLowerReturns(plan: Omit<OddsPlan, "ages">, draws: NormalDraws): LowerReturns | null {
-  const { values, scenario, extras } = plan;
+  const { values, scenario, extras, model } = plan;
   // Rounded to the slider's step, so 8.3 − 1 doesn't come out as 7.300000000000001.
   const rate = Math.max(0, Math.round((values.rate - SHORTFALL) * 10) / 10);
   if (rate >= values.rate) return null;
-  const lower = simulateMarkets(draws, { ...values, rate }, scenario, extras);
+  const lower = simulateMarkets(draws, { ...values, rate }, scenario, extras, values.years, model);
   const { flow } = simulateMarkets({ ...draws, paths: 0 }, values, scenario, extras);
   const run = runSimulation({ ...lower, flow }, values.portfolio, values.spend, { guardrails: guardrailsOf(plan) });
   return { points: Math.round((values.rate - rate) * 10) / 10, rate, successRate: run.successRate, lasts: lastsOn(run, 0.9) };
@@ -49,10 +50,21 @@ export function withLowerReturns(plan: Omit<OddsPlan, "ages">, draws: NormalDraw
 
 /** The chance the money lasts as long as the people it's for: the same markets, run past the horizon for as long as anyone could live. */
 export function lifetimeChance(plan: Omit<OddsPlan, "ages">, ages: Ages, draws: NormalDraws): number {
-  const { values, scenario, extras } = plan;
+  const { values, scenario, extras, model } = plan;
   const years = Math.max(values.years, lifetimeYears(ages, MAX_YEARS));
-  const life = simulateMarkets(draws, { ...values, years }, scenario, extras, values.years);
+  const life = simulateMarkets(draws, { ...values, years }, scenario, extras, values.years, model);
   return lifetimeOdds(runSimulation(life, values.portfolio, values.spend, { guardrails: guardrailsOf(plan) }), ages);
+}
+
+/** How long a plan lasts in each market model, from the same random draws. */
+export function modelOutcomes(plan: Omit<OddsPlan, "ages" | "model">, draws: NormalDraws): Record<MarketModel, Pick<Outcome, "lasts" | "successRate">> {
+  const { values, scenario, extras } = plan;
+  const guardrails = guardrailsOf(plan);
+  const outcomes = MODELS.map(({ key }) => {
+    const run = runSimulation(simulateMarkets(draws, values, scenario, extras, values.years, key), values.portfolio, values.spend, { guardrails });
+    return [key, { lasts: lastsOn(run, 0.9), successRate: run.successRate }];
+  });
+  return Object.fromEntries(outcomes);
 }
 
 /** How many saved plans fit side by side with the one on screen. */
@@ -75,7 +87,7 @@ export interface Outcome {
 export function outcomeOf(plan: OddsPlan, draws: NormalDraws): Outcome {
   const { values: { portfolio, spend, years }, ages } = plan;
   const guardrails = guardrailsOf(plan);
-  const markets = simulateMarkets(draws, plan.values, plan.scenario, plan.extras);
+  const markets = simulateMarkets(draws, plan.values, plan.scenario, plan.extras, years, plan.model);
   const run = runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails });
   const bands = balanceBands(run);
   return {
@@ -109,6 +121,7 @@ const SETUP: readonly { label: string; read: (plan: OddsPlan) => string }[] = [
   { label: "Volatility", read: percent("volatility") },
   { label: "Inflation", read: percent("inflation") },
   { label: "Market scenario", read: ({ scenario }) => scenarios.find(({ key }) => key === scenario)?.shortLabel ?? scenario },
+  { label: "Market model", read: ({ model }) => modelDefinition(model).label },
   { label: "Spending rule", read: ({ flexible, maxCut }) => (flexible ? `Guardrails, cuts up to ${maxCut}%` : "Fixed") },
   { label: "Income", read: ({ extras, ages }) => flows(extras.incomes, describePay, ages?.you ?? null) },
   { label: "Regular costs", read: ({ extras, ages }) => flows(extras.bills, describeBill, ages?.you ?? null) },

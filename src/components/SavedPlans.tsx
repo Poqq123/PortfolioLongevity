@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Bookmark, Check, Columns2, Trash2, X } from "lucide-react";
 import { describeExtras } from "../lib/extras";
+import { uncapitalize } from "../lib/format";
+import { modelDefinition, RECOMMENDED_MODEL } from "../lib/models";
 import { MAX_COMPARED } from "../lib/outcome";
 import { compactMoney, currency, scenarios } from "../lib/projection";
 import {
@@ -49,12 +51,13 @@ interface Status {
 const WRITE_FAILED = "Couldn’t save: this browser’s storage is full or blocked.";
 
 /** One line on what a plan sets up: "$3M · $12,000/mo · 60 yrs · Early crash · guardrails", or "35 yrs from 60" with an age. */
-function describePlan({ values, scenario, flexible, extras, ages }: PlanSettings): string {
+function describePlan({ values, scenario, flexible, extras, ages, model }: PlanSettings): string {
   const age = ages?.you ?? null;
   const parts = [compactMoney(values.portfolio), `${currency(values.spend)}/mo`, `${values.years} yrs${age === null ? "" : ` from ${age}`}`];
   if (scenario !== "steady") parts.push(scenarios.find(item => item.key === scenario)?.shortLabel ?? scenario);
   if (flexible) parts.push("guardrails");
   parts.push(...describeExtras(extras, age));
+  if (model !== RECOMMENDED_MODEL) parts.push(uncapitalize(modelDefinition(model).label));
   return parts.join(" · ");
 }
 

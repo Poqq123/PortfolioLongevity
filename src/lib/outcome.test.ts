@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noExtras, type Extras, type Income } from "./extras";
-import { differences, lifetimeChance, outcomeOf, withLowerReturns } from "./outcome";
+import { MODELS } from "./models";
+import { differences, lifetimeChance, modelOutcomes, outcomeOf, withLowerReturns } from "./outcome";
 import { calculateBenchmarks, project, type ScenarioKey } from "./projection";
 import { drawNormals, lastsOn, runSimulation, simulateMarkets } from "./simulation";
 import { defaultSettings, type OddsPlan } from "./storage";
@@ -12,11 +13,12 @@ const withIncome = (...incomes: Income[]): Extras => ({ ...noExtras, incomes });
 /** Someone with $1M spending $3,500 a month for 30 years. */
 const plan: OddsPlan = {
   ...defaultSettings,
+  model: "steady",
   values: { portfolio: 1_000_000, spend: 3_500, rate: 8, volatility: 12, inflation: 3, years: 30 }
 };
 const change = (values: Partial<OddsPlan["values"]>, rest: Partial<OddsPlan> = {}): OddsPlan => ({ ...plan, ...rest, values: { ...plan.values, ...values } });
-const successOf = ({ values, scenario, extras, flexible, maxCut }: OddsPlan) =>
-  runSimulation(simulateMarkets(draws, values, scenario, extras), values.portfolio, values.spend, { guardrails: flexible ? { maxCut } : null }).successRate;
+const successOf = ({ values, scenario, extras, flexible, maxCut, model }: OddsPlan) =>
+  runSimulation(simulateMarkets(draws, values, scenario, extras, values.years, model), values.portfolio, values.spend, { guardrails: flexible ? { maxCut } : null }).successRate;
 
 describe("lower returns", () => {
   it("are the same markets with a point less a year", () => {
@@ -90,6 +92,23 @@ describe("a plan's outcome", () => {
     expect(lifetime).toBe(lifetimeChance(plan, alone, draws));
     expect(lifetime).toBeGreaterThan(successRate);
     expect(lifetimeChance(plan, { you: 65, partner: 60 }, draws)).toBeLessThan(lifetime ?? 0);
+  });
+});
+
+describe("each market model's outcome", () => {
+  it("is what the page shows once it's picked", () => {
+    const outcomes = modelOutcomes(plan, draws);
+    for (const { key } of MODELS) {
+      const { lasts, successRate } = outcomeOf(change({}, { model: key }), draws);
+      expect(outcomes[key]).toEqual({ lasts, successRate });
+      expect(withLowerReturns(change({}, { model: key }), draws)?.successRate).toBeLessThan(successRate);
+    }
+  });
+
+  it("is named when plans don't share one", () => {
+    expect(differences([plan, change({}, { model: "history" })])).toEqual([
+      { label: "Market model", values: ["Steady inflation", "Real history, reshuffled"] }
+    ]);
   });
 });
 

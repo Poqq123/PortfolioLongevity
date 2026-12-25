@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { noExtras } from "./extras";
+import { MODELS, RECOMMENDED_MODEL, type MarketModel } from "./models";
 import { buildUrlSearch, defaults } from "./projection";
 import { DEFAULT_SEED } from "./simulation";
 import {
@@ -70,7 +71,8 @@ const plan: PlanSettings = {
   flexible: true,
   maxCut: 35,
   extras: noExtras,
-  ages: null
+  ages: null,
+  model: "steady"
 };
 
 function savedPlan(id: string, name: string, settings: PlanSettings = plan): SavedPlan {
@@ -92,10 +94,11 @@ describe("the latest plan", () => {
     expect(openingSettings("", storage)).toEqual(plan);
     // Query strings that aren't part of a plan, like a campaign tag, still open the kept plan.
     expect(openingSettings("?utm_source=newsletter", storage)).toEqual(plan);
-    // Anything a link leaves out takes its default, never a value from the kept plan.
+    // Anything a link leaves out takes its default, never a value from the kept plan. Older links name no market model.
     expect(openingSettings("?p=1000000", storage)).toEqual({
       ...defaultSettings,
-      values: { ...defaults, portfolio: 1_000_000 }
+      values: { ...defaults, portfolio: 1_000_000 },
+      model: "steady"
     });
     expect(openingSettings("", null)).toEqual(defaultSettings);
   });
@@ -126,6 +129,37 @@ describe("the latest plan", () => {
   });
 });
 
+describe("the market model", () => {
+  const link = (model: MarketModel) => buildUrlSearch(plan.values, plan.basis, plan.scenario, plan.seed, null, noExtras, null, model);
+
+  it("is the recommended one for a new plan, and survives a link and storage", () => {
+    expect(openingSettings("", new MemoryStorage()).model).toBe(RECOMMENDED_MODEL);
+    for (const { key } of MODELS) {
+      expect(settingsFromUrl(link(key)).model).toBe(key);
+      expect(readSettings({ ...plan, model: key })?.model).toBe(key);
+    }
+  });
+
+  it("stays the original for links and plans from before there was a choice, so their numbers don't change", () => {
+    expect(link("steady")).not.toContain("model");
+    expect(settingsFromUrl("?p=1000000&s=4000").model).toBe("steady");
+    expect(settingsFromUrl("?p=1000000&model=nonsense").model).toBe("steady");
+    const before: Partial<PlanSettings> = { ...plan };
+    delete before.model;
+    expect(readSettings(before)?.model).toBe("steady");
+    expect(readSettings({ ...plan, model: "nonsense" })?.model).toBe("steady");
+  });
+
+  it("is the recommended one for a plan BracketWise has just made, until another is picked", () => {
+    expect(settingsFromUrl("from=bracketwise&p=1850000&s=6400").model).toBe(RECOMMENDED_MODEL);
+    expect(settingsFromUrl("from=bracketwise&p=1850000&s=6400&model=history").model).toBe("history");
+  });
+
+  it("tells two plans apart", () => {
+    expect(samePlan(plan, { ...plan, model: "history" })).toBe(false);
+  });
+});
+
 describe("plans read back from storage", () => {
   it("keep every input on its slider, with defaults in place of anything malformed", () => {
     const read = readSettings({
@@ -144,7 +178,8 @@ describe("plans read back from storage", () => {
       flexible: false,
       maxCut: 20,
       extras: noExtras,
-      ages: null
+      ages: null,
+      model: "steady"
     });
     expect(readSettings({ ...plan, seed: 4_294_967_295 })?.seed).toBe(4_294_967_295);
     for (const seed of [4_294_967_296, 1.5, "12"]) expect(readSettings({ ...plan, seed })?.seed).toBe(DEFAULT_SEED);

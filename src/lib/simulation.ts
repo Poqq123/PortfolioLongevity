@@ -1,5 +1,7 @@
 import { buildCashFlow, type CashFlow } from "./cashflow";
 import { feeKeeps, noExtras, type Extras } from "./extras";
+import { INFLATION_GAPS, surprisesAt, YEARS } from "./history";
+import { HISTORY_RUN, INFLATION_DRIFT, ORIGINAL_MODEL, type MarketModel } from "./models";
 import {
   highestSpend,
   inputs,
@@ -9,6 +11,7 @@ import {
   type Assumptions,
   type Basis,
   type Guardrails,
+  type MarketPath,
   type ScenarioKey
 } from "./projection";
 
@@ -44,17 +47,41 @@ export function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0];
 }
 
-/** Standard normal draws for every path and year. They depend only on the seed, so they're drawn once and reused. */
+/**
+ * The random draws behind every path and year. They depend only on the seed, so they're drawn once and reused,
+ * whichever model turns them into markets. Path p, year y (from 1) sits at `p × yearsPerPath + y − 1`.
+ */
 export interface NormalDraws {
   paths: number;
   yearsPerPath: number;
-  /** Path p, year y (from 1) sits at `z[p × yearsPerPath + y − 1]`. */
+  /** Standard normals for the returns. */
   z: Float64Array;
+  /** Standard normals for the inflation. */
+  inflation: Float64Array;
+  /** Which year of history each year repeats, counted from the first. */
+  history: Uint8Array;
 }
 
+/** Other streams of random numbers for the same seed, so that the returns don't depend on what else is drawn. */
+const INFLATION_STREAM = 0x5bd1e995;
+const HISTORY_STREAM = 0x1b873593;
+
 export function drawNormals(seed: number, paths: number = SIMULATION_PATHS, yearsPerPath: number = MAX_YEARS): NormalDraws {
+  const count = paths * yearsPerPath;
+  const history = new Uint8Array(count);
+  const random = mulberry32(seed ^ HISTORY_STREAM);
+  for (let i = 0; i < count; i++) {
+    // Each path starts in a random year and goes on from there, until chance moves it to another. After the last year
+    // comes the first, so that every year is as likely as any other.
+    const jump = random() * HISTORY_RUN < 1 || i % yearsPerPath === 0;
+    history[i] = jump ? Math.floor(random() * YEARS.length) : (history[i - 1] + 1) % YEARS.length;
+  }
+  return { paths, yearsPerPath, z: normals(seed, count), inflation: normals(seed ^ INFLATION_STREAM, count), history };
+}
+
+function normals(seed: number, count: number): Float64Array {
   const random = mulberry32(seed);
-  const z = new Float64Array(paths * yearsPerPath);
+  const z = new Float64Array(count);
   for (let i = 0; i < z.length; i += 2) {
     // Box–Muller: two uniforms give two independent standard normals. 1 − u keeps the log away from 0.
     const radius = Math.sqrt(-2 * Math.log(1 - random()));
@@ -62,7 +89,7 @@ export function drawNormals(seed: number, paths: number = SIMULATION_PATHS, year
     z[i] = radius * Math.cos(angle);
     if (i + 1 < z.length) z[i + 1] = radius * Math.sin(angle);
   }
-  return { paths, yearsPerPath, z };
+  return z;
 }
 
 /**
@@ -76,7 +103,7 @@ export function logVolatility(rate: number, volatility: number): number {
   return Math.sqrt(Math.log((1 + Math.sqrt(1 + 4 * ratio * ratio)) / 2));
 }
 
-/** Monthly growth factors for every simulated path, plus the price path and the income and costs they all share. */
+/** Monthly growth factors for every simulated path, plus the planned prices, income and costs they all share. */
 export interface SimulatedMarkets {
   paths: number;
   years: number;
@@ -85,42 +112,92 @@ export interface SimulatedMarkets {
   /** Path p, year y (from 1) sits at `growth[p × years + y − 1]`. */
   growth: Float64Array;
   priceLevel: Float64Array;
+  /**
+   * How each path's prices compare with the planned `priceLevel` after each year, or null when inflation doesn't vary:
+   * path p after y years (from 0) sits at `drift[p × (years + 1) + y]`.
+   */
+  drift: Float64Array | null;
   flow: CashFlow | null;
 }
 
+/** One of the simulated paths. */
+export const marketPath = ({ years, growth, priceLevel, drift, flow }: SimulatedMarkets, path: number): MarketPath => ({
+  growth,
+  growthStart: path * years,
+  priceLevel,
+  drift,
+  driftStart: path * (years + 1),
+  flow
+});
+
 /**
- * Turns the normal draws into lognormal yearly returns: ln(1 + R) ~ Normal(ln(1 + r), σ²). Inflation stays
- * at the input. A stress scenario keeps its fixed years; only the other years are drawn at random. Fees come
- * out of every year. With a `horizon` before the last of the `years`, a plan's own years go exactly as they do
- * without the ones after it.
+ * Turns the draws into yearly returns with ln(1 + R) = ln(1 + r) + σ × surprise. The surprises are standard normal, or
+ * with the history model, how the year it repeats compares with the average one. Inflation stays at the input, or drifts
+ * around it: ln(1 + inflation) is off by a gap that partly carries over from year to year, or by the gap in the year
+ * it repeats. Each path's prices are as likely to end above the planned ones as below them.
+ *
+ * A stress scenario keeps its fixed years, inflation included; only the other years are drawn at random. Fees come out
+ * of every year. With a `horizon` before the last of the `years`, a plan's own years go exactly as they do without the
+ * ones after it.
  */
 export function simulateMarkets(
   draws: NormalDraws,
   { rate, volatility, inflation, years }: Pick<Assumptions, "rate" | "volatility" | "inflation" | "years">,
   scenario: ScenarioKey = "steady",
   extras: Extras = noExtras,
-  horizon: number = years
+  horizon: number = years,
+  model: MarketModel = ORIGINAL_MODEL
 ): SimulatedMarkets {
-  const { paths, yearsPerPath, z } = draws;
+  const { paths, yearsPerPath, z, history } = draws;
   if (years > yearsPerPath) throw new RangeError(`The draws cover ${yearsPerPath} years, not ${years}.`);
   const median = 1 + rate / 100;
   const sigma = logVolatility(rate, volatility);
   const keeps = feeKeeps(extras.fee);
   const growth = new Float64Array(paths * years);
+  const surprises = model === "history" ? surprisesAt(volatility) : null;
 
   for (let year = 1; year <= years; year++) {
     const fixed = scenarioReturn(scenario, year);
     // Same expression as the steady projection, so zero volatility reproduces it exactly.
     const fixedGrowth = fixed === null ? 0 : ((1 + fixed / 100) * keeps) ** (1 / 12);
     for (let path = 0; path < paths; path++) {
+      const draw = path * yearsPerPath + year - 1;
       growth[path * years + year - 1] = fixed === null
-        ? (median * Math.exp(sigma * z[path * yearsPerPath + year - 1]) * keeps) ** (1 / 12)
+        ? (median * Math.exp(sigma * (surprises ? surprises[history[draw]] : z[draw])) * keeps) ** (1 / 12)
         : fixedGrowth;
     }
   }
 
   const priceLevel = priceLevels(inflation, years, scenario);
-  return { paths, years, horizon, growth, priceLevel, flow: buildCashFlow(extras, rate, priceLevel, years, horizon) };
+  const drift = model === "steady" ? null : driftPrices(draws, years, scenario, model);
+  return { paths, years, horizon, growth, priceLevel, drift, flow: buildCashFlow(extras, rate, priceLevel, years, horizon) };
+}
+
+/** Where inflation that isn't the planned one takes prices, for `SimulatedMarkets.drift`. */
+function driftPrices(
+  { paths, yearsPerPath, inflation, history }: NormalDraws,
+  years: number,
+  scenario: ScenarioKey,
+  model: Exclude<MarketModel, "steady">
+): Float64Array {
+  const { spread, carry } = INFLATION_DRIFT;
+  // What's new each year is this much, so that with what carries over the gaps settle at `spread`.
+  const fresh = spread * Math.sqrt(1 - carry * carry);
+  const drift = new Float64Array(paths * (years + 1));
+  for (let path = 0; path < paths; path++) {
+    const start = path * (years + 1);
+    drift[start] = 1;
+    let gap = 0;
+    let total = 0;
+    for (let year = 1; year <= years; year++) {
+      const draw = path * yearsPerPath + year - 1;
+      if (scenarioReturn(scenario, year) !== null) gap = 0;
+      else gap = model === "history" ? INFLATION_GAPS[history[draw]] : carry * gap + fresh * inflation[draw];
+      total += gap;
+      drift[start + year] = Math.exp(total);
+    }
+  }
+  return drift;
 }
 
 export interface SimulationRun {
@@ -133,20 +210,22 @@ export interface SimulationRun {
   /** Each path's nominal balance by year (path p, year y at `p × (years + 1) + y`), when recorded. */
   balances: Float64Array | null;
   priceLevel: Float64Array;
+  /** As in `SimulatedMarkets`. */
+  drift: Float64Array | null;
   /** With guardrails, how low each path's spending went before its money ran out, as a share of the starting spend. */
   lowestSpend: Float64Array | null;
 }
 
 /** Whether the money lasts the whole horizon on one path. */
 export function pathLasts(
-  { years, growth, priceLevel, flow }: SimulatedMarkets,
+  markets: SimulatedMarkets,
   path: number,
   portfolio: number,
   spend: number,
   guardrails: Guardrails | null
 ): boolean {
-  const market = { growth, growthStart: path * years, priceLevel, flow };
-  return runWithdrawals({ portfolio, spend, years, guardrails }, market).fundedMonths === years * 12;
+  const { years } = markets;
+  return runWithdrawals({ portfolio, spend, years, guardrails }, marketPath(markets, path)).fundedMonths === years * 12;
 }
 
 /** Runs one spending plan through every simulated path, using the same monthly loop as `project()`. */
@@ -156,7 +235,7 @@ export function runSimulation(
   spend: number,
   { recordBalances = false, guardrails = null }: { recordBalances?: boolean; guardrails?: Guardrails | null } = {}
 ): SimulationRun {
-  const { paths, years, horizon, growth, priceLevel, flow } = markets;
+  const { paths, years, horizon, priceLevel, drift } = markets;
   const plan = { portfolio, spend, years, horizon, guardrails };
   const fundedMonths = new Int32Array(paths);
   const balances = recordBalances ? new Float64Array(paths * (years + 1)) : null;
@@ -166,7 +245,7 @@ export function runSimulation(
   for (let path = 0; path < paths; path++) {
     const outcome = runWithdrawals(
       plan,
-      { growth, growthStart: path * years, priceLevel, flow },
+      marketPath(markets, path),
       balances ? { balances, balancesStart: path * (years + 1) } : undefined
     );
     fundedMonths[path] = outcome.fundedMonths;
@@ -174,7 +253,7 @@ export function runSimulation(
     if (outcome.fundedMonths === years * 12) successes++;
   }
 
-  return { paths, years, successRate: successes / paths, fundedMonths, balances, priceLevel, lowestSpend };
+  return { paths, years, successRate: successes / paths, fundedMonths, balances, priceLevel, drift, lowestSpend };
 }
 
 /** How many paths have to last for a success rate of at least `target` (0 to 1). */
@@ -315,7 +394,7 @@ export function hasPathFormula({ flow }: SimulatedMarkets): boolean {
  */
 export function sustainableSpends(markets: SimulatedMarkets, portfolio: number): Float64Array {
   if (!hasPathFormula(markets)) throw new Error("With both income and tax, search for the spend instead.");
-  const { paths, years, growth, priceLevel, flow } = markets;
+  const { paths, years, growth, priceLevel, drift, flow } = markets;
   const keeps = flow ? flow.keeps : 1;
   const spends = new Float64Array(paths);
   for (let path = 0; path < paths; path++) {
@@ -326,13 +405,16 @@ export function sustainableSpends(markets: SimulatedMarkets, portfolio: number):
     for (let year = 1; year <= years; year++) {
       // The same order as the monthly loop: a month's growth, then that month's withdrawal.
       const shrink = 1 / growth[path * years + year - 1];
-      const withdrawal = priceLevel[(year - 1) * 12] * (flow ? flow.share[year - 1] / keeps : 1);
+      const ratio = drift ? drift[path * (years + 1) + year - 1] : 1;
+      const withdrawal = priceLevel[(year - 1) * 12] * ratio * (flow ? flow.share[year - 1] / keeps : 1);
+      const bill = flow ? flow.bill[year - 1] + (ratio - 1) * flow.rising.bill[year - 1] : 0;
+      const income = flow ? flow.income[year - 1] + (ratio - 1) * flow.rising.income[year - 1] : 0;
       for (let month = 1; month <= 12; month++) {
         discount *= shrink;
         presentValue += withdrawal * discount;
         if (flow) {
-          const costs = flow.bill[year - 1] + (month === 1 ? flow.cost[year - 1] : 0);
-          otherValue += (flow.income[year - 1] - costs / keeps) * discount;
+          const costs = bill + (month === 1 ? flow.cost[year - 1] * ratio : 0);
+          otherValue += (income - costs / keeps) * discount;
           lowest = Math.min(lowest, (portfolio + otherValue) / presentValue);
         }
       }
@@ -371,6 +453,8 @@ function percentile(sorted: ArrayLike<number>, p: number): number {
   return sorted[lower] + (position - lower) * (sorted[upper] - sorted[lower]);
 }
 
+const PERCENTILES = [["p10", 0.1], ["p50", 0.5], ["p90", 0.9]] as const;
+
 /** The 10th, 50th and 90th percentile balance across paths, for each year from the start. */
 export interface BalanceBand {
   p10: number[];
@@ -379,11 +463,11 @@ export interface BalanceBand {
 }
 
 /**
- * Percentile balances for every year in both bases. Every path shares one price path, so today's-dollar
- * percentiles are the future-dollar ones divided by that year's price level.
+ * Percentile balances for every year in both bases. When every path shares one price path, today's-dollar percentiles
+ * are the future-dollar ones divided by that year's price level. Otherwise each path has its own, and they're ranked again.
  */
 export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
-  const { paths, years, balances, priceLevel } = run;
+  const { paths, years, balances, priceLevel, drift } = run;
   if (!balances) throw new Error("balanceBands needs a run made with recordBalances.");
   const nominal: BalanceBand = { p10: [], p50: [], p90: [] };
   const real: BalanceBand = { p10: [], p50: [], p90: [] };
@@ -393,11 +477,18 @@ export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
     for (let path = 0; path < paths; path++) column[path] = balances[path * (years + 1) + year];
     column.sort();
     const price = priceLevel[year * 12];
-    for (const [key, p] of [["p10", 0.1], ["p50", 0.5], ["p90", 0.9]] as const) {
+    for (const [key, p] of PERCENTILES) {
       const value = percentile(column, p);
       nominal[key].push(value);
-      real[key].push(value / price);
+      if (!drift) real[key].push(value / price);
     }
+    if (!drift) continue;
+    for (let path = 0; path < paths; path++) {
+      const at = path * (years + 1) + year;
+      column[path] = balances[at] / (price * drift[at]);
+    }
+    column.sort();
+    for (const [key, p] of PERCENTILES) real[key].push(percentile(column, p));
   }
 
   return { nominal, real };

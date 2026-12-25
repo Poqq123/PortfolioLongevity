@@ -51,6 +51,8 @@ interface Props {
   onMaxCutChange: (percent: number) => void;
   onChange: (key: InputKey, value: number) => void;
   onReset: () => void;
+  /** The choice of market model. */
+  models: ReactNode;
   /** Rendered last inside the card (the sticky mobile summary). */
   footer?: ReactNode;
 }
@@ -87,6 +89,7 @@ export function Inputs({
   onMaxCutChange,
   onChange,
   onReset,
+  models,
   footer
 }: Props) {
   // Why a box doesn't show what was typed into it, until that input changes or is edited again.
@@ -341,6 +344,8 @@ export function Inputs({
       </div>
 
       <MoreInputs extras={extras} horizonYears={values.years} age={age} onChange={onExtrasChange} />
+
+      {models}
 
       <div className="rule-block">
         <div className="rule-intro">

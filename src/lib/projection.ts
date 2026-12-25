@@ -1,6 +1,7 @@
 import { AGE_URL_KEYS, parseAges, writeAges, type Ages } from "./ages";
 import { buildCashFlow, drawFor, firstYearIncome, lastingIncome, type CashFlow } from "./cashflow";
 import { EXTRA_URL_KEYS, feeKeeps, hasCashFlow, noExtras, parseExtras, returnAfterFee, taxKeeps, writeExtras, type Extras } from "./extras";
+import { isMarketModel, ORIGINAL_MODEL, type MarketModel } from "./models";
 
 export const inputs = [
   {
@@ -499,6 +500,13 @@ export interface MarketPath {
   growthStart?: number;
   /** Cumulative price level after each month, as built by `priceLevels`. */
   priceLevel: Float64Array;
+  /**
+   * How prices compare with `priceLevel` at the start of each year, when inflation isn't the planned one: 1.1 is 10%
+   * higher, and year y reads `drift[driftStart + y − 1]`. Null or missing keeps to the planned prices. Yearly rows are
+   * only written for those.
+   */
+  drift?: Float64Array | null;
+  driftStart?: number;
   /** Income, costs and planned changes in spending. Null or missing leaves the portfolio to pay for steady spending. */
   flow?: CashFlow | null;
 }
@@ -548,7 +556,7 @@ export interface WithdrawalRecord {
  */
 export function runWithdrawals(
   { portfolio, spend, years, horizon = years, guardrails = null }: SpendingPlan,
-  { growth, growthStart = 0, priceLevel, flow = null }: MarketPath,
+  { growth, growthStart = 0, priceLevel, drift = null, driftStart = 0, flow = null }: MarketPath,
   { rows, balances, balancesStart = 0 }: WithdrawalRecord = {}
 ): WithdrawalOutcome {
   let balance = portfolio;
@@ -560,19 +568,22 @@ export function runWithdrawals(
   let lowestSpend = 1;
   const floor = guardrails ? 1 - guardrails.maxCut / 100 : 1;
   // The withdrawal rate guardrails watch: a year's spending over what's left. When future costs outweigh what's
-  // left there's nothing to spend from, so no rate is too high.
-  const rateOf = (yearlySpend: number, left: number, year: number) => {
+  // left there's nothing to spend from, so no rate is too high. What's ahead is expected to follow the planned
+  // inflation from wherever prices are by then.
+  const rateOf = (yearlySpend: number, left: number, year: number, ratio: number) => {
     if (!flow) return yearlySpend / left;
-    const resources = left + flow.ahead[year - 1];
+    const resources = left + flow.ahead[year - 1] + (ratio - 1) * flow.rising.ahead[year - 1];
     return resources > 0 ? (yearlySpend * flow.shareAhead[year - 1]) / resources : Infinity;
   };
-  const startRate = rateOf(spend * 12, portfolio, 1);
+  const startRate = rateOf(spend * 12, portfolio, 1, 1);
   if (balances) balances[balancesStart] = portfolio;
 
   for (let year = 1; year <= years; year++) {
     const monthsBefore = (year - 1) * 12;
     const monthlyGrowth = growth[growthStart + year - 1];
-    const startPrice = priceLevel[monthsBefore];
+    // How prices compare with the planned ones, which is 1 unless inflation varies.
+    const ratio = drift ? drift[driftStart + year - 1] : 1;
+    const startPrice = priceLevel[monthsBefore] * ratio;
 
     if (guardrails && year > 1 && year <= horizon) {
       // This year's spending at the starting level, in future dollars, so the withdrawal rate is that
@@ -581,12 +592,12 @@ export function runWithdrawals(
       // 1. After a year the market lost money, skip the inflation raise if the withdrawal rate is above
       //    where it started: spending stays the same in future dollars.
       const lastReturn = growth[growthStart + year - 2] ** 12 - 1;
-      if (lastReturn < 0 && rateOf(yearlySpend * level, balance, year) > startRate) {
-        level *= priceLevel[monthsBefore - 12] / startPrice;
+      if (lastReturn < 0 && rateOf(yearlySpend * level, balance, year, ratio) > startRate) {
+        level *= (priceLevel[monthsBefore - 12] * (drift ? drift[driftStart + year - 2] : 1)) / startPrice;
       }
       // 2. The guardrails: cut spending when the withdrawal rate has climbed too far above where it
       //    started (except near the end of the horizon), raise it when the rate has fallen too far below.
-      const rate = rateOf(yearlySpend * level, balance, year);
+      const rate = rateOf(yearlySpend * level, balance, year, ratio);
       if (rate > startRate * GUARDRAILS.upper) {
         if (horizon - year + 1 > GUARDRAILS.noCutYears) level *= 1 - GUARDRAILS.step;
       } else if (rate < startRate * GUARDRAILS.lower && startRate < Infinity) {
@@ -598,9 +609,9 @@ export function runWithdrawals(
     }
     const share = flow ? flow.share[year - 1] : 1;
     const target = spend * startPrice * level * share;
-    const income = flow ? flow.income[year - 1] : 0;
-    const bill = flow ? flow.bill[year - 1] : 0;
-    const cost = flow ? flow.cost[year - 1] : 0;
+    const income = flow ? flow.income[year - 1] + (ratio - 1) * flow.rising.income[year - 1] : 0;
+    const bill = flow ? flow.bill[year - 1] + (ratio - 1) * flow.rising.bill[year - 1] : 0;
+    const cost = flow ? flow.cost[year - 1] * ratio : 0;
     const due = target + bill;
     const keeps = flow ? flow.keeps : 1;
     const startNominal = balance;
@@ -761,7 +772,7 @@ export const PARAM_MAP: Record<InputKey, string> = {
 };
 
 /** Every query parameter a link to a plan can carry. */
-const URL_KEYS = [...Object.values(PARAM_MAP), "basis", "scenario", "seed", "cut", ...EXTRA_URL_KEYS, ...AGE_URL_KEYS];
+const URL_KEYS = [...Object.values(PARAM_MAP), "basis", "scenario", "seed", "cut", "model", ...EXTRA_URL_KEYS, ...AGE_URL_KEYS];
 
 /**
  * Whether a query string carries any part of a plan, so the page opens what the link says rather than
@@ -781,6 +792,8 @@ export function parseUrlState(search: string): {
   guardrails?: Guardrails;
   extras: Extras;
   ages: Ages | null;
+  /** Links from before there was a choice don't name one, and neither do links that use the original. */
+  model?: MarketModel;
 } {
   const params = new URLSearchParams(search);
   const values: Assumptions = { ...defaults };
@@ -807,7 +820,10 @@ export function parseUrlState(search: string): {
   const cut = rawCut !== null && rawCut.trim() !== "" ? Number(rawCut) : Number.NaN;
   const guardrails = Number.isFinite(cut) ? { maxCut: clampMaxCut(cut) } : undefined;
 
-  return { values, basis, scenario, seed, guardrails, extras: parseExtras(params), ages: parseAges(params) };
+  const rawModel = params.get("model");
+  const model = isMarketModel(rawModel) ? rawModel : undefined;
+
+  return { values, basis, scenario, seed, guardrails, extras: parseExtras(params), ages: parseAges(params), model };
 }
 
 export function buildUrlSearch(
@@ -817,7 +833,8 @@ export function buildUrlSearch(
   seed: number,
   guardrails: Guardrails | null = null,
   extras: Extras = noExtras,
-  ages: Ages | null = null
+  ages: Ages | null = null,
+  model: MarketModel = ORIGINAL_MODEL
 ): string {
   const params = new URLSearchParams();
   (Object.keys(PARAM_MAP) as InputKey[]).forEach(key => {
@@ -829,6 +846,7 @@ export function buildUrlSearch(
   // Always written too, so a shared link replays the same simulated markets.
   params.set("seed", String(seed));
   if (guardrails) params.set("cut", String(guardrails.maxCut));
+  if (model !== ORIGINAL_MODEL) params.set("model", model);
   writeExtras(params, extras);
   writeAges(params, ages);
   return "?" + params.toString();

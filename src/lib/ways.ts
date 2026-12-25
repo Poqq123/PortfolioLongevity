@@ -43,7 +43,7 @@ const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
  * that doesn't apply is left out, such as working longer when income already covers the spending.
  */
 export function findWays(plan: OddsPlan, draws: NormalDraws): Way[] {
-  const markets = simulateMarkets(draws, plan.values, plan.scenario, plan.extras);
+  const markets = simulateMarkets(draws, plan.values, plan.scenario, plan.extras, plan.values.years, plan.model);
   const guardrails = plan.flexible ? { maxCut: plan.maxCut } : null;
   return [
     spendLess(plan, markets, guardrails),

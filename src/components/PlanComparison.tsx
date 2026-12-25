@@ -35,6 +35,7 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
     ...saved.map((plan, index) => ({ id: plan.id, name: plan.name, plan: plan.settings, outcome: outcomes[index] }))
   ];
   const apart = differences(columns.map(({ plan }) => plan));
+  const sameModel = columns.every(({ plan }) => plan.model === current.model);
   const hasAges = columns.some(({ plan }) => plan.ages);
 
   return (
@@ -44,7 +45,7 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
           <h2 id="plan-comparison-title">Your plans side by side</h2>
           <p className="card-sub">
             {apart.length > 0
-              ? `Every plan faces the same ${paths.toLocaleString("en-US")} simulated markets. The lower rows show only what’s different.`
+              ? `Every plan faces the same ${paths.toLocaleString("en-US")} ${sameModel ? "simulated markets" : "random draws, each in its own market model"}. The lower rows show only what’s different.`
               : "These are the same plan so far. Change anything under Your assumptions to see what it does."}
           </p>
         </div>

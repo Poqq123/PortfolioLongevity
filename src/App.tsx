@@ -6,6 +6,7 @@ import { BalanceChart } from "./components/BalanceChart";
 import { YearlyTable } from "./components/YearlyTable";
 import { Comparison, type StrategyRow } from "./components/Comparison";
 import { ModelGuide, type GuideTab } from "./components/ModelGuide";
+import { MarketModels } from "./components/MarketModels";
 import { HandoffNote } from "./components/HandoffNote";
 import { PlanComparison } from "./components/PlanComparison";
 import { SavedPlans } from "./components/SavedPlans";
@@ -62,6 +63,7 @@ import {
   type PlanSettings,
   type SavedPlan
 } from "./lib/storage";
+import { modelDefinition, type MarketModel } from "./lib/models";
 import type { Way } from "./lib/ways";
 
 type View = "chart" | "table";
@@ -105,6 +107,7 @@ export default function App() {
   const [maxCut, setMaxCut] = useState<number>(opening.maxCut);
   const [extras, setExtras] = useState<Extras>(opening.extras);
   const [ages, setAges] = useState<Ages | null>(opening.ages);
+  const [model, setModel] = useState<MarketModel>(opening.model);
   const age = ages?.you ?? null;
   // The plan from before your age last changed, with what the new age left out and the age it all runs to, so trying
   // another age and going back brings back everything. Once an income or a cost is edited, the plan starts from there.
@@ -116,8 +119,8 @@ export default function App() {
   const [copied, setCopied] = useState(false);
 
   const settings = useMemo<PlanSettings>(
-    () => ({ values, basis, scenario, seed, flexible, maxCut, extras, ages }),
-    [values, basis, scenario, seed, flexible, maxCut, extras, ages]
+    () => ({ values, basis, scenario, seed, flexible, maxCut, extras, ages, model }),
+    [values, basis, scenario, seed, flexible, maxCut, extras, ages, model]
   );
 
   // A way to 90% that's been put in the plan, which one click takes out again until anything else about the plan changes.
@@ -140,7 +143,7 @@ export default function App() {
   useEffect(() => {
     const plan = handoff && samePlan(settings, opening)
       ? "#" + link.query
-      : buildUrlSearch(values, basis, scenario, seed, guardrails, extras, ages).replace("?", link.isPrivate ? "#" : "?");
+      : buildUrlSearch(values, basis, scenario, seed, guardrails, extras, ages, model).replace("?", link.isPrivate ? "#" : "?");
     const showPlan = () => window.history.replaceState(null, "", window.location.pathname + plan);
     showPlan();
 
@@ -152,7 +155,7 @@ export default function App() {
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [values, basis, scenario, seed, guardrails, extras, ages, settings, opening, link, handoff]);
+  }, [values, basis, scenario, seed, guardrails, extras, ages, model, settings, opening, link, handoff]);
 
   // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
   // replace the plan kept from last time.
@@ -187,8 +190,8 @@ export default function App() {
   const { portfolio, spend, rate, volatility, inflation, years } = values;
   const draws = useMemo(() => drawNormals(seed), [seed]);
   const markets = useMemo(
-    () => simulateMarkets(draws, { rate, volatility, inflation, years }, scenario, extras),
-    [draws, rate, volatility, inflation, years, scenario, extras]
+    () => simulateMarkets(draws, { rate, volatility, inflation, years }, scenario, extras, years, model),
+    [draws, rate, volatility, inflation, years, scenario, extras, model]
   );
   const planRun = useMemo(
     () => runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails }),
@@ -203,16 +206,16 @@ export default function App() {
   // The same markets without the stress scenario, to say what it costs.
   const lastsUnstressed = useMemo(() => {
     if (scenario === "steady") return null;
-    const unstressed = simulateMarkets(draws, { rate, volatility, inflation, years }, "steady", extras);
+    const unstressed = simulateMarkets(draws, { rate, volatility, inflation, years }, "steady", extras, years, model);
     return lastsOn(runSimulation(unstressed, portfolio, spend, { guardrails }), 0.9);
-  }, [draws, rate, volatility, inflation, years, scenario, extras, portfolio, spend, guardrails]);
+  }, [draws, rate, volatility, inflation, years, scenario, extras, model, portfolio, spend, guardrails]);
   const lower = useMemo(
-    () => withLowerReturns({ values, scenario, extras, flexible, maxCut }, draws),
-    [values, scenario, extras, flexible, maxCut, draws]
+    () => withLowerReturns({ values, scenario, extras, flexible, maxCut, model }, draws),
+    [values, scenario, extras, flexible, maxCut, model, draws]
   );
   const lifetime = useMemo(
-    () => ages && { odds: lifetimeChance({ values, scenario, extras, flexible, maxCut }, ages, draws), couple: ages.partner !== null },
-    [ages, values, scenario, extras, flexible, maxCut, draws]
+    () => ages && { odds: lifetimeChance({ values, scenario, extras, flexible, maxCut, model }, ages, draws), couple: ages.partner !== null },
+    [ages, values, scenario, extras, flexible, maxCut, model, draws]
   );
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
   const ruleRuns = useMemo(() => {
@@ -334,6 +337,7 @@ export default function App() {
     setMaxCut(next.maxCut);
     setExtras(next.extras);
     setAges(next.ages);
+    setModel(next.model);
     setMoved(null);
   };
 
@@ -431,6 +435,7 @@ export default function App() {
             onMaxCutChange={setMaxCut}
             onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
             onReset={handleReset}
+            models={<MarketModels plan={settings} draws={draws} onChange={setModel} />}
             footer={
               <button type="button" className={`mini-result is-${verdict.tone}`} onClick={() => scrollTo("results")}>
                 <VerdictIcon size={16} aria-hidden="true" />
@@ -499,7 +504,7 @@ export default function App() {
               rule4={strategies[1]}
               rule3={strategies[2]}
               guardrails={guardrails && cuts ? { maxCut: guardrails.maxCut, ...cuts } : null}
-              simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, lasts: planLasts, lastsUnstressed, lower }}
+              simulation={{ successRate: planRun.successRate, paths: SIMULATION_PATHS, volatility, caption: modelDefinition(model).caption, lasts: planLasts, lastsUnstressed, lower }}
               onRedraw={() => setSeed(randomSeed())}
             />
 

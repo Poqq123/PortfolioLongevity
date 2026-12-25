@@ -226,6 +226,7 @@ describe("how long the money lasts in the simulations", () => {
         fundedMonths: Int32Array.from({ length: 1_000 }, (_, path) => (path < 1_000 - successes ? 12 : 120)),
         balances: null,
         priceLevel: new Float64Array(1),
+        drift: null,
         lowestSpend: null
       };
       const { tone } = successVerdict(run.successRate);

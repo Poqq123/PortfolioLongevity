@@ -130,9 +130,13 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 Pick a mix and its <b>market return</b> and <b>volatility</b> are filled in with what it earned from 1928 to 2025, with the stocks in the S&amp;P 500 and the rest in 10-year US Treasury bonds. More stocks have grown faster but swung harder. You can still move either slider yourself. The past is only a guide, and the future may pay less.
               </dd>
+              <dt>Market model</dt>
+              <dd>
+                How the simulated markets are made. <b>Inflation that varies</b>, the one we recommend, draws random returns and lets inflation run above or below yours for years at a time, as much as it has since 1947. <b>Real history, reshuffled</b> strings together real years from 1928 to 2025 in random order, so crashes and inflation come the way they did, but it leans on one country that did unusually well. <b>Steady inflation</b> keeps inflation at exactly your number every year. All three keep your market return and volatility. They change the simulated markets, not the steady lines on the chart. Plans and links from before there was a choice stay on steady inflation, so their numbers don’t change until you pick another.
+              </dd>
               <dt>Comparing saved plans</dt>
               <dd>
-                Save a plan under <b>Plans</b>, then use the columns button beside it to see it <b>side by side</b> with what’s on screen. Up to three saved plans fit. They all face the same simulated markets, so what differs comes from the plans and not from luck. It can shift a saved plan’s odds slightly from what it showed on its own markets.
+                Save a plan under <b>Plans</b>, then use the columns button beside it to see it <b>side by side</b> with what’s on screen. Up to three saved plans fit. They all face the same simulated markets, or the same random draws if their market models differ, so what differs comes from the plans and not from luck. It can shift a saved plan’s odds slightly from what it showed on its own markets.
               </dd>
               <dt>Annual fee</dt>
               <dd>
@@ -207,15 +211,23 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Simulated markets: Market return is the compound (geometric) average</dt>
               <dd>
-                Each simulation draws every year’s return from a lognormal distribution, <code>ln(1 + R) ~ Normal(ln(1 + r), σ²)</code>. So <b>Market return</b> <code>r</code> is the <b>geometric</b> (compound) average, not the arithmetic one. It is the median year, and the rate a typical path compounds at: the same rate the steady projection uses. <code>σ</code> is set so that yearly returns have exactly the standard deviation you enter as <b>Volatility</b> <code>v</code>: <code>e^σ² = (1 + √(1 + 4v² ÷ (1 + r)²)) ÷ 2</code>. The simple (arithmetic) average comes out higher: about 8.7% at an 8% market return and 12% volatility. At 0% volatility, every simulation matches the steady projection exactly.
+                Except with real history, each simulation draws every year’s return from a lognormal distribution, <code>ln(1 + R) ~ Normal(ln(1 + r), σ²)</code>. So <b>Market return</b> <code>r</code> is the <b>geometric</b> (compound) average, not the arithmetic one. It is the median year, and the rate a typical path compounds at: the same rate the steady projection uses. <code>σ</code> is set so that yearly returns have exactly the standard deviation you enter as <b>Volatility</b> <code>v</code>: <code>e^σ² = (1 + √(1 + 4v² ÷ (1 + r)²)) ÷ 2</code>. The simple (arithmetic) average comes out higher: about 8.7% at an 8% market return and 12% volatility. At 0% volatility with steady inflation, every simulation matches the steady projection exactly.
               </dd>
               <dt>Success rate and percentile band</dt>
               <dd>
-                Each of the 1,000 paths runs through the same monthly loop as the projections above. Inflation stays at your input. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+                Each of the 1,000 paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The band shows the 10th and 90th percentile balance in each year, and the dotted line shows the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
                 The plan runs again through the same 1,000 paths with <code>r</code> one point lower and the same volatility. A stress scenario’s fixed years stay as they are. Guardrails go on valuing future income at the return you entered, since you wouldn’t know in advance that markets will fall short.
+              </dd>
+              <dt>Inflation that varies</dt>
+              <dd>
+                Each year’s inflation is <code>ln(1 + i) + g</code>, where <code>i</code> is your number and the gap <code>g</code> carries over: <code>g = 0.65 × last year’s g + new surprise</code>, starting from 0. The surprises are normal and sized so that the gaps settle at a standard deviation of 2.7 points. Both numbers match US consumer prices from 1947 to 2025 (Bureau of Labor Statistics). Returns are drawn separately, since from 1928 to 2025 the same year’s inflation and the return of a 60/40 mix had almost nothing to do with each other (a correlation of 0.02). Spending, costs and income that rise with inflation follow each path’s own prices, and so do its balances in today’s dollars. Guardrails expect your number from wherever prices are by then. A stress scenario’s fixed years keep their inflation too.
+              </dd>
+              <dt>Real history, reshuffled</dt>
+              <dd>
+                Each path starts in a random year from 1928 to 2025 and goes on year by year, with a 1 in 10 chance each year of jumping to another. So strings of real years last 10 on average, and 2025 is followed by 1928. A year counts by how far its log return was from the average, in standard deviations, which then replaces the random surprise in <code>ln(1 + r) + σ × surprise</code>. It uses the stock and bond mix whose volatility is closest to yours. That year’s inflation counts by how far it was from the average, added to yours.
               </dd>
               <dt>Stocks in your mix</dt>
               <dd>

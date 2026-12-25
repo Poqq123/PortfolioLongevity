@@ -17,12 +17,13 @@ const plan: OddsPlan = {
   flexible: false,
   maxCut: 20,
   extras: withIncome(security),
-  ages: { you: 60, partner: null }
+  ages: { you: 60, partner: null },
+  model: "steady"
 };
 /** The same person with less saved, who's paid $8,000 a month until 63. */
 const working: OddsPlan = { ...plan, values: { ...plan.values, portfolio: 800_000 }, extras: withIncome(flow("Pay", 8_000, 1, 3), security) };
 
-const simulated = ({ values, scenario, extras }: OddsPlan) => simulateMarkets(draws, values, scenario, extras);
+const simulated = ({ values, scenario, extras, model }: OddsPlan) => simulateMarkets(draws, values, scenario, extras, values.years, model);
 const successOf = (from: OddsPlan) =>
   runSimulation(simulated(from), from.values.portfolio, from.values.spend, { guardrails: from.flexible ? { maxCut: from.maxCut } : null }).successRate;
 
@@ -57,6 +58,8 @@ describe("ways to reach 90%", () => {
     "still working": working,
     "taxes and fees": { ...plan, extras: { ...plan.extras, tax: 15, fee: 0.4 } },
     "an early crash": { ...plan, scenario: "early_bear" },
+    "inflation that varies": { ...plan, model: "varying" },
+    "real history": { ...working, model: "history" },
     "stagflation, with income that doesn't rise": {
       ...plan,
       values: { ...plan.values, portfolio: 500_000 },
@@ -90,6 +93,7 @@ describe("ways to reach 90%", () => {
       expect({ ...rest, values, extras }).toEqual({
         scenario: from.scenario,
         ages: from.ages,
+        model: from.model,
         values: { rate: from.values.rate, volatility: from.values.volatility, inflation: from.values.inflation, years: from.values.years },
         extras: { fee: from.extras.fee, tax: from.extras.tax, bills: from.extras.bills, change: from.extras.change, costs: from.extras.costs }
       });

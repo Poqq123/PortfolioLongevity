@@ -78,10 +78,13 @@ export function readPlanLink(search: string, hash: string): PlanLink {
   return { query: hasUrlState(search) ? search.replace(/^\?/, "") : "", isPrivate: false };
 }
 
+/** Whether a plan's parameters say they come from BracketWise. */
+export const isHandoffQuery = (query: string): boolean => new URLSearchParams(query).get(SOURCE_KEY) === SOURCE;
+
 /** What a private link from BracketWise filled in. Null for every other link. */
 export function readHandoff({ query, isPrivate }: PlanLink): Handoff | null {
   const params = new URLSearchParams(query);
-  if (!isPrivate || params.get(SOURCE_KEY) !== SOURCE) return null;
+  if (!isPrivate || !isHandoffQuery(query)) return null;
 
   const handoff: Handoff = {
     filled: [],
