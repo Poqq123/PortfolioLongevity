@@ -565,6 +565,15 @@ svg { flex-shrink: 0; }
 .success-fill { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--series-custom); transition: width 0.2s ease; }
 
 /* ------------------------------------------------------------------
+   When the page stops working
+   ------------------------------------------------------------------ */
+.stopped { max-width: 540px; margin: calc(12 * var(--vh)) auto 0; padding: 28px 30px 26px; }
+.stopped h1 { margin-top: 18px; font: 400 1.875rem/1.2 Georgia,"Times New Roman",serif; letter-spacing: -.03em; text-wrap: balance; }
+.stopped p { margin-top: 10px; color: var(--ink-2); line-height: 1.55; text-wrap: pretty; }
+.stopped-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.stopped .stopped-more { margin-top: 20px; color: var(--ink-3); font-size: .875rem; }
+
+/* ------------------------------------------------------------------
    Footer + guide dialog
    ------------------------------------------------------------------ */
 .app-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: .875rem; }
