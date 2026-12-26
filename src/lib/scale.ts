@@ -39,8 +39,12 @@ export function scaleQuery(query: string, scale: number): string {
 /** Each width rule as the stylesheet has it. */
 const written = new WeakMap<CSSMediaRule, string>();
 
+/** The size the page is drawn at now. */
+let drawn: number = SIZES.usual;
+
 /** Draws the page at `size` percent, layout included, the way the browser's own zoom would. */
 export function applySize(size: number): void {
+  drawn = size;
   const scale = size / 100;
   document.documentElement.style.setProperty("--ui-scale", String(scale));
   for (const sheet of document.styleSheets) {
@@ -58,6 +62,18 @@ export function applySize(size: number): void {
       rule.media.mediaText = scaleQuery(query, scale);
     }
   }
+}
+
+/**
+ * Sizes stylesheets that arrive after the page was. Safari starts the app without waiting for the page's own (WebKit
+ * bug 261655), and its width rules can't be moved until it's in.
+ */
+export function sizeLateStyles(): void {
+  // These events don't bubble, so they're caught on the way down.
+  const onLoad = (event: Event) => {
+    if ((event.target as Element).nodeName === "LINK") applySize(drawn);
+  };
+  document.addEventListener("load", onLoad, true);
 }
 
 /** The edges of a box, in the window's own pixels. */
