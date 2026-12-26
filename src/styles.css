@@ -156,7 +156,7 @@ svg { flex-shrink: 0; }
 .header-inner nav button[aria-current]:after { content: ""; position: absolute; inset: auto 0 -1px; height: 3px; background: var(--brand); border-radius: 3px 3px 0 0; }
 .header-actions { gap: 9px; margin-left: auto; }
 .plans > .btn { background: var(--brand); border-color: var(--brand); color: var(--on-brand); box-shadow: none; }
-.plans > .btn:hover, .plans > .btn[aria-expanded=true] { filter: brightness(1.1); }
+.plans > .btn:hover, .plans > .btn[aria-expanded=true] { background: var(--brand); border-color: var(--brand); filter: brightness(1.1); }
 .plans > .btn svg { width: 18px; height: 18px; }
 .compare-count { background: var(--brand-tint); padding: 1px 6px; border-radius: 6px; color: var(--brand-ink); font-size: .8125rem; }
 
