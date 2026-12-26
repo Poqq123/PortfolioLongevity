@@ -1,6 +1,7 @@
 import { readAges, sameAges, type Ages } from "./ages";
 import { noExtras, readExtras, sameExtras, type Extras } from "./extras";
 import {
+  buildUrlSearch,
   clampInput,
   clampMaxCut,
   defaults,
@@ -73,6 +74,10 @@ export function settingsFromUrl(search: string): PlanSettings {
     model: model ?? (isHandoffQuery(search) ? RECOMMENDED_MODEL : ORIGINAL_MODEL)
   };
 }
+
+/** The link that opens a plan, starting with "?": `settingsFromUrl` the other way round. */
+export const settingsToUrl = ({ values, basis, scenario, seed, flexible, maxCut, extras, ages, model }: PlanSettings): string =>
+  buildUrlSearch(values, basis, scenario, seed, flexible ? { maxCut } : null, extras, ages, model);
 
 /** Whether two plans set up exactly the same page. */
 export const samePlan = (a: PlanSettings, b: PlanSettings): boolean =>

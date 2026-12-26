@@ -20,6 +20,7 @@ import {
   saveLatestPlan,
   setRemembersLatest,
   settingsFromUrl,
+  settingsToUrl,
   STORAGE_KEYS,
   suggestName,
   upsertPlan,
@@ -126,6 +127,16 @@ describe("the latest plan", () => {
     const fixed = settingsFromUrl(buildUrlSearch(plan.values, "real", "steady", 7));
     expect(fixed.flexible).toBe(false);
     expect(fixed.maxCut).toBe(defaultSettings.maxCut);
+  });
+
+  it("writes a link that opens the same plan, with everything in it", () => {
+    const full: PlanSettings = {
+      ...plan,
+      extras: { ...noExtras, tax: 12, incomes: [{ name: "Social Security", monthly: 2400, from: 3, to: null, rises: true }] },
+      ages: { you: 64, partner: 62 },
+      model: "history"
+    };
+    for (const settings of [defaultSettings, plan, full]) expect(settingsFromUrl(settingsToUrl(settings))).toEqual(settings);
   });
 });
 

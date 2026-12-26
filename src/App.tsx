@@ -23,10 +23,10 @@ import { Segmented } from "./components/Segmented";
 import { SpendingShortcuts } from "./components/SpendingShortcuts";
 import { Ways } from "./components/Ways";
 import { WithdrawalRate } from "./components/WithdrawalRate";
+import { showAddress } from "./lib/address";
 import type { Ages } from "./lib/ages";
 import { describeExtras, shiftYears, type Extras } from "./lib/extras";
 import {
-  buildUrlSearch,
   calculateBenchmarks,
   clampInput,
   projectRuleComparison,
@@ -64,6 +64,7 @@ import {
   remembersLatest,
   samePlan,
   saveLatestPlan,
+  settingsToUrl,
   type PlanSettings,
   type SavedPlan
 } from "./lib/storage";
@@ -142,14 +143,16 @@ export default function App() {
     document.getElementById("track-balance")?.focus({ preventScroll: true });
   };
 
-  // Keep the address in step with the plan. A plan that arrived after "#" stays there, out of what the
-  // browser sends to the web host, and a hand-off keeps its own link until it's changed, so reloading
-  // the page brings its note back.
+  // The plan's own link, for the address and for sharing. A plan that arrived after "#" stays there, out of
+  // what the browser sends to the web host, and a hand-off keeps its own link until it's changed, so
+  // reloading the page brings its note back.
+  const planLink = handoff && samePlan(settings, opening)
+    ? "#" + link.query
+    : settingsToUrl(settings).replace("?", link.isPrivate ? "#" : "?");
+
+  // Keep the address in step with the plan.
   useEffect(() => {
-    const plan = handoff && samePlan(settings, opening)
-      ? "#" + link.query
-      : buildUrlSearch(values, basis, scenario, seed, guardrails, extras, ages, model).replace("?", link.isPrivate ? "#" : "?");
-    const showPlan = () => window.history.replaceState(null, "", window.location.pathname + plan);
+    const showPlan = () => showAddress(window.location.pathname + planLink);
     showPlan();
 
     // Going to a new "#" doesn't reload the page by itself: open the plan if it carries one. A jump to
@@ -160,7 +163,7 @@ export default function App() {
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [values, basis, scenario, seed, guardrails, extras, ages, model, settings, opening, link, handoff]);
+  }, [planLink, link]);
 
   // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
   // replace the plan kept from last time.
@@ -302,7 +305,8 @@ export default function App() {
   const handleCopyLink = async () => {
     if (typeof window === "undefined") return;
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      // Not read from the address, which can be a moment behind the plan.
+      await navigator.clipboard.writeText(window.location.origin + window.location.pathname + planLink);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
