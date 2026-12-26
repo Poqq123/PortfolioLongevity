@@ -6,6 +6,11 @@
    Design tokens
    ------------------------------------------------------------------ */
 :root {
+  /* How big everything is drawn (see lib/scale.ts), and 1% of the window as the scaled page measures it. */
+  --ui-scale: 1;
+  --vw: calc(1vw / var(--ui-scale));
+  --vh: calc(1dvh / var(--ui-scale));
+
   color-scheme: light;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
@@ -126,6 +131,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
+#root { zoom: var(--ui-scale); }
 h1, h2, h3, p, dl, dd { margin: 0; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -140,7 +146,7 @@ svg { flex-shrink: 0; }
 .header-inner, .workspace { max-width: 1220px; width: calc(100% - 80px); margin-inline: auto; }
 .app-header { background: var(--surface); border-bottom: 1px solid var(--line); }
 .header-inner, .brand, .header-inner nav, .header-inner nav button, .header-actions { display: flex; align-items: center; }
-.header-inner { min-height: 72px; gap: clamp(24px,3.75vw,72px); }
+.header-inner { min-height: 72px; gap: clamp(24px,3.75 * var(--vw),72px); }
 .brand { gap: 10px; font: 700 1.6875rem/1 Georgia,serif; letter-spacing: -.045em; color: var(--brand-ink); }
 .brand img { width: 34px; height: 34px; }
 .header-inner nav { align-self: stretch; gap: 30px; }
@@ -375,19 +381,19 @@ svg { flex-shrink: 0; }
    The answer
    ------------------------------------------------------------------ */
 .outlook { border-radius: 18px; box-shadow: 0 3px 8px rgb(13 60 42/.055); background: var(--surface); margin-bottom: 22px; overflow: hidden; }
-.ridge { padding: 26px 32px; min-height: 172px; color: #fff; background-color: var(--hero-bg); background-image: linear-gradient(90deg,var(--hero-bg) 0%,var(--hero-bg) 30%,rgb(11 67 47/.95) 44%,rgb(11 67 47/.72) 60%,rgb(11 67 47/.15) 80%),var(--mountain); background-position: center,right 16%; background-repeat: no-repeat; background-size: cover,auto clamp(290px, 24vw, 370px); --tint: var(--hero-accent); }
+.ridge { padding: 26px 32px; min-height: 172px; color: #fff; background-color: var(--hero-bg); background-image: linear-gradient(90deg,var(--hero-bg) 0%,var(--hero-bg) 30%,rgb(11 67 47/.95) 44%,rgb(11 67 47/.72) 60%,rgb(11 67 47/.15) 80%),var(--mountain); background-position: center,right 16%; background-repeat: no-repeat; background-size: cover,auto clamp(290px, calc(24 * var(--vw)), 370px); --tint: var(--hero-accent); }
 .ridge.is-warn { --tint: var(--hero-caution); }
 .ridge.is-crit { --tint: var(--hero-alert); }
 .eyeline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--tint); }
 .eyeline span, .sublabel, .presets-title { font-size: .8125rem; text-transform: uppercase; font-weight: 650; letter-spacing: .115em; }
 .eyeline span { color: #e1f0e6; }
 .eyeline strong { border-left: 1px solid rgb(255 255 255 / .35); padding-left: 14px; display: flex; align-items: center; gap: 6px; font-size: .875rem; font-weight: 550; }
-.ridge h1 { font: 400 clamp(2rem,2.95vw,2.5rem)/1.15 Georgia,"Times New Roman",serif; letter-spacing: -.03em; margin: 8px 0; text-wrap: balance; max-width: 75%; }
+.ridge h1 { font: 400 clamp(2rem,2.95 * var(--vw),2.5rem)/1.15 Georgia,"Times New Roman",serif; letter-spacing: -.03em; margin: 8px 0; text-wrap: balance; max-width: 75%; }
 .ridge h1 em { font-style: normal; letter-spacing: -.045em; color: var(--tint); font-size: 1.33em; line-height: 1.1; margin-right: 4px; }
 .ridge p { font-size: 1rem; color: #e0ece5; max-width: 67%; line-height: 1.5; text-wrap: pretty; }
 .ridge p strong { color: white; font-weight: 600; }
 .stats { display: grid; grid-template-columns: 1.1fr 1fr 1fr; padding: 19px 0 17px; border: 1px solid var(--line); border-top: none; border-radius: 0 0 18px 18px; min-height: 104px; }
-.datum { padding-inline: clamp(18px,2.45vw,32px); display: flex; flex-direction: column; gap: 2px; justify-content: center; min-width: 0; }
+.datum { padding-inline: clamp(18px,2.45 * var(--vw),32px); display: flex; flex-direction: column; gap: 2px; justify-content: center; min-width: 0; }
 .datum + .datum { border-left: 1px solid var(--line); }
 .datum dt, .datum dd, .pick { display: flex; align-items: center; }
 .datum dt { gap: 8px; font-size: .9375rem; font-weight: 500; color: var(--ink-2); line-height: 1.35; }
@@ -563,7 +569,7 @@ svg { flex-shrink: 0; }
    ------------------------------------------------------------------ */
 .app-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: .875rem; }
 
-.guide-dialog { width: min(600px, calc(100% - 32px)); max-height: min(760px, calc(100dvh - 40px)); margin: auto; padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); }
+.guide-dialog { width: min(600px, calc(100% - 32px)); max-height: min(760px, calc(100 * var(--vh) - 40px)); margin: auto; padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); }
 .guide-dialog::backdrop { background: rgb(8 18 13 / 0.5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .guide-inner { padding: 22px 24px 24px; }
 .guide-head { display: flex; align-items: flex-start; gap: 12px; }
@@ -580,11 +586,23 @@ svg { flex-shrink: 0; }
 .guide-note { margin-top: 22px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-2); font-size: .875rem; line-height: 1.55; }
 
 /* ------------------------------------------------------------------
+   Text size: a panel that keeps its own size while the page changes
+   ------------------------------------------------------------------ */
+.size-btn { width: 44px; padding: 0; }
+.size-panel { position: fixed; inset: auto; width: 300px; max-width: calc(100vw - 24px); margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); zoom: calc(1 / var(--ui-scale)); }
+.size-head, .size-row, .size-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.size-head { font-weight: 600; }
+.size-row { margin: 6px -8px; }
+.size-row .range { flex: 1; min-width: 0; height: 40px; margin: 0; }
+.size-foot { color: var(--ink-3); font-size: .875rem; }
+.size-foot .link-btn { min-height: 32px; }
+
+/* ------------------------------------------------------------------
    Saved plans: a panel that drops from the header
    ------------------------------------------------------------------ */
 /* The panel lines up with the right end of the header's buttons rather than its own. */
 .header-actions { position: relative; }
-.plans-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 30; width: min(400px, calc(100vw - 32px)); max-height: min(620px, calc(100dvh - 90px)); padding: 16px 16px 14px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
+.plans-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 30; width: min(400px, calc(100 * var(--vw) - 32px)); max-height: min(620px, calc(100 * var(--vh) - 90px)); padding: 16px 16px 14px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
 .plans-panel:focus { outline: none; }
 .plans-head { display: flex; align-items: flex-start; gap: 12px; }
 .plans-head h2 { color: var(--ink); font-size: 1.3125rem; line-height: 1.35; font-weight: 620; letter-spacing: -.025em; }
@@ -645,7 +663,7 @@ svg { flex-shrink: 0; }
   .header-inner, .workspace { width: calc(100% - 48px); }
   .header-inner { gap: 24px; }
   .header-inner nav { gap: 18px; }
-  .header-actions .btn { padding-inline: 11px; }
+  .header-actions .btn:not(.size-btn) { padding-inline: 11px; }
   .layout { grid-template-columns: 326px minmax(0, 1fr); gap: 16px; }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .datum { padding-inline: 18px; }
@@ -775,7 +793,7 @@ svg { flex-shrink: 0; }
   .stress-heading span, .chart-foot { font-size: .8125rem; }
   .chart-foot { gap: 0 12px; margin-top: 14px; flex-wrap: wrap; }
   .chart-foot button { margin-left: auto; }
-  .plans-panel { width: calc(100vw - 24px); }
+  .plans-panel { width: calc(100 * var(--vw) - 24px); }
   .guide-inner { padding: 15px; }
   .guide-tabs { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; }
   .guide-tabs .tab-full { display: none; }
@@ -818,6 +836,15 @@ svg { flex-shrink: 0; }
   .segmented-basis button { white-space: normal; }
   .end-values { font-size: .75rem; overflow-wrap: anywhere; }
   .compare-count { display: none; }
+}
+
+/* A phone with the text made bigger: the logo stands in for the name, which its label still gives. */
+@media (max-width: 330px) {
+  .brand { gap: 0; font-size: 0; }
+  .header-inner nav { gap: 4px; }
+  .datum { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .datum dd { align-items: flex-start; max-width: none; text-align: left; }
+  .guide-tabs button svg { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

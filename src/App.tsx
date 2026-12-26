@@ -17,6 +17,7 @@ import { PlanComparison } from "./components/PlanComparison";
 import { ResultBar } from "./components/ResultBar";
 import { ResultDetails } from "./components/ResultDetails";
 import { SavedPlans } from "./components/SavedPlans";
+import { TextSize } from "./components/TextSize";
 import { TrackCheck } from "./components/TrackCheck";
 import { Segmented } from "./components/Segmented";
 import { SpendingShortcuts } from "./components/SpendingShortcuts";
@@ -376,6 +377,7 @@ export default function App() {
             ))}
           </nav>
           <div className="header-actions">
+            <TextSize storage={storage} />
             <button type="button" className="btn btn-ghost" onClick={event => setGuide({ tab: "glossary", opener: event.currentTarget })} aria-label="Open the plain-English guide">
               <BookOpen size={18} aria-hidden="true" />
               <span className="btn-label">Guide</span>

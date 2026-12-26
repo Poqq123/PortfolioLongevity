@@ -107,7 +107,9 @@ export function BalanceChart({ band, odds, event: milestone, basis, age }: Props
   const inline = !compact && eventLabel.length * 9 < Math.max(right - markerX, markerX - left) - 16;
 
   const pickYear = (clientX: number, target: SVGSVGElement) => {
-    const pointer = clientX - target.getBoundingClientRect().left;
+    // The chart can be drawn bigger or smaller than its own units (see lib/scale.ts).
+    const drawn = target.getBoundingClientRect();
+    const pointer = (clientX - drawn.left) * (width / (drawn.width || width));
     return Math.min(last, Math.max(0, Math.round(((pointer - left) / (right - left)) * last)));
   };
 
