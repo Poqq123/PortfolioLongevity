@@ -1,10 +1,10 @@
 import { useState, type CSSProperties } from "react";
 import { CalendarDays, CircleHelp, Coins, HeartPulse, Undo2, Wallet } from "lucide-react";
-import { formatSpan, formatSuccess } from "../lib/format";
+import { formatLasts, formatSuccess } from "../lib/format";
 import { compactMoney, currency } from "../lib/projection";
-import type { Outcome } from "../lib/outcome";
+import { yearsShown, type Outcome } from "../lib/outcome";
 import type { PlanSettings } from "../lib/storage";
-import { spendLimitNote, type OutlookSummary } from "../lib/outlook";
+import { describeDuration, spendLimitNote, type OutlookSummary } from "../lib/outlook";
 import { toneIcon } from "./toneIcon";
 
 interface Props {
@@ -22,6 +22,8 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
   const { percent, endAge, reached, status, tone, horizon } = summary;
   const { successRate, successSpend, lifetime, lasts, left } = outcome;
   const { values: { years, spend }, ages, basis, scenario, flexible } = plan;
+  const shown = yearsShown(plan);
+  const duration = describeDuration(lasts, { years, shown, age: ages?.you ?? null });
   const partner = ages?.partner ?? null;
   const couple = partner !== null;
   const diff = successSpend - spend;
@@ -31,7 +33,7 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
     target: `The highest starting budget the model finds that covers the full plan in at least 90% of simulations. It depends on the spending rule, assumptions and stress test you choose.`,
     median: "The middle balance at the end of the plan, including simulations that ran out of savings. Half the balances are at or below this amount and half are at or above it.",
     duration: lifetime === null
-      ? "This is how long the savings cover spending in about nine out of ten simulations. Add your age to see a lifetime estimate."
+      ? "This is how long the savings cover spending in about nine out of ten simulations, even past the end of your plan. Add your age to see a lifetime estimate."
       : `The model combines simulated savings with life-table probabilities${couple ? " for the longer of your two lifetimes" : ""}. This estimate can extend past your selected end age.`
   };
   const [open, setOpen] = useState<keyof typeof explanations | null>(null);
@@ -59,12 +61,10 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
             {couple && ` At the end, you’re ${endAge} and your partner is ${partner + years}.`}
           </p>
         </div>
-        {!reached && (
-          <div className="short-plan">
-            <span>In about 9 out of 10 simulations, savings cover {formatSpan(lasts)}.</span>
-            <button type="button" onClick={onShowWays}>See options</button>
-          </div>
-        )}
+        <div className="short-plan">
+          <span>In about 9 out of 10 simulations, savings last {duration.lasts}.</span>
+          {!reached && <button type="button" onClick={onShowWays}>See options</button>}
+        </div>
         {incomeAfter && (
           <p>If savings run out then, income covers {incomeAfter.covers >= incomeAfter.spending ? "all monthly spending" :
             `${currency(incomeAfter.covers)} of ${currency(incomeAfter.spending)} in monthly spending`}.</p>
@@ -100,7 +100,10 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
             {lifetime === null ? "Duration in about 9 of 10 runs" : couple ? "Chance savings outlast both of you" : "Chance savings last for life"}
             {help("duration", "About this estimate")}
           </dt>
-          <dd><b>{lifetime === null ? formatSpan(lasts) : formatSuccess(lifetime)}</b><span>{lifetime === null ? `of ${years} years` : "using life tables"}</span></dd>
+          <dd>
+            <b>{lifetime === null ? formatLasts(lasts, shown) : formatSuccess(lifetime)}</b>
+            <span>{lifetime !== null ? "using life tables" : lasts > years * 12 ? `past your ${years}-year plan` : `of ${years} years`}</span>
+          </dd>
         </div>
       </dl>
       <p id="outlook-help" className="explanation" hidden={!open}>{open && explanations[open]}</p>

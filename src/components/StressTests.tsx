@@ -1,7 +1,8 @@
 import { useDeferredValue, useMemo } from "react";
 import { Check, RefreshCw } from "lucide-react";
-import { formatSpan, formatTargetRate } from "../lib/format";
+import { formatLasts, formatTargetRate } from "../lib/format";
 import { modelDefinition } from "../lib/models";
+import { yearsShown } from "../lib/outcome";
 import { scenarioNames, type OutlookSummary } from "../lib/outlook";
 import { scenarios, type Guardrails, type ScenarioKey } from "../lib/projection";
 import { lastsOn, runSimulation, simulateMarkets, type NormalDraws } from "../lib/simulation";
@@ -23,14 +24,17 @@ export function StressTests({ plan, draws, guardrails, successRate, lasts, summa
   const { scenario, values, extras, model } = plan;
   // The dollar basis never enters this request. During an edit, hide older rates until the
   // deferred comparison catches up. Never put the previous plan's rates next to the new result.
-  const request = useMemo(() => ({ values, scenario, draws, extras, model, guardrails }),
-    [values, scenario, draws, extras, model, guardrails]);
+  const shown = yearsShown(plan);
+  const request = useMemo(() => ({ values, scenario, draws, extras, model, guardrails, shown }),
+    [values, scenario, draws, extras, model, guardrails, shown]);
   const deferred = useDeferredValue(request);
   const { rate, volatility, inflation, years, portfolio, spend } = deferred.values;
   const markets = useMemo(() => scenarios.filter(test => test.key !== deferred.scenario).map(({ key }) => ({
     key,
-    paths: simulateMarkets(deferred.draws, { rate, volatility, inflation, years }, key, deferred.extras, years, deferred.model)
-  })), [deferred.scenario, deferred.draws, deferred.extras, deferred.model, rate, volatility, inflation, years]);
+    // The base plan's duration is shown beside the selected test's, so its markets run past the plan's end as well.
+    paths: simulateMarkets(deferred.draws, { rate, volatility, inflation, years: key === "steady" ? deferred.shown : years }, key,
+      deferred.extras, years, deferred.model)
+  })), [deferred.scenario, deferred.draws, deferred.extras, deferred.model, deferred.shown, rate, volatility, inflation, years]);
   const alternatives = useMemo(() => new Map(markets.map(({ key, paths }) => {
     const run = runSimulation(paths, portfolio, spend, { guardrails: deferred.guardrails });
     return [key, { rate: run.successRate, lasts: key === "steady" ? lastsOn(run, 0.9) : 0 }];
@@ -64,7 +68,7 @@ export function StressTests({ plan, draws, guardrails, successRate, lasts, summa
           <b>{active.label}.</b>{" "}
           {base && (delta === 0 ? "The success rate is unchanged." :
             `${Math.abs(delta)} percentage point${Math.abs(delta) === 1 ? "" : "s"} ${delta > 0 ? "above" : "below"} the base plan.`)}
-          {base && base.lasts > lasts && ` The duration in about 9 of 10 simulations drops from ${formatSpan(base.lasts)} to ${formatSpan(lasts)}.`}
+          {base && base.lasts > lasts && ` The duration in about 9 of 10 simulations drops from ${formatLasts(base.lasts, shown)} to ${formatLasts(lasts, shown)}.`}
         </p>
       )}
       <div className="chart-foot">

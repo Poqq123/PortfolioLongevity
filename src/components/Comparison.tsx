@@ -19,6 +19,8 @@ export interface StrategyRow {
 interface Props {
   rows: StrategyRow[];
   horizonYears: number;
+  /** The years durations are told over, past the horizon. */
+  shownYears: number;
   /** How old you are in year 1, or null while the plan goes by years. */
   age: number | null;
   basis: Basis;
@@ -27,14 +29,14 @@ interface Props {
 }
 
 /** The plan beside the 4% and 3% rules, in the same simulated markets. */
-export function Comparison({ rows, horizonYears, age, basis, guardrails }: Props) {
+export function Comparison({ rows, horizonYears, shownYears, age, basis, guardrails }: Props) {
   return (
     <>
       <p className="more-text">
         {guardrails
           ? `The same markets, years and guardrails (cuts of up to ${guardrails.maxCut}%). Only the starting spending changes.`
           : "The same markets and years. Only the spending changes."}{" "}
-        “Lasts” shows the duration in about 9 of 10 simulations. Success is the share that fund all {horizonYears} years.
+        “Lasts” shows the duration in about 9 of 10 simulations, which can go past the end of your plan. Success is the share that fund all {horizonYears} years.
         The median is the middle ending balance in {basis === "real" ? "today’s" : "future"} dollars.
         {rows.some(row => row.withdrawal && row.withdrawal.year > 1) && " Withdrawal rates are for the first year each one draws on your savings."}
       </p>
@@ -81,7 +83,7 @@ export function Comparison({ rows, horizonYears, age, basis, guardrails }: Props
                   <td>
                     <span className={`lasts is-${tone}`}>
                       <Icon size={15} aria-hidden="true" />
-                      {lastsUntil(row.lasts, horizonYears, age)}
+                      {lastsUntil(row.lasts, shownYears, age)}
                     </span>
                   </td>
                   <td className="num">

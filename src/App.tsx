@@ -2,12 +2,13 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BookOpen, CalendarDays, Check, Columns2, Download, LayoutDashboard, Link2 } from "lucide-react";
 import { editPlan } from "./lib/editor";
-import { describeOutlook, firstChartEvent } from "./lib/outlook";
+import { describeDuration, describeOutlook, firstChartEvent } from "./lib/outlook";
 import { StressTests } from "./components/StressTests";
 import { Fold } from "./components/Fold";
 import { Inputs } from "./components/Inputs";
 import { Outlook } from "./components/Outlook";
 import { BalanceChart } from "./components/BalanceChart";
+import { LastsChart } from "./components/LastsChart";
 import { YearlyTable } from "./components/YearlyTable";
 import { Comparison, type StrategyRow } from "./components/Comparison";
 import { ModelGuide, type GuideTab } from "./components/ModelGuide";
@@ -24,7 +25,7 @@ import { SpendingShortcuts } from "./components/SpendingShortcuts";
 import { Ways } from "./components/Ways";
 import { WithdrawalRate } from "./components/WithdrawalRate";
 import { showAddress } from "./lib/address";
-import type { Ages } from "./lib/ages";
+import { lifetimeOdds, type Ages } from "./lib/ages";
 import { describeExtras, shiftYears, type Extras } from "./lib/extras";
 import {
   calculateBenchmarks,
@@ -51,11 +52,12 @@ import {
   spendingCuts,
   SUCCESS_TARGET,
   successAt,
+  successRateOf,
   sustainableSpends
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
-import { formatRate, formatSpan, formatSuccess, formatTargetRate, isFullHorizon, lastsUntil } from "./lib/format";
-import { lifetimeChance, MAX_COMPARED, withLowerReturns, type Outcome } from "./lib/outcome";
+import { formatRate, formatSuccess, formatTargetRate, lastsUntil } from "./lib/format";
+import { MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
 import {
   browserStorage,
   defaultSettings,
@@ -191,11 +193,14 @@ export default function App() {
   // Simulations, memoized in layers so a slider only redoes the steps that depend on it:
   // the draws change with the seed, the markets with returns, inflation, horizon, scenario or extras,
   // and the runs with the spending. Dragging the spend slider leaves the 4% and 3% rules alone.
+  // They run past the plan's end, so one run shows how the plan comes out and how long the money really lasts.
   const { portfolio, spend, rate, volatility, inflation, years } = values;
+  const covered = yearsCovered(settings);
+  const shown = yearsShown(settings);
   const draws = useMemo(() => drawNormals(seed), [seed]);
   const markets = useMemo(
-    () => simulateMarkets(draws, { rate, volatility, inflation, years }, scenario, extras, years, model),
-    [draws, rate, volatility, inflation, years, scenario, extras, model]
+    () => simulateMarkets(draws, { rate, volatility, inflation, years: covered }, scenario, extras, years, model),
+    [draws, rate, volatility, inflation, covered, years, scenario, extras, model]
   );
   const planRun = useMemo(
     () => runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails }),
@@ -208,13 +213,10 @@ export default function App() {
   );
   const planOdds = useMemo(() => oddsByYear(planRun), [planRun]);
   const lower = useMemo(
-    () => withLowerReturns({ values, scenario, extras, flexible, maxCut, model }, draws),
-    [values, scenario, extras, flexible, maxCut, model, draws]
+    () => withLowerReturns({ values, scenario, extras, flexible, maxCut, model, ages }, draws),
+    [values, scenario, extras, flexible, maxCut, model, ages, draws]
   );
-  const lifetime = useMemo(
-    () => ages && lifetimeChance({ values, scenario, extras, flexible, maxCut, model }, ages, draws),
-    [ages, values, scenario, extras, flexible, maxCut, model, draws]
-  );
+  const lifetime = useMemo(() => ages && lifetimeOdds(planRun, ages), [ages, planRun]);
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
   const ruleRuns = useMemo(() => {
     const outcome = (monthlySpend: number) => {
@@ -243,7 +245,7 @@ export default function App() {
   const { rule3: rule3Shortcut, rule4: rule4Shortcut, preserve: preserveShortcut, max: maxShortcut } = shortcutSpends(benchmarks);
   const shortcutOdds = useMemo(() => {
     const odds = (amount: number) =>
-      sustainable ? successAt(sustainable, amount) : runSimulation(markets, portfolio, amount, { guardrails }).successRate;
+      sustainable ? successAt(sustainable, amount) : successRateOf(markets, portfolio, amount, guardrails);
     const amounts = [successSpend, rule3Shortcut, rule4Shortcut, preserveShortcut, maxShortcut];
     return new Map(amounts.map(amount => [amount, odds(amount)]));
   }, [sustainable, markets, portfolio, guardrails, successSpend, rule3Shortcut, rule4Shortcut, preserveShortcut, maxShortcut]);
@@ -355,6 +357,7 @@ export default function App() {
   };
 
   const summary = describeOutlook(planRun.successRate, years, age, scenario);
+  const duration = describeDuration(planLasts.most, { years, shown, age });
   const selectView = (next: View, focusId?: string) => {
     flushSync(() => setView(next));
     if (focusId) scrollTo(focusId)?.focus({ preventScroll: true });
@@ -488,11 +491,8 @@ export default function App() {
 
               <section className="card coverage">
                 <h2>How long could savings last?</h2>
-                <p>
-                  In about 9 out of 10 simulations, savings cover{" "}
-                  <b>{isFullHorizon(planLasts.most, years) ? `all ${years} years` : formatSpan(planLasts.most)}</b>
-                  {age !== null && planLasts.most >= 12 && `, to age ${age + Math.floor(planLasts.most / 12)}`}.
-                </p>
+                <p>In about 9 out of 10 simulations, savings last <b>{duration.lasts}</b>, {duration.beside}.</p>
+                <LastsChart odds={planOdds.slice(0, shown + 1)} horizon={years} lasts={planLasts.most} age={age} partner={ages?.partner ?? null} />
                 {cuts && <p>Guardrails trim spending in {formatSuccess(cuts.trimmed)} of simulations, with cuts limited to {maxCut}%.</p>}
               </section>
 
@@ -522,13 +522,14 @@ export default function App() {
                     <p className="more-text">
                       At {lower.rate.toFixed(1)}% a year instead of {(lower.rate + lower.points).toFixed(1)}%, the chance your money lasts{" "}
                       {age === null ? `all ${years} years` : `until you’re ${age + years}`} is <b>{formatTargetRate(lower.successRate)}</b>, and in about 9 of 10 of
-                      those markets it lasts {lastsUntil(lower.lasts, years, age)}.
+                      those markets it lasts {lastsUntil(lower.lasts, shown, age)}.
                     </p>
                   </Fold>
                 )}
-                <Fold title="The odds in detail" summary={`Half last ${lastsUntil(planLasts.half, years, age)}`}>
+                <Fold title="The odds in detail" summary={`Half last ${lastsUntil(planLasts.half, shown, age)}`}>
                   <ResultDetails
                     horizonYears={years}
+                    shownYears={shown}
                     age={age}
                     basis={basis}
                     spend={spend}
@@ -583,7 +584,7 @@ export default function App() {
             )}
             <section className="card rule-table">
               <h2>Compare spending rules</h2>
-              <Comparison rows={strategies} horizonYears={years} age={age} basis={basis} guardrails={guardrails} />
+              <Comparison rows={strategies} horizonYears={years} shownYears={shown} age={age} basis={basis} guardrails={guardrails} />
             </section>
           </div>
         )}

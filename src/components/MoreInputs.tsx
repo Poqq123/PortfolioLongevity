@@ -45,9 +45,7 @@ const SLOWER_AGE = 75;
 
 /** Ends the note on something that starts after the plan's horizon. */
 const afterHorizon = (horizonYears: number, age: number | null) =>
-  age === null
-    ? `your ${horizonYears}-year horizon, so it doesn’t count yet.`
-    : `your plan ends at ${age + horizonYears}, so it only counts towards the odds over your lifetime.`;
+  `${age === null ? `your ${horizonYears}-year plan ends` : `your plan ends at ${age + horizonYears}`}, so it only counts towards how long savings last past that.`;
 
 /** Changes some of a plan's extras, and keeps why a box doesn't show what was typed until it changes or is edited again. */
 function useExtras(extras: Extras, onChange: (extras: Extras) => void) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noExtras, type Extras, type Income } from "./extras";
 import { MODELS } from "./models";
-import { differences, lifetimeChance, modelOutcomes, outcomeOf, withLowerReturns } from "./outcome";
+import { differences, modelOutcomes, outcomeOf, withLowerReturns, yearsCovered, yearsShown } from "./outcome";
 import { calculateBenchmarks, project, type ScenarioKey } from "./projection";
 import { drawNormals, lastsOn, runSimulation, simulateMarkets } from "./simulation";
 import { defaultSettings, type OddsPlan } from "./storage";
@@ -63,7 +63,7 @@ describe("a plan's outcome", () => {
     const outcome = outcomeOf(plan, draws);
     expect(outcome.successRate).toBe(successOf(plan));
     const run = runSimulation(simulateMarkets(draws, plan.values), plan.values.portfolio, plan.values.spend);
-    expect(outcome.lasts).toBe(lastsOn(run, 0.9));
+    expect(Math.min(outcome.lasts, 30 * 12)).toBe(lastsOn(run, 0.9));
     expect(outcome.lifetime).toBeNull();
     // The 90% spend reaches 90%, and a dollar more doesn't.
     expect(successOf(change({ spend: outcome.successSpend }))).toBeGreaterThanOrEqual(0.9);
@@ -87,11 +87,53 @@ describe("a plan's outcome", () => {
   });
 
   it("counts lives once there are ages, and two of them last longer than one", () => {
-    const alone = { you: 65, partner: null };
-    const { lifetime, successRate } = outcomeOf(change({}, { ages: alone }), draws);
-    expect(lifetime).toBe(lifetimeChance(plan, alone, draws));
+    const { lifetime, successRate } = outcomeOf(change({}, { ages: { you: 65, partner: null } }), draws);
     expect(lifetime).toBeGreaterThan(successRate);
-    expect(lifetimeChance(plan, { you: 65, partner: 60 }, draws)).toBeLessThan(lifetime ?? 0);
+    expect(outcomeOf(change({}, { ages: { you: 65, partner: 60 } }), draws).lifetime).toBeLessThan(lifetime ?? 0);
+  });
+});
+
+describe("how long the money lasts", () => {
+  it("goes on past the plan's end for as long as the money does", () => {
+    // At 0% volatility every path is the steady one, which the projection can follow for 80 years.
+    for (const spend of [3_900, 4_500, 5_000, 6_000]) {
+      const from = change({ volatility: 0, spend, years: 20 });
+      expect(outcomeOf(from, draws).lasts).toBe(project({ ...from.values, years: 80 }).fundedMonths);
+    }
+  });
+
+  it("is the same however long the plan is, while its success rate isn't", () => {
+    const rest: Partial<OddsPlan>[] = [
+      {}, { scenario: "early_bear" }, { model: "varying" }, { model: "history" }, { ages: { you: 60, partner: 57 } },
+      { extras: { ...withIncome(pension), tax: 15, fee: 0.5, costs: [{ name: "Roof", amount: 60_000, year: 34 }] } }
+    ];
+    for (const other of rest) {
+      const [short, long] = [15, 45].map(years => outcomeOf(change({ years }, other), draws));
+      expect(short.lasts).toBe(long.lasts);
+      expect(short.lifetime).toBe(long.lifetime);
+      expect(short.successRate).toBeGreaterThan(long.successRate);
+    }
+  });
+
+  it("reaches the plan's end exactly when the plan reads as low risk", () => {
+    for (let spend = 2_600; spend <= 4_400; spend += 100) {
+      const { lasts, successRate } = outcomeOf(change({ spend }), draws);
+      expect(lasts >= 30 * 12, `${spend}: ${successRate}`).toBe(Math.round(successRate * 100) >= 90);
+    }
+  });
+
+  it("is followed until the longest life it's for is over, and told up to your own age 120", () => {
+    const years = (ages: OddsPlan["ages"], horizon = 30) => {
+      const from = change({ years: horizon }, { ages });
+      return [yearsCovered(from), yearsShown(from)];
+    };
+    expect(years(null)).toEqual([80, 80]);
+    expect(years({ you: 65, partner: null })).toEqual([55, 55]);
+    expect(years({ you: 65, partner: 70 })).toEqual([55, 55]);
+    expect(years({ you: 65, partner: 62 })).toEqual([58, 55]);
+    // The draws stop at 80 years, and a plan is always followed to its end.
+    expect(years({ you: 30, partner: 25 })).toEqual([80, 80]);
+    expect(years({ you: 65, partner: null }, 60)).toEqual([60, 60]);
   });
 });
 

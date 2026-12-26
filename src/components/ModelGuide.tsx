@@ -88,7 +88,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
             <dl className="guide-list">
               <dt>How long your money lasts</dt>
               <dd>
-                The percentage at the top shows how often savings cover every month of the plan. The line underneath gives the exact count out of 1,000 simulations. The end age is your age at the end of the last year. Without an age, the result shows years. In <b>Overview</b>, look below the chart for how long savings last in about 9 of 10 simulations. Open <b>The odds in detail</b> for the duration in 3 of 4 and in half of the simulations.
+                The percentage at the top shows how often savings cover every month of the plan. The line underneath gives the exact count out of 1,000 simulations. The end age is your age at the end of the last year. Without an age, the result shows years. Below that is how long savings last in about 9 of 10 simulations. It can be longer than your plan, because the simulations go on past its end, to age 120 or for 80 years at most. In <b>Overview</b>, the chart under <b>How long could savings last?</b> shows the chance your savings still last at each age. Open <b>The odds in detail</b> for the duration in 3 of 4 and in half of the simulations.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
@@ -211,7 +211,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Counting longevity</dt>
               <dd>
-                The success rate counts paths that fund every month. A plan with 899 of 1,000 successful paths shows 89.9%, just below the 90% spending target. The duration in <b>about 9 of 10</b> simulations counts fully funded months using the rounded percentage, so it can cover the whole period even just below the target. The <b>Chance it lasts</b> column shows how many paths still cover all spending through each year.
+                The success rate counts paths that fund every month of the plan. A plan with 899 of 1,000 successful paths shows 89.9%, just below the 90% spending target. The same paths then run on past the plan’s end, to age 120 or for 80 years at most, with the same income and costs. After the end, guardrails make no more changes and spending keeps its buying power. The duration in <b>about 9 of 10</b> simulations counts every fully funded month, using the rounded percentage, so it can reach the plan’s end even just below the target. The <b>Chance it lasts</b> column and the chart of how long savings could last show how many paths still cover all spending through each year.
               </dd>
               <dt>Simulated markets: Market return is the compound (geometric) average</dt>
               <dd>
@@ -243,7 +243,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Chance it lasts as long as you live</dt>
               <dd>
-                The same paths run on past your horizon, to age 120 or for 80 years at most, with the same income and costs. Beyond the horizon, guardrails make no more changes and spending keeps its buying power. If the money on a path runs out after <code>m</code> months, that path counts against the plan by <code>S(m)</code>, the chance of still being alive then. The figure is 1 minus the average of those over every path. <code>S</code> comes from Social Security’s 2023 period life table, as used in the 2026 Trustees Report. It takes the average of a man’s and a woman’s chances and spreads deaths evenly over each year. For a couple, <code>S = 1 − (1 − S₁) × (1 − S₂)</code>, as if one life said nothing about the other. The table describes how people of every age fared in 2023, so it doesn’t count on lifespans growing.
+                This uses the same paths, run on past the end of your plan as described under <b>Counting longevity</b>, and with a younger partner until they’re 120. If the money on a path runs out after <code>m</code> months, that path counts against the plan by <code>S(m)</code>, the chance of still being alive then. The figure is 1 minus the average of those over every path. <code>S</code> comes from Social Security’s 2023 period life table, as used in the 2026 Trustees Report. It takes the average of a man’s and a woman’s chances and spreads deaths evenly over each year. For a couple, <code>S = 1 − (1 − S₁) × (1 − S₂)</code>, as if one life said nothing about the other. The table describes how people of every age fared in 2023, so it doesn’t count on lifespans growing.
               </dd>
               <dt>Guardrails</dt>
               <dd>

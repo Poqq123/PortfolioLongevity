@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { noExtras, type Extras } from "./extras";
 import { successVerdict } from "./format";
+import { MODELS } from "./models";
 import {
   calculateBenchmarks,
   defaults,
@@ -13,6 +15,7 @@ import {
 import {
   balanceBands,
   drawNormals,
+  hasPathFormula,
   lastsOn,
   logVolatility,
   mulberry32,
@@ -24,6 +27,7 @@ import {
   spendForSuccess,
   spendingCuts,
   successAt,
+  successRateOf,
   sustainableSpends
 } from "./simulation";
 
@@ -222,6 +226,7 @@ describe("how long the money lasts in the simulations", () => {
       const run = {
         paths: 1_000,
         years: 10,
+        horizon: 10,
         successRate: successes / 1_000,
         fundedMonths: Int32Array.from({ length: 1_000 }, (_, path) => (path < 1_000 - successes ? 12 : 120)),
         balances: null,
@@ -249,6 +254,41 @@ describe("how long the money lasts in the simulations", () => {
         for (let path = 0; path < run.paths; path++) if ((run.balances?.[path * (values.years + 1) + year] ?? 0) <= 0) empty++;
         expect(1 - empty / run.paths).toBeCloseTo(chance, 2);
       });
+    }
+  });
+});
+
+describe("markets that run past the plan's end", () => {
+  const pension = { name: "Pension", monthly: 2_000, from: 5, to: null, rises: true };
+  const extras: Extras[] = [
+    noExtras,
+    { ...noExtras, fee: 0.5, incomes: [pension], bills: [{ ...pension, name: "Mortgage", from: 1, to: 12 }], costs: [{ name: "Roof", amount: 40_000, year: 28 }] },
+    { ...noExtras, tax: 20, incomes: [pension] },
+    // All of this comes after the plan's end, so none of it can count.
+    { ...noExtras, tax: 20, incomes: [{ ...pension, from: 26 }], costs: [{ name: "Roof", amount: 40_000, year: 26 }] }
+  ];
+
+  it("change nothing the plan is judged on", () => {
+    const years = 25;
+    for (const [{ portfolio, spend, ...values }, scenario] of SPEND_CASES) {
+      for (const { key } of MODELS) {
+        for (const extra of extras) {
+          const draws = drawNormals(4, 100);
+          const [plan, on] = [years, 80].map(last => simulateMarkets(draws, { ...values, years: last }, scenario, extra, years, key));
+          for (const guardrails of [null, { maxCut: 25 }]) {
+            const [short, long] = [plan, on].map(markets => runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails }));
+            expect(long.successRate).toBe(short.successRate);
+            expect(successRateOf(on, portfolio, spend, guardrails)).toBe(short.successRate);
+            expect(balanceBands(long)).toEqual(balanceBands(short));
+            expect(oddsByYear(long).slice(0, years + 1)).toEqual(oddsByYear(short));
+            expect(Array.from(long.fundedMonths, months => Math.min(months, years * 12))).toEqual(Array.from(short.fundedMonths));
+            if (guardrails) expect(spendingCuts(long, guardrails)).toEqual(spendingCuts(short, guardrails));
+            expect(searchSpendForSuccess(on, portfolio, 0.9, guardrails)).toBe(searchSpendForSuccess(plan, portfolio, 0.9, guardrails));
+          }
+          expect(hasPathFormula(on)).toBe(hasPathFormula(plan));
+          if (hasPathFormula(plan)) expect(sustainableSpends(on, portfolio)).toEqual(sustainableSpends(plan, portfolio));
+        }
+      }
     }
   });
 });

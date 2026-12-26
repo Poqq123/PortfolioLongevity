@@ -1,5 +1,5 @@
 import type { Extras } from "./extras";
-import { formatTargetRate, targetVerdict } from "./format";
+import { countYears, formatSpan, formatTargetRate, outlastsAll, targetVerdict } from "./format";
 import { inputConfig, type ScenarioKey } from "./projection";
 import { SUCCESS_TARGET } from "./simulation";
 
@@ -20,6 +20,28 @@ export function describeOutlook(rate: number, years: number, age: number | null,
 }
 
 export type OutlookSummary = ReturnType<typeof describeOutlook>;
+
+/**
+ * How long savings last, to follow "savings last", and how that compares with the plan, to follow a comma: "to age 104"
+ * and "9 years past the end of your plan". Ages count whole birthdays on both sides, so the difference adds up.
+ */
+export function describeDuration(
+  fundedMonths: number,
+  { years, shown, age }: { years: number; shown: number; age: number | null }
+): { lasts: string; beside: string } {
+  const outlasts = outlastsAll(fundedMonths, shown);
+  const months = outlasts ? shown * 12 : fundedMonths;
+  const reached = Math.floor(months / 12);
+  const apart = age === null ? months - years * 12 : (reached - years) * 12;
+  const gap = age === null ? formatSpan(Math.abs(apart)) : countYears(Math.abs(apart) / 12);
+  const lasts = months < 1 ? "less than a month" : age === null || reached === 0 ? formatSpan(months) : `to age ${age + reached}`;
+  return {
+    lasts: !outlasts ? lasts : age === null ? `${shown} years or more` : `${lasts} or beyond`,
+    beside: apart > 0
+      ? `${outlasts ? "at least " : ""}${gap} past the end of your plan`
+      : apart < 0 ? `${gap} short of your plan` : "all the way through your plan"
+  };
+}
 
 export function spendLimitNote(amount: number): string | null {
   const { min, max, low, high } = inputConfig("spend");

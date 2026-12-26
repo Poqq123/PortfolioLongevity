@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { X } from "lucide-react";
 import { formatSuccess, formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
-import { differences, outcomeOf, type Outcome } from "../lib/outcome";
+import { differences, outcomeOf, yearsShown, type Outcome } from "../lib/outcome";
 import { compactMoney, currency, type Basis } from "../lib/projection";
 import type { NormalDraws } from "../lib/simulation";
 import type { OddsPlan, SavedPlan } from "../lib/storage";
@@ -80,7 +80,7 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
                   <td key={id ?? "current"}>
                     <span className={`lasts is-${tone}`}>
                       <Icon size={15} aria-hidden="true" />
-                      {lastsUntil(lasts, plan.values.years, plan.ages?.you ?? null)}
+                      {lastsUntil(lasts, yearsShown(plan), plan.ages?.you ?? null)}
                     </span>
                   </td>
                 );

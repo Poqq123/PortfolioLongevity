@@ -9,14 +9,16 @@ export function formatSpan(totalMonths: number): string {
   return parts.join(" ");
 }
 
-export function isFullHorizon(fundedMonths: number, horizonYears: number): boolean {
-  return fundedMonths >= horizonYears * 12;
+/** Whether money outlasts every year there's a result for, so there's no telling how much longer it would go on. */
+export const outlastsAll = (fundedMonths: number, shownYears: number): boolean => fundedMonths >= shownYears * 12;
+
+/** How long money lasts, as shown in tables: "10 yrs 4 mo", or "80+ yrs" when it outlasts all the years there are. */
+export function formatLasts(fundedMonths: number, shownYears: number): string {
+  return outlastsAll(fundedMonths, shownYears) ? `${shownYears}+ yrs` : formatSpan(fundedMonths);
 }
 
-/** How long a strategy lasts, as shown in tables: "60+ yrs" (the whole horizon) or "10 yrs 4 mo". */
-export function formatLasts(fundedMonths: number, horizonYears: number): string {
-  return isFullHorizon(fundedMonths, horizonYears) ? `${horizonYears}+ yrs` : formatSpan(fundedMonths);
-}
+/** "1 year", "9 years". */
+export const countYears = (count: number) => `${count} year${count === 1 ? "" : "s"}`;
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -33,20 +35,10 @@ export const fromYear = (year: number, age: number | null): string =>
 export const duringYears = (from: number, to: number, age: number | null): string =>
   age === null ? `in years ${from}–${to}` : `from age ${age + from - 1} to ${age + to}`;
 
-/** How far money lasts, to follow "lasts": "24 yrs 9 mo" or "35+ yrs", or with an age "to 84" or "to 95+". */
-export function lastsUntil(fundedMonths: number, horizonYears: number, age: number | null): string {
-  if (age === null) return formatLasts(fundedMonths, horizonYears);
-  return isFullHorizon(fundedMonths, horizonYears) ? `to ${age + horizonYears}+` : `to ${age + Math.floor(fundedMonths / 12)}`;
-}
-
-/** The answer in one sentence: "Your money lasts to 92 and beyond", or without an age "Your money lasts about 24 years". */
-export function headline(fundedMonths: number, horizonYears: number, age: number | null): string {
-  const full = isFullHorizon(fundedMonths, horizonYears);
-  const years = full ? horizonYears : Math.floor(fundedMonths / 12);
-  if (fundedMonths <= 0) return "Your money runs out right away";
-  if (years === 0) return `Your money lasts about ${fundedMonths} ${fundedMonths === 1 ? "month" : "months"}`;
-  if (age !== null) return full ? `Your money lasts to ${age + years} and beyond` : `Your money lasts to about ${age + years}`;
-  return full ? `Your money lasts ${years} years and beyond` : `Your money lasts about ${years} ${years === 1 ? "year" : "years"}`;
+/** How far money lasts, to follow "lasts": "24 yrs 9 mo" or "80+ yrs", or with an age "to 84" or "to 120+". */
+export function lastsUntil(fundedMonths: number, shownYears: number, age: number | null): string {
+  if (age === null) return formatLasts(fundedMonths, shownYears);
+  return outlastsAll(fundedMonths, shownYears) ? `to ${age + shownYears}+` : `to ${age + Math.floor(fundedMonths / 12)}`;
 }
 
 /** A success rate (0–1) as a whole percentage that never rounds to a certainty: "84%", ">99%", "<1%". */

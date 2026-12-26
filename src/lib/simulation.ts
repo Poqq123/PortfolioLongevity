@@ -106,8 +106,12 @@ export function logVolatility(rate: number, volatility: number): number {
 /** Monthly growth factors for every simulated path, plus the planned prices, income and costs they all share. */
 export interface SimulatedMarkets {
   paths: number;
+  /** How many years the markets cover. */
   years: number;
-  /** The plan's last year. The markets can run past it, to see how long the money really lasts. */
+  /**
+   * The plan's last year. The markets can run past it, to see how long the money really lasts. Everything a plan is
+   * judged on stops here, so what comes after it changes none of that.
+   */
   horizon: number;
   /** Path p, year y (from 1) sits at `growth[p × years + y − 1]`. */
   growth: Float64Array;
@@ -202,10 +206,12 @@ function driftPrices(
 
 export interface SimulationRun {
   paths: number;
+  /** As in `SimulatedMarkets`: the years the run covers, and the plan's last one. */
   years: number;
+  horizon: number;
   /** Share of paths that fund every month of the horizon, from 0 to 1. */
   successRate: number;
-  /** Fully funded months on each path. */
+  /** Fully funded months on each path, past the horizon too. */
   fundedMonths: Int32Array;
   /** Each path's nominal balance by year (path p, year y at `p × (years + 1) + y`), when recorded. */
   balances: Float64Array | null;
@@ -224,8 +230,15 @@ export function pathLasts(
   spend: number,
   guardrails: Guardrails | null
 ): boolean {
-  const { years } = markets;
-  return runWithdrawals({ portfolio, spend, years, guardrails }, marketPath(markets, path)).fundedMonths === years * 12;
+  const { horizon } = markets;
+  return runWithdrawals({ portfolio, spend, years: horizon, guardrails }, marketPath(markets, path)).fundedMonths === horizon * 12;
+}
+
+/** The share of paths on which the money lasts the whole horizon, from 0 to 1, when nothing else about the run matters. */
+export function successRateOf(markets: SimulatedMarkets, portfolio: number, spend: number, guardrails: Guardrails | null): number {
+  let successes = 0;
+  for (let path = 0; path < markets.paths; path++) if (pathLasts(markets, path, portfolio, spend, guardrails)) successes++;
+  return successes / markets.paths;
 }
 
 /** Runs one spending plan through every simulated path, using the same monthly loop as `project()`. */
@@ -250,10 +263,10 @@ export function runSimulation(
     );
     fundedMonths[path] = outcome.fundedMonths;
     if (lowestSpend) lowestSpend[path] = outcome.lowestSpend;
-    if (outcome.fundedMonths === years * 12) successes++;
+    if (outcome.fundedMonths >= horizon * 12) successes++;
   }
 
-  return { paths, years, successRate: successes / paths, fundedMonths, balances, priceLevel, drift, lowestSpend };
+  return { paths, years, horizon, successRate: successes / paths, fundedMonths, balances, priceLevel, drift, lowestSpend };
 }
 
 /** How many paths have to last for a success rate of at least `target` (0 to 1). */
@@ -377,8 +390,8 @@ export function spendingCuts(run: SimulationRun, guardrails: Guardrails): { trim
  * and with both income and tax it doesn't: income is taxed at once when it's invested, but tax on a withdrawal
  * depends on how much of the spending income already pays for.
  */
-export function hasPathFormula({ flow }: SimulatedMarkets): boolean {
-  return !flow || flow.keeps === 1 || flow.income.every(amount => amount === 0);
+export function hasPathFormula({ flow, horizon }: SimulatedMarkets): boolean {
+  return !flow || flow.keeps === 1 || flow.income.every((amount, index) => amount === 0 || index >= horizon);
 }
 
 /**
@@ -394,7 +407,7 @@ export function hasPathFormula({ flow }: SimulatedMarkets): boolean {
  */
 export function sustainableSpends(markets: SimulatedMarkets, portfolio: number): Float64Array {
   if (!hasPathFormula(markets)) throw new Error("With both income and tax, search for the spend instead.");
-  const { paths, years, growth, priceLevel, drift, flow } = markets;
+  const { paths, years, horizon, growth, priceLevel, drift, flow } = markets;
   const keeps = flow ? flow.keeps : 1;
   const spends = new Float64Array(paths);
   for (let path = 0; path < paths; path++) {
@@ -402,7 +415,7 @@ export function sustainableSpends(markets: SimulatedMarkets, portfolio: number):
     let presentValue = 0;
     let otherValue = 0;
     let lowest = Infinity;
-    for (let year = 1; year <= years; year++) {
+    for (let year = 1; year <= horizon; year++) {
       // The same order as the monthly loop: a month's growth, then that month's withdrawal.
       const shrink = 1 / growth[path * years + year - 1];
       const ratio = drift ? drift[path * (years + 1) + year - 1] : 1;
@@ -469,17 +482,18 @@ export interface BalanceBand {
 }
 
 /**
- * Percentile balances for every year in both bases. When every path shares one price path, today's-dollar percentiles
- * are the future-dollar ones divided by that year's price level. Otherwise each path has its own, and they're ranked again.
+ * Percentile balances for every year of the plan in both bases. When every path shares one price path, today's-dollar
+ * percentiles are the future-dollar ones divided by that year's price level. Otherwise each path has its own, and
+ * they're ranked again.
  */
 export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
-  const { paths, years, balances, priceLevel, drift } = run;
+  const { paths, years, horizon, balances, priceLevel, drift } = run;
   if (!balances) throw new Error("balanceBands needs a run made with recordBalances.");
   const nominal: BalanceBand = { p10: [], p50: [], p90: [] };
   const real: BalanceBand = { p10: [], p50: [], p90: [] };
   const column = new Float64Array(paths);
 
-  for (let year = 0; year <= years; year++) {
+  for (let year = 0; year <= horizon; year++) {
     for (let path = 0; path < paths; path++) column[path] = balances[path * (years + 1) + year];
     column.sort();
     const price = priceLevel[year * 12];
@@ -501,15 +515,18 @@ export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
 }
 
 /**
- * The longest the money lasts on at least this share of the paths, in months, up to the horizon. The share is
- * judged on the whole percentage it rounds to, as the risk verdict is, so at 0.9 the answer is the whole
- * horizon exactly when the success rate reads 90% or more.
+ * The longest the money lasts on at least this share of the paths, in months, for as long as the run goes. The share
+ * is judged on the whole percentage it rounds to, as the risk verdict is, so at 0.9 the answer covers the horizon
+ * exactly when the success rate reads 90% or more.
  */
 export function lastsOn({ paths, fundedMonths }: SimulationRun, share: number): number {
   return Int32Array.from(fundedMonths).sort()[paths - pathsNeeded(paths, share - 0.005)];
 }
 
-/** The share of paths on which the money lasts to the end of each year, from 1 at the start to the success rate at the horizon. */
+/**
+ * The share of paths on which the money lasts to the end of each year the run covers, from 1 at the start. It's the
+ * success rate at the horizon, and goes on falling after that.
+ */
 export function oddsByYear({ paths, years, fundedMonths }: SimulationRun): number[] {
   return Array.from({ length: years + 1 }, (_, year) => {
     let lasting = 0;

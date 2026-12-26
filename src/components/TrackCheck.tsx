@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
-import { formatSuccess, formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
+import { countYears, formatSuccess, formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
 import { clampWhole } from "../lib/extras";
+import { yearsShown } from "../lib/outcome";
 import { compactMoney, currency, inputConfig, scenarios } from "../lib/projection";
 import { drawNormals } from "../lib/simulation";
 import { samePlan, type PlanSettings, type SavedPlan } from "../lib/storage";
@@ -180,6 +181,7 @@ function Result({ settings, balance, spend, track: { expected, before, now }, le
   const { tone, label } = targetVerdict(now.successRate);
   const Icon = toneIcon[tone];
   const age = left.ages?.you ?? null;
+  const lasts = lastsUntil(now.lasts, yearsShown(left), age);
   const room = now.successSpend - spend;
   const start = settings.values.portfolio;
   return (
@@ -207,9 +209,9 @@ function Result({ settings, balance, spend, track: { expected, before, now }, le
         <div>
           <dt>Lasts from here</dt>
           <dd>
-            <b>{age === null ? lastsUntil(now.lasts, left.values.years, age) : capitalizeTo(lastsUntil(now.lasts, left.values.years, age))}</b>
+            <b>{age === null ? lasts : capitalizeTo(lasts)}</b>
             <span>
-              In about 9 of 10 markets, with {left.values.years} {left.values.years === 1 ? "year" : "years"} to go. The success rate was {formatTargetRate(before)} at the start.
+              In about 9 of 10 markets, with {countYears(left.values.years)} of the plan to go. The success rate was {formatTargetRate(before)} at the start.
             </span>
           </dd>
         </div>

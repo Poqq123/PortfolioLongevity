@@ -7,6 +7,7 @@ import { scenarios } from "../lib/projection";
 import { drawNormals, runSimulation, simulateMarkets } from "../lib/simulation";
 import { defaultSettings, type PlanSettings } from "../lib/storage";
 import { BalanceChart } from "./BalanceChart";
+import { LastsChart } from "./LastsChart";
 import { Outlook } from "./Outlook";
 import { StressTests } from "./StressTests";
 
@@ -39,7 +40,20 @@ describe("overview", () => {
     expect(html).toContain("Try +$334");
     expect(html).toContain("Median savings at age 95");
     expect(html).toContain("Chance savings last for life");
+    // 422 months from 65, five years past the plan's end.
+    expect(html).toContain("In about 9 out of 10 simulations, savings last to age 100.");
     expect(html).not.toContain("See options");
+  });
+
+  it("shows how long savings last past the plan’s end, with or without an age", () => {
+    const html = headline({ ...sample, ages: null });
+    expect(html).toContain("chance your savings last 30 years");
+    expect(html).toContain("In about 9 out of 10 simulations, savings last 35 yrs 2 mo.");
+    expect(html).toContain("<b>35 yrs 2 mo</b><span>past your 30-year plan</span>");
+    const comfortable = { ...sample, values: { ...sample.values, spend: 4000 } };
+    expect(headline({ ...comfortable, ages: null })).toContain("<b>80+ yrs</b><span>past your 30-year plan</span>");
+    // A younger partner doesn't stretch it to an age nobody reaches.
+    expect(headline({ ...comfortable, ages: { you: 65, partner: 60 } })).toContain("savings last to age 120 or beyond.");
   });
 
   it("distinguishes the partner’s end age and the two-life probability from the selected horizon", () => {
@@ -48,6 +62,7 @@ describe("overview", () => {
     expect(html).toContain("outlast both of you");
     expect(html).toContain("588 of 1,000");
     expect(html).toContain("Try −$882");
+    expect(html).toContain("In about 9 out of 10 simulations, savings last to age 85.");
     expect(html).toContain("See options");
   });
 
@@ -57,6 +72,7 @@ describe("overview", () => {
       extras: { ...sample.extras, costs: [{ name: "Move", amount: 2_000_000, year: 1 }] }
     });
     expect(html).toContain("0%</em> chance your savings last 30 years");
+    expect(html).toContain("savings last less than a month.");
     expect(html).toContain("See options");
     expect(html).toContain("Below the $100/mo minimum");
     expect(html).not.toContain('class="pick"');
@@ -81,6 +97,16 @@ describe("overview", () => {
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 
+  it("compares a stress test's duration with the base plan's, past the plan's end", () => {
+    const plan = { ...sample, scenario: "early_bear" as const };
+    const { successRate, lasts } = outcomeOf(plan, draws);
+    const html = renderToStaticMarkup(
+      <StressTests plan={plan} draws={draws} guardrails={null} successRate={successRate} lasts={lasts}
+        summary={describeOutlook(successRate, 30, 65, plan.scenario)} onSelect={vi.fn()} onRedraw={vi.fn()} />
+    );
+    expect(html).toContain("drops from 35 yrs 2 mo to 20 yrs 1 mo.");
+  });
+
   it("exposes the start age of the marker and warns about clipping even with coincident end values", () => {
     const event = firstChartEvent(sample.extras, 3);
     const band = { p90: [100, 5000, 1000, 0], p50: [100, 80, 10, 0], p10: [100, 10, 0, 0] };
@@ -90,5 +116,45 @@ describe("overview", () => {
     expect(html).toContain("Social Security starts · age 67");
     expect(html).toContain("upper range extends above the chart");
     expect(html).not.toMatch(/NaN|Infinity/);
+  });
+});
+
+describe("the chance savings last, by age", () => {
+  const odds = [1, 1, 0.95, 0.8, 0.5, 0.2];
+  const chart = (props: Partial<Parameters<typeof LastsChart>[0]> = {}) =>
+    renderToStaticMarkup(<LastsChart odds={odds} horizon={2} lasts={28} age={65} partner={null} {...props} />);
+  const texts = (html: string) => [...html.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(([, text]) => text);
+
+  it("runs past the plan’s end, and marks it and the age 9 in 10 last to", () => {
+    const html = chart();
+    expect(texts(html)).toEqual(["0%", "25%", "50%", "75%", "100%", "Age 65", "66", "67", "68", "69", "70", "Plan ends at 67", "9 in 10 last to 67"]);
+    expect(html).toContain('aria-valuemax="5"');
+    expect(html).toContain('aria-valuetext="Age 67: savings last this long in 95% of simulations"');
+    // 28 months in, a third of the way from 95% down to 80%, so the dot sits on the line at 90%.
+    const y = (chance: number) => Number(html.match(new RegExp(`<text class="tick"[^>]* y="([\\d.]+)"[^>]*>${chance}%`))?.[1]) - 4;
+    const [, dot] = html.match(/<circle class="series-dot"[^>]* cy="([\d.]+)"/) ?? [];
+    expect(Number(dot)).toBeCloseTo(y(0) + 0.9 * (y(100) - y(0)), 6);
+  });
+
+  it("goes by years without an age, and asks for one", () => {
+    const html = chart({ age: null });
+    expect(texts(html).slice(5)).toEqual(["Today", "1", "2", "3", "4", "5", "Plan ends at year 2", "9 in 10 last 2 yrs 4 mo"]);
+    expect(html).toContain("Add your age");
+  });
+
+  it("leaves the mark out once 9 in 10 outlast every year shown", () => {
+    for (const lasts of [60, 700]) expect(chart({ lasts })).not.toContain("9 in 10 last");
+  });
+
+  it("says whose age it goes by when there are two", () => {
+    expect(chart({ partner: 62 })).toContain("By your age. Your partner is 3 years younger.");
+    expect(chart({ partner: 66 })).toContain("Your partner is 1 year older.");
+    expect(chart({ partner: 65 })).not.toContain("By your age");
+  });
+
+  it("draws plans that end where the years do, or whose money is gone at once", () => {
+    for (const props of [{ horizon: 5 }, { odds: [1, 0, 0, 0, 0, 0], lasts: 0 }, { odds: [1, 1], horizon: 1, lasts: 12 }]) {
+      expect(chart(props)).not.toMatch(/NaN|Infinity|undefined/);
+    }
   });
 });

@@ -447,7 +447,7 @@ svg { flex-shrink: 0; }
 .chart-foot button:hover { text-decoration: underline; }
 .coverage, .compare-intro, .rule-table { padding: 22px 25px; min-width: 0; }
 .coverage h2 { font-size: 1.125rem; }
-.coverage p, .compare-intro p, .rule-table .more-text { margin-top: 8px; color: var(--ink-2); }
+.coverage > p, .compare-intro p, .rule-table .more-text { margin-top: 8px; color: var(--ink-2); }
 .compare-intro .btn, .filters { margin-top: 16px; }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; }
 .filters button { max-width: 100%; border: 1px solid var(--line-strong); display: flex; gap: 6px; align-items: center; border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; }
@@ -462,6 +462,7 @@ svg { flex-shrink: 0; }
 .axis-line { stroke: var(--axis); stroke-width: 1; }
 .series-line { fill: none; stroke: var(--series-custom); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .band-area { fill: var(--band-fill); fill-opacity: .68; }
+.band-area.is-past { fill-opacity: .3; }
 .band-edge { fill: none; stroke: var(--band-edge); stroke-width: 1.25; }
 .series-dot { fill: var(--series-custom); stroke: var(--surface); stroke-width: 2; }
 .end-label { fill: var(--ink); font-size: 1rem; font-weight: 640; font-variant-numeric: tabular-nums; }
@@ -469,6 +470,13 @@ svg { flex-shrink: 0; }
 .event-line { stroke: var(--event); stroke-width: 1.3; stroke-dasharray: 4 4; }
 .event-dot { fill: var(--event); stroke: var(--surface); stroke-width: 2; }
 .event-label { fill: var(--event); font-size: .8125rem; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.lasts-chart { margin-top: 20px; }
+.lasts-chart .chart-plot { margin-top: 6px; }
+.plan-end { stroke: var(--ink-3); stroke-width: 1.3; stroke-dasharray: 4 4; }
+.plan-end-label, .mark-label { fill: var(--ink-2); font-size: .8125rem; font-weight: 600; }
+.mark-label { fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 9px; stroke-linejoin: round; }
+.mark-label.is-over-plan { stroke: color-mix(in srgb, var(--band-fill) 68%, var(--surface)); }
+.mark-label.is-over-past { stroke: color-mix(in srgb, var(--band-fill) 30%, var(--surface)); }
 .clip-note, .axis-caption { font-size: .875rem; margin-top: 4px; color: var(--ink-3); }
 .axis-caption { text-align: center; }
 

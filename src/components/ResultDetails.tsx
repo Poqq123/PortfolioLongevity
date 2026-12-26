@@ -3,6 +3,8 @@ import { formatSpan, formatSuccess, lastsUntil } from "../lib/format";
 
 interface Props {
   horizonYears: number;
+  /** The years durations are told over, past the horizon. */
+  shownYears: number;
   /** How old you are in year 1, or null while the plan goes by years. */
   age: number | null;
   basis: Basis;
@@ -24,8 +26,8 @@ interface Props {
 const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /** What's behind the answer: less certain odds, steady markets, and what guardrails do. */
-export function ResultDetails({ horizonYears, age, basis, spend, lasts, steady, stressed, guardrails, extras, changesLater }: Props) {
-  const until = (months: number) => lastsUntil(months, horizonYears, age);
+export function ResultDetails({ horizonYears, shownYears, age, basis, spend, lasts, steady, stressed, guardrails, extras, changesLater }: Props) {
+  const until = (months: number) => lastsUntil(months, shownYears, age);
   const end = age === null ? `all ${horizonYears} years` : `until you’re ${age + horizonYears}`;
 
   let guardrailNote = "";

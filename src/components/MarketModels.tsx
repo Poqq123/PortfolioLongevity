@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
 import { modelDefinition, MODELS, RECOMMENDED_MODEL, type MarketModel } from "../lib/models";
-import { modelOutcomes } from "../lib/outcome";
+import { modelOutcomes, yearsShown } from "../lib/outcome";
 import type { NormalDraws } from "../lib/simulation";
 import type { OddsPlan } from "../lib/storage";
 import { Fold } from "./Fold";
@@ -46,7 +46,7 @@ export function MarketModels({ plan, draws, onChange }: Props) {
                   {outcome && (
                     <span className="model-outcome">
                       <b className={`tone-${targetVerdict(outcome.successRate).tone}`}>{formatTargetRate(outcome.successRate)} success</b>
-                      {" · "}About 9 in 10 last {lastsUntil(outcome.lasts, shown.values.years, shown.ages?.you ?? null)}
+                      {" · "}About 9 in 10 last {lastsUntil(outcome.lasts, yearsShown(shown), shown.ages?.you ?? null)}
                     </span>
                   )}
                 </span>

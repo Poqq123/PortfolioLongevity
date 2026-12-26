@@ -1,4 +1,4 @@
-import { lifetimeOdds, lifetimeYears, type Ages } from "./ages";
+import { lifetimeOdds, lifetimeYears } from "./ages";
 import { describeBill, describeChange, describeCost, describePay, type MonthlyFlow } from "./extras";
 import { capitalize } from "./format";
 import { MODELS, modelDefinition, type MarketModel } from "./models";
@@ -14,11 +14,30 @@ import {
   spendForSuccess,
   SUCCESS_TARGET,
   sustainableSpends,
-  type NormalDraws
+  type NormalDraws,
+  type SimulatedMarkets
 } from "./simulation";
 import type { OddsPlan } from "./storage";
 
 const guardrailsOf = ({ flexible, maxCut }: Pick<OddsPlan, "flexible" | "maxCut">) => (flexible ? { maxCut } : null);
+
+/**
+ * How many years a plan's simulations cover. They run past its end, to see how long the money really lasts: until the
+ * longest life it's for could be over, or without ages for as long as the draws go.
+ */
+export const yearsCovered = ({ values: { years }, ages }: Pick<OddsPlan, "values" | "ages">): number =>
+  Math.max(years, ages ? lifetimeYears(ages, MAX_YEARS) : MAX_YEARS);
+
+/**
+ * How many of those years durations are told over. For a younger partner the simulations go on after you'd be 120,
+ * which only the odds over both your lifetimes need.
+ */
+export const yearsShown = ({ values, ages }: Pick<OddsPlan, "values" | "ages">): number =>
+  yearsCovered({ values, ages: ages && { ...ages, partner: null } });
+
+/** The markets a plan is run through, past its end. */
+const marketsFor = ({ values, ages, scenario, extras, model }: OddsPlan, draws: NormalDraws): SimulatedMarkets =>
+  simulateMarkets(draws, { ...values, years: yearsCovered({ values, ages }) }, scenario, extras, values.years, model);
 
 /** How far below the market return to test a plan, in percentage points a year. */
 const SHORTFALL = 1;
@@ -29,7 +48,7 @@ export interface LowerReturns {
   points: number;
   rate: number;
   successRate: number;
-  /** The longest the money lasts in at least 9 in 10 simulated markets, in months. */
+  /** The longest the money lasts in at least 9 in 10 simulated markets, in months, past the plan's end too. */
   lasts: number;
 }
 
@@ -37,31 +56,23 @@ export interface LowerReturns {
  * The same simulated markets with a point off the market return every year, except in a stress scenario's fixed
  * years. Guardrails go on expecting what the plan does, since nobody is told beforehand. Null at a 0% return.
  */
-export function withLowerReturns(plan: Omit<OddsPlan, "ages">, draws: NormalDraws): LowerReturns | null {
-  const { values, scenario, extras, model } = plan;
+export function withLowerReturns(plan: OddsPlan, draws: NormalDraws): LowerReturns | null {
+  const { values } = plan;
   // Rounded to the slider's step, so 8.3 − 1 doesn't come out as 7.300000000000001.
   const rate = Math.max(0, Math.round((values.rate - SHORTFALL) * 10) / 10);
   if (rate >= values.rate) return null;
-  const lower = simulateMarkets(draws, { ...values, rate }, scenario, extras, values.years, model);
-  const { flow } = simulateMarkets({ ...draws, paths: 0 }, values, scenario, extras);
+  const lower = marketsFor({ ...plan, values: { ...values, rate } }, draws);
+  const { flow } = marketsFor(plan, { ...draws, paths: 0 });
   const run = runSimulation({ ...lower, flow }, values.portfolio, values.spend, { guardrails: guardrailsOf(plan) });
   return { points: Math.round((values.rate - rate) * 10) / 10, rate, successRate: run.successRate, lasts: lastsOn(run, 0.9) };
 }
 
-/** The chance the money lasts as long as the people it's for: the same markets, run past the horizon for as long as anyone could live. */
-export function lifetimeChance(plan: Omit<OddsPlan, "ages">, ages: Ages, draws: NormalDraws): number {
-  const { values, scenario, extras, model } = plan;
-  const years = Math.max(values.years, lifetimeYears(ages, MAX_YEARS));
-  const life = simulateMarkets(draws, { ...values, years }, scenario, extras, values.years, model);
-  return lifetimeOdds(runSimulation(life, values.portfolio, values.spend, { guardrails: guardrailsOf(plan) }), ages);
-}
-
 /** How long a plan lasts in each market model, from the same random draws. */
-export function modelOutcomes(plan: Omit<OddsPlan, "ages" | "model">, draws: NormalDraws): Record<MarketModel, Pick<Outcome, "lasts" | "successRate">> {
-  const { values, scenario, extras } = plan;
+export function modelOutcomes(plan: Omit<OddsPlan, "model">, draws: NormalDraws): Record<MarketModel, Pick<Outcome, "lasts" | "successRate">> {
+  const { portfolio, spend } = plan.values;
   const guardrails = guardrailsOf(plan);
   const outcomes = MODELS.map(({ key }) => {
-    const run = runSimulation(simulateMarkets(draws, values, scenario, extras, values.years, key), values.portfolio, values.spend, { guardrails });
+    const run = runSimulation(marketsFor({ ...plan, model: key }, draws), portfolio, spend, { guardrails });
     return [key, { lasts: lastsOn(run, 0.9), successRate: run.successRate }];
   });
   return Object.fromEntries(outcomes);
@@ -72,7 +83,7 @@ export const MAX_COMPARED = 3;
 
 /** What plans are compared on. */
 export interface Outcome {
-  /** The longest the money lasts in at least 9 in 10 simulated markets, in months. */
+  /** The longest the money lasts in at least 9 in 10 simulated markets, in months. It can go past the horizon, and is shown up to `yearsShown`. */
   lasts: number;
   successRate: number;
   /** The chance it lasts as long as the people it's for, or null without ages. */
@@ -87,13 +98,13 @@ export interface Outcome {
 export function outcomeOf(plan: OddsPlan, draws: NormalDraws): Outcome {
   const { values: { portfolio, spend, years }, ages } = plan;
   const guardrails = guardrailsOf(plan);
-  const markets = simulateMarkets(draws, plan.values, plan.scenario, plan.extras, years, plan.model);
+  const markets = marketsFor(plan, draws);
   const run = runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails });
   const bands = balanceBands(run);
   return {
     lasts: lastsOn(run, 0.9),
     successRate: run.successRate,
-    lifetime: ages && lifetimeChance(plan, ages, draws),
+    lifetime: ages && lifetimeOdds(run, ages),
     successSpend: guardrails || !hasPathFormula(markets)
       ? searchSpendForSuccess(markets, portfolio, SUCCESS_TARGET, guardrails)
       : spendForSuccess(sustainableSpends(markets, portfolio).sort(), SUCCESS_TARGET),
