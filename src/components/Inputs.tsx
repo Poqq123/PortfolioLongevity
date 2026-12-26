@@ -70,6 +70,7 @@ export function Inputs({
   models,
   shortcuts
 }: Props) {
+  const [expanded, setExpanded] = useState(false);
   // Why a box doesn't show what was typed into it, until that input changes or is edited again.
   const [notice, setNotice] = useState<(BoxNotice & { key: InputKey | keyof Ages }) | null>(null);
   const noteFor = (key: InputKey | keyof Ages, value: number | null) =>
@@ -133,7 +134,7 @@ export function Inputs({
 
   /** One of the main amounts: a box on one line, with a slider below it if it's one to play with. */
   const amountRow = (key: "portfolio" | "spend", help: string, withSlider = false) => {
-    const { label, min, max, low, high } = inputConfig(key);
+    const { label, min, max, step, low, high } = inputConfig(key);
     const value = values[key];
     const note = noteFor(key, value);
     return (
@@ -154,7 +155,15 @@ export function Inputs({
           />
         }
       >
-        {withSlider && slider(key, `${key}-slider`, `${label}, slider`)}
+        {withSlider && (
+          <div className="spend-step">
+            <button type="button" aria-label={`Decrease spending by ${currency(step)}`} disabled={value <= min}
+              onClick={() => change(key, Math.max(min, value - step))}>−</button>
+            {slider(key, `${key}-slider`, `${label}, slider`)}
+            <button type="button" aria-label={`Increase spending by ${currency(step)}`} disabled={value >= max}
+              onClick={() => change(key, Math.min(max, value + step))}>+</button>
+          </div>
+        )}
       </InputRow>
     );
   };
@@ -193,12 +202,12 @@ export function Inputs({
   };
 
   return (
-    <section className="card inputs-card" aria-labelledby="inputs-title">
+    <section className={`card inputs-card${expanded ? " expanded" : ""}`} aria-labelledby="inputs-title">
       <div className="inputs-head">
         <h2 id="inputs-title">Your plan</h2>
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-ghost btn-sm reset-plan"
           onClick={() => {
             setNotice(null);
             onReset();
@@ -208,94 +217,19 @@ export function Inputs({
           <RotateCcw size={14} aria-hidden="true" />
           Reset
         </button>
+        <button type="button" className="expand-plan" aria-expanded={expanded} aria-controls="plan-details" onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Done" : "Edit plan"}
+        </button>
       </div>
 
-      <div className="plan-rows">
-        {amountRow("portfolio", inputConfig("portfolio").hint)}
+      <div className="monthly-row">
         {amountRow(
           "spend",
           `What you spend each month in year 1${extras.bills.some(bill => bill.monthly > 0) ? ", besides the regular costs below" : ""}${extras.tax > 0 ? ", after tax" : ""}. It rises with inflation ${flexible ? "unless the guardrails adjust it" : "every year"}.`,
           true
         )}
-        <AgeRow
-          id="age"
-          label="Your age"
-          value={age}
-          help={ages
-            ? "The plan goes by your age. If you change it, everything stays at the age you planned it for. Clear it to go by years."
-            : "Optional. The plan then goes by your age instead of years, and shows the chance your money lasts as long as you live."}
-          note={noteFor("you", age) ?? (over.length > 0 ? `Left out, as it’s over by ${age}: ${allOf.format(over)}.` : null)}
-          onNotice={next => setNotice(next && { key: "you", ...next })}
-          onChange={changeAge}
-          onClear={() => onAgesChange(null)}
-        />
-        {ages && (
-          <AgeRow
-            id="partner-age"
-            label="Partner’s age"
-            value={ages.partner}
-            help={ages.partner === null
-              ? "Optional. The money then has to last as long as either of you lives."
-              : "Only counts towards how long the money has to last. Every other age in the plan is yours."}
-            note={noteFor("partner", ages.partner)}
-            onNotice={next => setNotice(next && { key: "partner", ...next })}
-            onChange={partner => onAgesChange({ ...ages, partner })}
-            onClear={() => onAgesChange({ ...ages, partner: null })}
-          />
-        )}
-        <InputRow
-          id="years"
-          label={ages ? "Plan until age" : horizon.label}
-          help={ages
-            ? `How long the money needs to last: ${values.years} years, until you’re ${end}${ages.partner === null ? "" : ` and your partner is ${ages.partner + values.years}`}. ${describeReach(ages, values.years)}`
-            : horizon.hint}
-          note={yearsNote}
-          box={
-            <ValueBox
-              id="years"
-              label={ages ? "Plan until age" : horizon.label}
-              min={horizon.min + offset}
-              max={horizon.max + offset}
-              low={ages ? `age ${horizon.min + offset}` : horizon.low}
-              high={ages ? `age ${horizon.max + offset}` : horizon.high}
-              value={end}
-              format={next => (ages ? String(next) : formatInput("years", next))}
-              kind="years"
-              clamp={next => clampInput("years", next - offset) + offset}
-              onChange={next => onChange("years", next - offset)}
-              onNotice={next => setNotice(next && { key: "years", ...next })}
-              describedBy={yearsNote ? "years-note years-hint" : "years-hint"}
-            />
-          }
-        />
-        <MoneyItems extras={extras} horizonYears={values.years} age={age} onChange={onExtrasChange} />
       </div>
-
-      <div className="presets">
-        <h3 className="presets-title">Already filled in</h3>
-        <Fold title="Returns and inflation" summary={`${formatInput("rate", values.rate)} · ${formatInput("inflation", values.inflation)}`}>
-          <div className="fields">
-            <div className="field mix-field">
-              <span className="mix-label" id="mix-label">Stocks in your mix</span>
-              <p className="field-hint">
-                {mix
-                  ? `With ${mix.stocks < 100 ? `the other ${100 - mix.stocks}% in bonds` : "no bonds"}, it earned ${mix.rate.toFixed(1)}% a year from 1928 to 2025, with ${mix.volatility.toFixed(1)}% volatility. The future may pay less.`
-                  : "Optional. Fills in the return and volatility below with what that mix of stocks and bonds earned from 1928 to 2025."}
-              </p>
-              <Segmented className="segmented-mix" labelledBy="mix-label" value={mix ? String(mix.stocks) : null} onChange={changeMix} options={mixOptions} />
-            </div>
-            {field("rate")}
-            {field("volatility")}
-            {field("inflation")}
-          </div>
-        </Fold>
-
-        <Fold title="Taxes and fees" summary={describeRates(extras)}>
-          <TaxesAndFees extras={extras} onChange={onExtrasChange} />
-        </Fold>
-
-        {models}
-
+      <div id="plan-details">
         <Fold title="Spending rule" summary={flexible ? `Guardrails, cuts up to ${maxCut}%` : "Fixed"}>
           <div className="rule-block">
             <div className="rule-intro">
@@ -344,6 +278,88 @@ export function Inputs({
             {shortcuts}
           </div>
         </Fold>
+        <div className="plan-rows">
+          {amountRow("portfolio", inputConfig("portfolio").hint)}
+          <AgeRow
+            id="age"
+            label="Your age"
+            value={age}
+            help={ages
+              ? "The plan goes by your age. If you change it, everything stays at the age you planned it for. Clear it to go by years."
+              : "Optional. The plan then goes by your age instead of years, and shows the chance your money lasts as long as you live."}
+            note={noteFor("you", age) ?? (over.length > 0 ? `Left out, as it’s over by ${age}: ${allOf.format(over)}.` : null)}
+            onNotice={next => setNotice(next && { key: "you", ...next })}
+            onChange={changeAge}
+            onClear={() => onAgesChange(null)}
+          />
+          {ages && (
+            <AgeRow
+              id="partner-age"
+              label="Partner’s age"
+              value={ages.partner}
+              help={ages.partner === null
+                ? "Optional. The money then has to last as long as either of you lives."
+                : "Only counts towards how long the money has to last. Every other age in the plan is yours."}
+              note={noteFor("partner", ages.partner)}
+              onNotice={next => setNotice(next && { key: "partner", ...next })}
+              onChange={partner => onAgesChange({ ...ages, partner })}
+              onClear={() => onAgesChange({ ...ages, partner: null })}
+            />
+          )}
+          <InputRow
+            id="years"
+            label={ages ? "Plan until age" : horizon.label}
+            help={ages
+              ? `How long the money needs to last: ${values.years} years, until you’re ${end}${ages.partner === null ? "" : ` and your partner is ${ages.partner + values.years}`}. ${describeReach(ages, values.years)}`
+              : horizon.hint}
+            note={yearsNote}
+            box={
+              <ValueBox
+                id="years"
+                label={ages ? "Plan until age" : horizon.label}
+                min={horizon.min + offset}
+                max={horizon.max + offset}
+                low={ages ? `age ${horizon.min + offset}` : horizon.low}
+                high={ages ? `age ${horizon.max + offset}` : horizon.high}
+                value={end}
+                format={next => (ages ? String(next) : formatInput("years", next))}
+                kind="years"
+                clamp={next => clampInput("years", next - offset) + offset}
+                onChange={next => onChange("years", next - offset)}
+                onNotice={next => setNotice(next && { key: "years", ...next })}
+                describedBy={yearsNote ? "years-note years-hint" : "years-hint"}
+              />
+            }
+          />
+          <h3 className="sublabel">Income and costs</h3>
+          <MoneyItems extras={extras} horizonYears={values.years} age={age} onChange={onExtrasChange} />
+        </div>
+
+        <div className="presets">
+          <h3 className="presets-title">Assumptions</h3>
+          <Fold title="Returns and inflation" summary={`${formatInput("rate", values.rate)} · ${formatInput("inflation", values.inflation)}`}>
+            <div className="fields">
+              <div className="field mix-field">
+                <span className="mix-label" id="mix-label">Stocks in your mix</span>
+                <p className="field-hint">
+                  {mix
+                    ? `With ${mix.stocks < 100 ? `the other ${100 - mix.stocks}% in bonds` : "no bonds"}, it earned ${mix.rate.toFixed(1)}% a year from 1928 to 2025, with ${mix.volatility.toFixed(1)}% volatility. The future may pay less.`
+                    : "Optional. Fills in the return and volatility below with what that mix of stocks and bonds earned from 1928 to 2025."}
+                </p>
+                <Segmented className="segmented-mix" labelledBy="mix-label" value={mix ? String(mix.stocks) : null} onChange={changeMix} options={mixOptions} />
+              </div>
+              {field("rate")}
+              {field("volatility")}
+              {field("inflation")}
+            </div>
+          </Fold>
+
+          <Fold title="Taxes and fees" summary={describeRates(extras)}>
+            <TaxesAndFees extras={extras} onChange={onExtrasChange} />
+          </Fold>
+
+          {models}
+        </div>
       </div>
     </section>
   );

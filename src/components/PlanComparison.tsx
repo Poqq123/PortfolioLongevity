@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { X } from "lucide-react";
-import { formatSuccess, lastsUntil, successVerdict } from "../lib/format";
+import { formatSuccess, formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
 import { differences, outcomeOf, type Outcome } from "../lib/outcome";
 import { compactMoney, currency, type Basis } from "../lib/projection";
 import type { NormalDraws } from "../lib/simulation";
@@ -42,11 +42,11 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
     <section className="card plans-card" id="plan-comparison" aria-labelledby="plan-comparison-title" tabIndex={-1}>
       <div className="card-head">
         <div>
-          <h2 id="plan-comparison-title">Your plans side by side</h2>
+          <h2 id="plan-comparison-title" tabIndex={-1}>Your plans side by side</h2>
           <p className="card-sub">
             {apart.length > 0
               ? `Every plan faces the same ${paths.toLocaleString("en-US")} ${sameModel ? "simulated markets" : "random draws, each in its own market model"}. The lower rows show only what’s different.`
-              : "These are the same plan so far. Change anything under Your plan to see what it does."}
+              : "These are the same plan so far. Change an input in Overview to see the difference."}
           </p>
         </div>
       </div>
@@ -72,9 +72,9 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Lasts in 9 of 10 markets</th>
+              <th scope="row">Lasts in about 9 of 10 markets</th>
               {columns.map(({ id, plan, outcome: { lasts, successRate } }) => {
-                const { tone } = successVerdict(successRate);
+                const { tone } = targetVerdict(successRate);
                 const Icon = toneIcon[tone];
                 return (
                   <td key={id ?? "current"}>
@@ -88,7 +88,7 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
             </tr>
             <tr>
               <th scope="row">Success rate</th>
-              {columns.map(({ id, outcome: { successRate } }) => <td key={id ?? "current"} className="num">{formatSuccess(successRate)}</td>)}
+              {columns.map(({ id, outcome: { successRate } }) => <td key={id ?? "current"} className="num">{formatTargetRate(successRate)}</td>)}
             </tr>
             {hasAges && (
               <tr>
@@ -105,7 +105,7 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
               ))}
             </tr>
             <tr>
-              <th scope="row" title="In the median market: half leave more, and half less">Left at the end, in {basis === "real" ? "today’s" : "future"} dollars</th>
+              <th scope="row" title="In the median market: half leave more, and half less">Median at the end, in {basis === "real" ? "today’s" : "future"} dollars</th>
               {columns.map(({ id, outcome: { left } }) => (
                 <td key={id ?? "current"} className="num" title={currency(left[basis])}>{compactMoney(left[basis])}</td>
               ))}

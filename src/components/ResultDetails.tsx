@@ -46,7 +46,7 @@ export function ResultDetails({ horizonYears, age, basis, spend, lasts, steady, 
       <div>
         <dt>In the simulated markets</dt>
         <dd>
-          9 in 10 last <b>{until(lasts.most)}</b>, 3 in 4 last <b>{until(lasts.many)}</b> and half last <b>{until(lasts.half)}</b>.
+          About 9 in 10 last <b>{until(lasts.most)}</b>, 3 in 4 last <b>{until(lasts.many)}</b> and half last <b>{until(lasts.half)}</b>.
         </dd>
       </div>
       <div>

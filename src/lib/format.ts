@@ -77,6 +77,19 @@ export function successVerdict(rate: number): { tone: Tone; label: string } {
   return { tone: "crit", label: "High risk" };
 }
 
+// Duration uses rounded odds. The spending target requires a full 900 successes per 1,000.
+const roundsUpToTarget = (rate: number) => rate < 0.9 && Math.round(rate * 100) === 90;
+
+export function formatTargetRate(rate: number): string {
+  return roundsUpToTarget(rate)
+    ? `${(rate * 100).toFixed(1)}%`
+    : formatSuccess(rate);
+}
+
+export function targetVerdict(rate: number): { tone: Tone; label: string } {
+  return roundsUpToTarget(rate) ? { tone: "warn", label: "Below target" } : successVerdict(rate);
+}
+
 /** Spending above this share of the max sustainable spend leaves little room for a bad year. */
 const NEAR_LIMIT = 0.9;
 
@@ -98,7 +111,7 @@ interface SpendPosition {
  */
 export function spendGuidance(position: SpendPosition): { tone: Tone; text: string } {
   const { successRate, withdrawalRate, spend, maxSustainableSpend, horizonYears, context } = position;
-  const { tone } = successVerdict(successRate);
+  const { tone } = targetVerdict(successRate);
 
   let place = "At or below the 3% rule.";
   // Compare dollars, not rounded rates: even $1 over the max runs out before the horizon.
@@ -113,7 +126,7 @@ export function spendGuidance(position: SpendPosition): { tone: Tone; text: stri
     warn: "so be ready to trim spending after bad years",
     crit: "too few to rely on"
   }[tone];
-  return { tone, text: `${place} Lasts all ${horizonYears} years in ${formatSuccess(successRate)} of simulated markets, ${margin}.` };
+  return { tone, text: `${place} Lasts all ${horizonYears} years in ${formatTargetRate(successRate)} of simulated markets, ${margin}.` };
 }
 
 /** A signed percentage with a true minus sign: "+4.9%", "−1.2%". */

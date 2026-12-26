@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { formatSuccess, lastsUntil, successVerdict } from "../lib/format";
+import { formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
 import { modelDefinition, MODELS, RECOMMENDED_MODEL, type MarketModel } from "../lib/models";
 import { modelOutcomes } from "../lib/outcome";
 import type { NormalDraws } from "../lib/simulation";
@@ -17,7 +17,8 @@ export function MarketModels({ plan, draws, onChange }: Props) {
   const [open, setOpen] = useState(false);
   // The other models only have to be run while they're shown, and can trail a moving slider.
   const shown = useDeferredValue(plan);
-  const outcomes = useMemo(() => (open ? modelOutcomes(shown, draws) : null), [open, shown, draws]);
+  const pending = shown !== plan;
+  const outcomes = useMemo(() => (open && !pending ? modelOutcomes(shown, draws) : null), [open, pending, shown, draws]);
   const { model, extras } = plan;
   const recommended = model === RECOMMENDED_MODEL;
   const fixed = extras.incomes.find(({ monthly, rises }) => monthly > 0 && !rises);
@@ -28,7 +29,7 @@ export function MarketModels({ plan, draws, onChange }: Props) {
       summary={recommended ? "Recommended" : modelDefinition(model).label}
       onToggle={setOpen}
     >
-      <fieldset className="models">
+      <fieldset className="models" aria-busy={pending}>
         <legend className="field-hint">How the simulated markets are made. The figures show how your plan does in each.</legend>
         <div className="target-list">
           {MODELS.map(({ key, label, summary }) => {
@@ -44,8 +45,8 @@ export function MarketModels({ plan, draws, onChange }: Props) {
                   <span className="target-note">{summary}</span>
                   {outcome && (
                     <span className="model-outcome">
-                      <b className={`tone-${successVerdict(outcome.successRate).tone}`}>{formatSuccess(outcome.successRate)} success</b>
-                      {" · "}9 in 10 last {lastsUntil(outcome.lasts, shown.values.years, shown.ages?.you ?? null)}
+                      <b className={`tone-${targetVerdict(outcome.successRate).tone}`}>{formatTargetRate(outcome.successRate)} success</b>
+                      {" · "}About 9 in 10 last {lastsUntil(outcome.lasts, shown.values.years, shown.ages?.you ?? null)}
                     </span>
                   )}
                 </span>

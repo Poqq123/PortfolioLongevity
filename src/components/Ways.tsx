@@ -22,7 +22,7 @@ interface Props {
 const PAUSE = 250;
 
 export function Ways({ plan, fallsShort, draws, trying, onTry, onUndo }: Props) {
-  // What's shown belongs to the last plan that stayed put. It dims while another is on its way.
+  // Keep the destination available while recalculating, without offering the previous plan’s options.
   const [found, setFound] = useState(() => ({ plan, draws, ways: fallsShort ? findWays(plan, draws) : [] }));
   const settled = found.draws === draws && sameOdds(found.plan, plan);
   useEffect(() => {
@@ -31,12 +31,12 @@ export function Ways({ plan, fallsShort, draws, trying, onTry, onUndo }: Props) 
     return () => window.clearTimeout(timer);
   }, [settled, plan, fallsShort, draws]);
 
-  if (found.ways.length === 0) return null;
-  const { values: { years }, ages, scenario } = found.plan;
+  if (!fallsShort) return null;
+  const { values: { years }, ages, scenario } = plan;
   const stress = scenarios.find(({ key }) => key === scenario && key !== "steady");
 
   return (
-    <section id="ways" className="card ways-card" aria-labelledby="ways-title" aria-busy={!settled}>
+    <section id="ways" tabIndex={-1} className="card ways-card" aria-labelledby="ways-title" aria-busy={!settled}>
       <div className="card-head">
         <div>
           <h2 id="ways-title">Ways to reach 90%</h2>
@@ -46,42 +46,43 @@ export function Ways({ plan, fallsShort, draws, trying, onTry, onUndo }: Props) 
           </p>
         </div>
       </div>
-      <ul className="target-list way-list">
-        {found.ways.map(({ key, name, note, change }) => {
-          const isTried = key === trying;
-          const text = (
-            <span className="target-text">
-              <span className="target-name">{name}</span>
-              <span className="target-note">{note}</span>
-            </span>
-          );
-          return (
-            <li key={key}>
-              {change ? (
-                <button
-                  type="button"
-                  className={isTried ? "target is-current" : "target"}
-                  disabled={!settled}
-                  onClick={() => (isTried ? onUndo() : onTry(key, change.plan))}
-                >
-                  {text}
-                  <span className="target-figures">
-                    <span className="target-amount">{change.figure}</span>
-                    {isTried ? (
-                      <span className="way-undo"><Undo2 size={12} aria-hidden="true" />Undo</span>
-                    ) : (
-                      <span className="target-odds tone-good">{formatSuccess(change.successRate)} success</span>
-                    )}
-                  </span>
-                  {isTried ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
-                </button>
-              ) : (
-                <div className="way-none">{text}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {!settled ? <p className="ways-pending">Updating options…</p> : (
+        <ul className="target-list way-list">
+          {found.ways.map(({ key, name, note, change }) => {
+            const isTried = key === trying;
+            const text = (
+              <span className="target-text">
+                <span className="target-name">{name}</span>
+                <span className="target-note">{note}</span>
+              </span>
+            );
+            return (
+              <li key={key}>
+                {change ? (
+                  <button
+                    type="button"
+                    className={isTried ? "target is-current" : "target"}
+                    onClick={() => (isTried ? onUndo() : onTry(key, change.plan))}
+                  >
+                    {text}
+                    <span className="target-figures">
+                      <span className="target-amount">{change.figure}</span>
+                      {isTried ? (
+                        <span className="way-undo"><Undo2 size={12} aria-hidden="true" />Undo</span>
+                      ) : (
+                        <span className="target-odds tone-good">{formatSuccess(change.successRate)} success</span>
+                      )}
+                    </span>
+                    {isTried ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
+                  </button>
+                ) : (
+                  <div className="way-none">{text}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

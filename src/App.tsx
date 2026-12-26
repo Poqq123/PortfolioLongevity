@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { BookOpen, Check, Dices, Download, Info, Link2 } from "lucide-react";
+import { BookOpen, CalendarDays, Check, Columns2, Download, LayoutDashboard, Link2 } from "lucide-react";
+import { editPlan } from "./lib/editor";
+import { describeOutlook, firstChartEvent } from "./lib/outlook";
+import { StressTests } from "./components/StressTests";
 import { Fold } from "./components/Fold";
 import { Inputs } from "./components/Inputs";
 import { Outlook } from "./components/Outlook";
@@ -29,10 +32,8 @@ import {
   rowsToCsv,
   scenarios,
   shortcutSpends,
-  type Assumptions,
   type Basis,
-  type Guardrails,
-  type ScenarioKey
+  type Guardrails
 } from "./lib/projection";
 import {
   balanceBands,
@@ -52,23 +53,19 @@ import {
   sustainableSpends
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
-import { formatLasts, formatRate, formatSpan, formatSuccess, isFullHorizon, lastsUntil, successVerdict } from "./lib/format";
-import { lifetimeChance, withLowerReturns, type Outcome } from "./lib/outcome";
+import { formatRate, formatSpan, formatSuccess, formatTargetRate, isFullHorizon, lastsUntil } from "./lib/format";
+import { lifetimeChance, MAX_COMPARED, withLowerReturns, type Outcome } from "./lib/outcome";
 import {
   browserStorage,
   defaultSettings,
   loadSavedPlans,
   openingSettings,
   remembersLatest,
-  sameOdds,
   samePlan,
   saveLatestPlan,
-  type OddsPlan,
   type PlanSettings,
   type SavedPlan
 } from "./lib/storage";
-import { modelDefinition, type MarketModel } from "./lib/models";
-import type { Way } from "./lib/ways";
 
 /** The dated parts of a plan, and how old you are in its year 1. */
 interface PlanAtAge {
@@ -81,7 +78,12 @@ const basisOptions = [
   { value: "nominal", label: "Future dollars", title: "Nominal: the unadjusted balances on future statements" }
 ] as const;
 
-const scenarioOptions = scenarios.map(item => ({ value: item.key, label: item.shortLabel, title: item.label }));
+const views = [
+  { label: "Overview", Icon: LayoutDashboard },
+  { label: "Compare", Icon: Columns2 },
+  { label: "Year by year", Icon: CalendarDays }
+] as const;
+type View = typeof views[number]["label"];
 
 export default function App() {
   // This browser's storage (null when it's blocked) and the plan the page opens with: a link's if there is
@@ -95,16 +97,14 @@ export default function App() {
   // What BracketWise filled in, until the note about it is dismissed or another plan is opened.
   const [handoff, setHandoff] = useState(() => readHandoff(link));
 
-  const [values, setValues] = useState<Assumptions>(opening.values);
-  const [basis, setBasis] = useState<Basis>(opening.basis);
-  const [scenario, setScenario] = useState<ScenarioKey>(opening.scenario);
-  const [seed, setSeed] = useState<number>(opening.seed);
-  // The deepest cut is kept while guardrails are off, so switching them back on restores it.
-  const [flexible, setFlexible] = useState(opening.flexible);
-  const [maxCut, setMaxCut] = useState<number>(opening.maxCut);
-  const [extras, setExtras] = useState<Extras>(opening.extras);
-  const [ages, setAges] = useState<Ages | null>(opening.ages);
-  const [model, setModel] = useState<MarketModel>(opening.model);
+  const [view, setView] = useState<View>("Overview");
+  const plansButton = useRef<HTMLButtonElement>(null);
+  const [{ settings, trial }, dispatch] = useReducer(editPlan, { settings: opening, trial: null });
+  const { values, scenario, basis, seed, flexible, maxCut, extras, ages, model } = settings;
+  const setBasis = (basis: Basis) => dispatch({ type: "basis", basis });
+  const trySpending = (amount: number) => dispatch({ type: "spend", amount });
+  const undo = () => dispatch({ type: "undo" });
+  const tryingWay = trial?.way ? trial : null;
   const age = ages?.you ?? null;
   // The plan from before your age last changed, with what the new age left out and the age it all runs to, so trying
   // another age and going back brings back everything. Once an income or a cost is edited, the plan starts from there.
@@ -114,15 +114,6 @@ export default function App() {
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const settings = useMemo<PlanSettings>(
-    () => ({ values, basis, scenario, seed, flexible, maxCut, extras, ages, model }),
-    [values, basis, scenario, seed, flexible, maxCut, extras, ages, model]
-  );
-
-  // A way to 90% that's been put in the plan, which one click takes out again until anything else about the plan changes.
-  const [tried, setTried] = useState<{ key: Way["key"]; before: OddsPlan; after: OddsPlan; seed: number } | null>(null);
-  const trying = tried && tried.seed === seed && sameOdds(tried.after, settings) ? tried : null;
-
   // The plans saved in this browser, and the ones shown side by side with the plan on screen, in the order they were picked.
   const [plans, setPlans] = useState<SavedPlan[]>(() => (storage ? loadSavedPlans(storage) : []));
   const [comparedIds, setComparedIds] = useState<readonly string[]>([]);
@@ -131,14 +122,21 @@ export default function App() {
     [comparedIds, plans]
   );
   const toggleCompared = (id: string) =>
-    setComparedIds(ids => (ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]));
+    setComparedIds(ids => {
+      const active = ids.filter(item => plans.some(plan => plan.id === item));
+      if (active.includes(id)) return active.filter(item => item !== id);
+      return active.length >= MAX_COMPARED ? active : [...active, id];
+    });
 
   // The saved plan being checked against what someone has today.
   const [checkedId, setCheckedId] = useState<string | null>(null);
   const checked = plans.find(plan => plan.id === checkedId);
   const startCheck = (id: string) => {
     // Shown before going there, so there's somewhere to go.
-    flushSync(() => setCheckedId(id));
+    flushSync(() => {
+      setView("Overview");
+      setCheckedId(id);
+    });
     scrollTo("track-check");
     document.getElementById("track-balance")?.focus({ preventScroll: true });
   };
@@ -205,18 +203,12 @@ export default function App() {
     [planRun]
   );
   const planOdds = useMemo(() => oddsByYear(planRun), [planRun]);
-  // The same markets without the stress scenario, to say what it costs.
-  const lastsUnstressed = useMemo(() => {
-    if (scenario === "steady") return null;
-    const unstressed = simulateMarkets(draws, { rate, volatility, inflation, years }, "steady", extras, years, model);
-    return lastsOn(runSimulation(unstressed, portfolio, spend, { guardrails }), 0.9);
-  }, [draws, rate, volatility, inflation, years, scenario, extras, model, portfolio, spend, guardrails]);
   const lower = useMemo(
     () => withLowerReturns({ values, scenario, extras, flexible, maxCut, model }, draws),
     [values, scenario, extras, flexible, maxCut, model, draws]
   );
   const lifetime = useMemo(
-    () => ages && { odds: lifetimeChance({ values, scenario, extras, flexible, maxCut, model }, ages, draws), couple: ages.partner !== null },
+    () => ages && lifetimeChance({ values, scenario, extras, flexible, maxCut, model }, ages, draws),
     [ages, values, scenario, extras, flexible, maxCut, model, draws]
   );
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
@@ -271,7 +263,7 @@ export default function App() {
   const outcome: Outcome = {
     lasts: planLasts.most,
     successRate: planRun.successRate,
-    lifetime: lifetime && lifetime.odds,
+    lifetime,
     successSpend,
     left: { nominal: planBands.nominal.p50[years], real: planBands.real.p50[years] }
   };
@@ -330,39 +322,25 @@ export default function App() {
 
   const applySettings = (next: PlanSettings) => {
     setHandoff(null);
-    setValues(next.values);
-    setBasis(next.basis);
-    setScenario(next.scenario);
-    setSeed(next.seed);
-    setFlexible(next.flexible);
-    setMaxCut(next.maxCut);
-    setExtras(next.extras);
-    setAges(next.ages);
-    setModel(next.model);
+    dispatch({ type: "open", settings: next });
     setMoved(null);
   };
 
   // A new age leaves everything at the age it was planned for, so the plan years move instead.
   const changeAges = (next: Ages | null) => {
-    setAges(next);
-    if (age === null || !next || next.you === age) return;
+    if (age === null || !next || next.you === age) {
+      dispatch({ type: "edit", patch: { ages: next } });
+      return;
+    }
     const before = lastMove?.before ?? { age, extras };
     const { extras: shifted, over } = shiftYears(before.extras, before.age - next.you);
-    setExtras(shifted);
     // The plan runs to the same age too, or as near as the horizon can get.
     const end = moved && clampInput("years", moved.end - age) === years ? moved.end : age + years;
-    setValues(current => ({ ...current, years: clampInput("years", end - next.you) }));
+    dispatch({ type: "edit", patch: { ages: next, extras: shifted, values: { years: clampInput("years", end - next.you) } } });
     setMoved({ before, after: { age: next.you, extras: shifted }, over, end });
   };
 
   const handleReset = () => applySettings(defaultSettings);
-
-  const applyWay = (plan: OddsPlan) => {
-    setValues(plan.values);
-    setExtras(plan.extras);
-    setFlexible(plan.flexible);
-    setMaxCut(plan.maxCut);
-  };
 
   const scrollTo = (id: string) => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -371,28 +349,44 @@ export default function App() {
     return place;
   };
 
-  const verdict = successVerdict(planRun.successRate);
-  // What the stress test does to the answer.
-  const lostMonths = lastsUnstressed === null ? 0 : Math.max(0, lastsUnstressed - planLasts.most);
-  const stressCost = lostMonths > 0
-    ? `It cuts how long your money lasts from ${formatLasts(lastsUnstressed ?? 0, years)} to ${formatSpan(planLasts.most)}.`
-    : isFullHorizon(planLasts.most, years) ? "Your money lasts all the same." : "";
+  const summary = describeOutlook(planRun.successRate, years, age, scenario);
+  const selectView = (next: View, focusId?: string) => {
+    flushSync(() => setView(next));
+    if (focusId) scrollTo(focusId)?.focus({ preventScroll: true });
+    else window.scrollTo({ top: 0 });
+  };
+  const basisPicker = (
+    <Segmented className="segmented-basis" label="Show amounts in" value={basis} onChange={setBasis} options={basisOptions} />
+  );
 
   return (
     <>
       <header className="app-header">
         <div className="header-inner">
-          <a className="brand" href="#main" aria-label="Longview, portfolio longevity simulator">
-            <img src={import.meta.env.BASE_URL + "favicon.svg"} alt="" width="30" height="30" />
-            <span>Longview</span>
-          </a>
-          <h1 className="tagline">Portfolio longevity simulator</h1>
+          <button type="button" className="brand" onClick={() => selectView("Overview")} aria-label="Longview, portfolio longevity simulator">
+            <img src={import.meta.env.BASE_URL + "favicon.svg"} alt="" width="34" height="34" />
+            Longview
+          </button>
+          <nav aria-label="Plan views">
+            {views.map(({ label, Icon }) => (
+              <button key={label} type="button" aria-current={view === label ? "page" : undefined} onClick={() => selectView(label)}>
+                <Icon size={17} aria-hidden="true" />{label}
+                {label === "Compare" && compared.length > 0 && <span className="compare-count">{compared.length}</span>}
+              </button>
+            ))}
+          </nav>
           <div className="header-actions">
             <button type="button" className="btn btn-ghost" onClick={event => setGuide({ tab: "glossary", opener: event.currentTarget })} aria-label="Open the plain-English guide">
-              <BookOpen size={16} aria-hidden="true" />
+              <BookOpen size={18} aria-hidden="true" />
               <span className="btn-label">Guide</span>
             </button>
+            <button type="button" className="btn btn-outline" onClick={handleCopyLink} title="Copy a link to this exact scenario">
+              {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
+              <span className="btn-label">{copied ? "Link copied" : "Share"}</span>
+            </button>
+            <span className="sr-only" aria-live="polite">{copied ? "Link copied to clipboard" : ""}</span>
             <SavedPlans
+              toggleRef={plansButton}
               storage={storage}
               plans={plans}
               onPlansChange={setPlans}
@@ -400,14 +394,9 @@ export default function App() {
               onOpen={applySettings}
               compared={compared}
               onCompare={toggleCompared}
-              onShowComparison={() => scrollTo("plan-comparison")?.focus({ preventScroll: true })}
+              onShowComparison={() => selectView("Compare", "plan-comparison-title")}
               onCheck={startCheck}
             />
-            <button type="button" className="btn btn-outline" onClick={handleCopyLink} title="Copy a link to this exact scenario">
-              {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
-              <span className="btn-label">{copied ? "Link copied" : "Share"}</span>
-            </button>
-            <span className="sr-only" aria-live="polite">{copied ? "Link copied to clipboard" : ""}</span>
           </div>
         </div>
       </header>
@@ -415,32 +404,166 @@ export default function App() {
       <main id="main" className="workspace">
         {handoff && <HandoffNote handoff={handoff} onDismiss={() => setHandoff(null)} />}
 
-        <div className="layout">
-          <div className="answer" id="results">
-            <Outlook
-              outcome={outcome}
-              spend={spend}
-              horizonYears={years}
-              age={age}
-              couple={lifetime?.couple ?? false}
-              basis={basis}
-              scenario={activeScenario}
+        <Outlook
+          plan={settings}
+          outcome={outcome}
+          summary={summary}
+          incomeAfter={incomeAfter}
+          paths={planRun.paths}
+          onTry={trySpending}
+          onUndo={trial ? undo : null}
+          onShowWays={() => selectView("Overview", "ways")}
+        />
+
+        <div hidden={view !== "Overview"}>
+          {checked && (
+            <TrackCheck
+              key={`${checked.id}-${checked.savedAt}`}
+              plan={checked}
+              current={settings}
+              onOpen={applySettings}
+              onClose={() => setCheckedId(null)}
+            />
+          )}
+
+          <div className="layout">
+            <Inputs
+              values={values}
               flexible={flexible}
-              incomeAfter={incomeAfter}
-              paths={SIMULATION_PATHS}
-              onShowWays={verdict.tone === "good" ? null : () => scrollTo("ways")}
+              maxCut={maxCut}
+              extras={extras}
+              ages={ages}
+              over={lastMove?.over ?? []}
+              onExtrasChange={extras => dispatch({ type: "edit", patch: { extras } })}
+              onAgesChange={changeAges}
+              onFlexibleChange={flexible => dispatch({ type: "edit", patch: { flexible } })}
+              onMaxCutChange={maxCut => dispatch({ type: "edit", patch: { maxCut } })}
+              onChange={(key, value) => dispatch({ type: "edit", patch: { values: { [key]: value } } })}
+              onReset={handleReset}
+              models={<MarketModels plan={settings} draws={draws} onChange={model => dispatch({ type: "edit", patch: { model } })} />}
+              shortcuts={
+                <SpendingShortcuts
+                  values={values}
+                  benchmarks={benchmarks}
+                  successSpend={successSpend}
+                  odds={shortcutOdds}
+                  paths={SIMULATION_PATHS}
+                  scenario={activeScenario}
+                  flexible={flexible}
+                  extras={extras}
+                  age={age}
+                  onChange={trySpending}
+                />
+              }
             />
 
-            {checked && (
-              <TrackCheck
-                key={`${checked.id}-${checked.savedAt}`}
-                plan={checked}
-                current={settings}
-                onOpen={applySettings}
-                onClose={() => setCheckedId(null)}
-              />
-            )}
+            <div className="results">
+              <section className="card chart-card" aria-labelledby="projection-title">
+                <div className="chart-top">
+                  <h2 id="projection-title">Savings over time</h2>
+                  {basisPicker}
+                </div>
+                <div className="legend">
+                  <span><i className="median-key" />Median balance</span>
+                  <span><i className="range-key" />Middle 80% of simulations</span>
+                </div>
+                <BalanceChart band={planBands[basis]} odds={planOdds} basis={basis} age={age} event={firstChartEvent(extras, years)} />
+                <StressTests
+                  plan={settings}
+                  draws={draws}
+                  guardrails={guardrails}
+                  successRate={planRun.successRate}
+                  lasts={planLasts.most}
+                  summary={summary}
+                  onSelect={scenario => dispatch({ type: "edit", patch: { scenario } })}
+                  onRedraw={() => dispatch({ type: "edit", patch: { seed: randomSeed() } })}
+                />
+              </section>
 
+              <section className="card coverage">
+                <h2>How long could savings last?</h2>
+                <p>
+                  In about 9 out of 10 simulations, savings cover{" "}
+                  <b>{isFullHorizon(planLasts.most, years) ? `all ${years} years` : formatSpan(planLasts.most)}</b>
+                  {age !== null && planLasts.most >= 12 && `, to age ${age + Math.floor(planLasts.most / 12)}`}.
+                </p>
+                {cuts && <p>Guardrails trim spending in {formatSuccess(cuts.trimmed)} of simulations, with cuts limited to {maxCut}%.</p>}
+              </section>
+
+              <Ways
+                plan={tryingWay?.before ?? settings}
+                fallsShort={tryingWay !== null || !summary.reached}
+                draws={draws}
+                trying={tryingWay?.way ?? null}
+                onTry={(way, plan) => dispatch({ type: "way", way, plan })}
+                onUndo={undo}
+              />
+
+              <section className="card folds" aria-label="More about your plan">
+                <Fold title="Withdrawal rate" summary={`${formatRate(benchmarks.initialWithdrawalRate)} a year`}>
+                  <WithdrawalRate
+                    values={values}
+                    benchmarks={benchmarks}
+                    successRate={planRun.successRate}
+                    scenario={activeScenario}
+                    flexible={flexible}
+                    extras={extras}
+                    age={age}
+                  />
+                </Fold>
+                {lower && (
+                  <Fold title="If markets earn less" summary={`${formatTargetRate(lower.successRate)} success`}>
+                    <p className="more-text">
+                      At {lower.rate.toFixed(1)}% a year instead of {(lower.rate + lower.points).toFixed(1)}%, the chance your money lasts{" "}
+                      {age === null ? `all ${years} years` : `until you’re ${age + years}`} is <b>{formatTargetRate(lower.successRate)}</b>, and in about 9 of 10 of
+                      those markets it lasts {lastsUntil(lower.lasts, years, age)}.
+                    </p>
+                  </Fold>
+                )}
+                <Fold title="The odds in detail" summary={`Half last ${lastsUntil(planLasts.half, years, age)}`}>
+                  <ResultDetails
+                    horizonYears={years}
+                    age={age}
+                    basis={basis}
+                    spend={spend}
+                    lasts={planLasts}
+                    steady={projection}
+                    stressed={scenario !== "steady"}
+                    guardrails={guardrails && cuts ? { maxCut: guardrails.maxCut, ...cuts } : null}
+                    extras={describeExtras(extras, age)}
+                    changesLater={extras.change !== null}
+                  />
+                </Fold>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        {view === "Compare" && (
+          <div className="results">
+            <section className="card compare-intro">
+              <h2>Compare saved plans</h2>
+              {!storage ? (
+                <p>Browser storage is blocked. You can still compare spending rules below.</p>
+              ) : plans.length === 0 ? (
+                <button type="button" className="btn btn-outline" onClick={() => plansButton.current?.click()}>Save a plan to compare</button>
+              ) : (
+                <>
+                  <p>Choose up to {MAX_COMPARED} plans to compare with the plan on screen.</p>
+                  <div className="filters">
+                    {plans.map(plan => {
+                      const selected = compared.includes(plan);
+                      return (
+                        <button type="button" key={plan.id} aria-pressed={selected} disabled={!selected && compared.length >= MAX_COMPARED}
+                          onClick={() => toggleCompared(plan.id)}>
+                          {selected && <Check size={16} aria-hidden="true" />}{plan.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </section>
             {compared.length > 0 && (
               <PlanComparison
                 current={settings}
@@ -452,137 +575,40 @@ export default function App() {
                 onRemove={toggleCompared}
               />
             )}
-          </div>
-
-          <Inputs
-            values={values}
-            flexible={flexible}
-            maxCut={maxCut}
-            extras={extras}
-            ages={ages}
-            over={lastMove?.over ?? []}
-            onExtrasChange={setExtras}
-            onAgesChange={changeAges}
-            onFlexibleChange={setFlexible}
-            onMaxCutChange={setMaxCut}
-            onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))}
-            onReset={handleReset}
-            models={<MarketModels plan={settings} draws={draws} onChange={setModel} />}
-            shortcuts={
-              <SpendingShortcuts
-                values={values}
-                benchmarks={benchmarks}
-                successSpend={successSpend}
-                odds={shortcutOdds}
-                paths={SIMULATION_PATHS}
-                scenario={activeScenario}
-                flexible={flexible}
-                extras={extras}
-                age={age}
-                onChange={next => setValues(current => ({ ...current, spend: next }))}
-              />
-            }
-          />
-
-          <div className="results">
-            <section className="card chart-card" aria-labelledby="projection-title">
-              <div className="card-head">
-                <div>
-                  <h2 id="projection-title">Your savings over time</h2>
-                  <p className="card-sub">The shaded area holds 8 of 10 simulated markets.</p>
-                </div>
-                <Segmented className="segmented-basis" label="Show amounts in" value={basis} onChange={setBasis} options={basisOptions} />
-              </div>
-              <div className="stress">
-                <span className="stress-label" id="stress-caption">Stress test</span>
-                <Segmented className="segmented-scenario" labelledBy="stress-caption" value={scenario} onChange={setScenario} options={scenarioOptions} />
-              </div>
-              {scenario !== "steady" && (
-                <p className="scenario-note">
-                  <Info size={15} aria-hidden="true" />
-                  <span><b>{activeScenario.label}.</b> {activeScenario.summary} {stressCost}</span>
-                </p>
-              )}
-              <BalanceChart band={planBands[basis]} odds={planOdds} lasts={planLasts.most} basis={basis} age={age} />
-              <div className="chart-foot">
-                <span>
-                  {SIMULATION_PATHS.toLocaleString("en-US")} simulated markets · {volatility.toFixed(1)}% volatility{modelDefinition(model).caption && ` · ${modelDefinition(model).caption}`}
-                </span>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setSeed(randomSeed())} title={`Simulate ${SIMULATION_PATHS.toLocaleString("en-US")} new random markets`}>
-                  <Dices size={14} aria-hidden="true" />
-                  New draw
-                </button>
-              </div>
-            </section>
-
-            <Ways
-              plan={trying ? trying.before : settings}
-              fallsShort={trying !== null || verdict.tone !== "good"}
-              draws={draws}
-              trying={trying && trying.key}
-              onTry={(key, after) => {
-                setTried({ key, before: trying ? trying.before : settings, after, seed });
-                applyWay(after);
-              }}
-              onUndo={() => trying && applyWay(trying.before)}
-            />
-
-            <section className="card folds" aria-label="More about your plan">
-              <Fold title="Compare with the 4% and 3% rules" summary={`${formatSuccess(ruleRuns.rule4.successRate)} and ${formatSuccess(ruleRuns.rule3.successRate)} success`}>
-                <Comparison rows={strategies} horizonYears={years} age={age} basis={basis} guardrails={guardrails} />
-              </Fold>
-              <Fold title="Withdrawal rate" summary={`${formatRate(benchmarks.initialWithdrawalRate)} a year`}>
-                <WithdrawalRate
-                  values={values}
-                  benchmarks={benchmarks}
-                  successRate={planRun.successRate}
-                  scenario={activeScenario}
-                  flexible={flexible}
-                  extras={extras}
-                  age={age}
-                />
-              </Fold>
-              {lower && (
-                <Fold title="If markets earn less" summary={`${formatSuccess(lower.successRate)} success`}>
-                  <p className="more-text">
-                    At {lower.rate.toFixed(1)}% a year instead of {(lower.rate + lower.points).toFixed(1)}%, the chance your money lasts{" "}
-                    {age === null ? `all ${years} years` : `until you’re ${age + years}`} is <b>{formatSuccess(lower.successRate)}</b>, and in 9 of 10 of
-                    those markets it lasts {lastsUntil(lower.lasts, years, age)}. If that’s a lot worse, leave yourself some room: spend a little less, or plan on a lower return.
-                  </p>
-                </Fold>
-              )}
-              <Fold title="The odds in detail" summary={`Half last ${lastsUntil(planLasts.half, years, age)}`}>
-                <ResultDetails
-                  horizonYears={years}
-                  age={age}
-                  basis={basis}
-                  spend={spend}
-                  lasts={planLasts}
-                  steady={projection}
-                  stressed={scenario !== "steady"}
-                  guardrails={guardrails && cuts ? { maxCut: guardrails.maxCut, ...cuts } : null}
-                  extras={describeExtras(extras, age)}
-                  changesLater={extras.change !== null}
-                />
-              </Fold>
-              <Fold title="Year by year" summary="Table">
-                <div className="table-head">
-                  <p className="more-text">
-                    With the same return every year{scenario !== "steady" && " after the stress test"}, so these balances differ from the chart’s typical line. The chance it lasts
-                    comes from the simulated markets. In {basis === "real" ? "today’s" : "future"} dollars.
-                  </p>
-                  <button type="button" className="btn btn-outline btn-sm" onClick={handleDownloadCsv}>
-                    <Download size={14} aria-hidden="true" />
-                    Export CSV
-                  </button>
-                </div>
-                <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} odds={planOdds} basis={basis} age={age} />
-              </Fold>
+            <section className="card rule-table">
+              <h2>Compare spending rules</h2>
+              <Comparison rows={strategies} horizonYears={years} age={age} basis={basis} guardrails={guardrails} />
             </section>
           </div>
-        </div>
+        )}
 
-        <ResultBar successRate={planRun.successRate} lasts={planLasts.most} horizonYears={years} age={age} answerId="outlook-title" onShowAnswer={() => scrollTo("results")} />
+        {view === "Year by year" && (
+          <section className="card rule-table">
+            <div className="chart-top">
+              <h2>Year by year</h2>
+              {basisPicker}
+            </div>
+            <div className="table-head">
+              <p className="more-text">
+                These balances assume the same return every year{scenario !== "steady" && " after the stress test"}.
+                The Overview chart shows the median across simulations. Only the “Chance it lasts” column here uses those simulations.
+                Amounts are in {basis === "real" ? "today’s" : "future"} dollars.
+              </p>
+              <button type="button" className="btn btn-outline btn-sm" onClick={handleDownloadCsv}>
+                <Download size={16} aria-hidden="true" />Export CSV
+              </button>
+            </div>
+            <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} odds={planOdds} basis={basis} age={age} />
+          </section>
+        )}
+
+        <ResultBar
+          summary={summary}
+          onShowAnswer={() => {
+            scrollTo("results");
+            document.getElementById("outlook-title")?.focus({ preventScroll: true });
+          }}
+        />
 
         <footer className="app-footer">
           <p>Educational model, not financial or tax advice. Taxes are one overall rate you set, not brackets or account types.</p>

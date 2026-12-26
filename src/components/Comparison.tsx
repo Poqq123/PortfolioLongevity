@@ -1,5 +1,5 @@
 import { currency, shortMoney, type Basis, type FirstWithdrawal, type Guardrails } from "../lib/projection";
-import { formatRate, formatSuccess, lastsUntil, successVerdict } from "../lib/format";
+import { formatRate, formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
 import { toneIcon } from "./toneIcon";
 
 export interface StrategyRow {
@@ -34,11 +34,11 @@ export function Comparison({ rows, horizonYears, age, basis, guardrails }: Props
         {guardrails
           ? `The same markets, years and guardrails (cuts of up to ${guardrails.maxCut}%). Only the starting spending changes.`
           : "The same markets and years. Only the spending changes."}{" "}
-        Lasts is how long the money holds out in at least 9 of 10 simulated markets, success is the share that last all {horizonYears} years,
-        and typically left is what the middle market ends with, in {basis === "real" ? "today’s" : "future"} dollars.
+        “Lasts” shows the duration in about 9 of 10 simulations. Success is the share that fund all {horizonYears} years.
+        The median is the middle ending balance in {basis === "real" ? "today’s" : "future"} dollars.
         {rows.some(row => row.withdrawal && row.withdrawal.year > 1) && " Withdrawal rates are for the first year each one draws on your savings."}
       </p>
-      <div className="compare-wrap">
+      <div className="compare-wrap" tabIndex={0} role="region" aria-label="Spending rules (scrollable)">
         <table className="compare-table">
           <thead>
             <tr>
@@ -51,14 +51,14 @@ export function Comparison({ rows, horizonYears, age, basis, guardrails }: Props
                 <span className="label-narrow">Success</span>
               </th>
               <th scope="col">
-                <span className="label-wide">Typically left</span>
+                <span className="label-wide">Median left</span>
                 <span className="label-narrow">Left</span>
               </th>
             </tr>
           </thead>
           <tbody>
             {rows.map(row => {
-              const { tone } = successVerdict(row.successRate);
+              const { tone } = targetVerdict(row.successRate);
               const Icon = toneIcon[tone];
               const monthly = currency(Math.round(row.monthlySpend));
               const rate = formatRate(row.withdrawal?.rate ?? 0);
@@ -89,7 +89,7 @@ export function Comparison({ rows, horizonYears, age, basis, guardrails }: Props
                       <span className="success-meter" aria-hidden="true">
                         <span className="success-fill" style={{ width: `${row.successRate * 100}%` }} />
                       </span>
-                      {formatSuccess(row.successRate)}
+                      {formatTargetRate(row.successRate)}
                     </span>
                   </td>
                   <td className="ending" title={currency(row.endingBalance)}>{shortMoney(row.endingBalance)}</td>

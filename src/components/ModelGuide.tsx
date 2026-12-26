@@ -88,7 +88,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
             <dl className="guide-list">
               <dt>How long your money lasts</dt>
               <dd>
-                The sentence at the top is how long your savings last in at least <b>9 of every 10</b> simulated markets, so it leaves room for bad years. “And beyond” means they outlast the years you’re planning for. <b>The odds in detail</b> adds how long they last in 3 of 4 and in half of the markets, and how the same plan does with <b>steady returns</b>, where every year earns exactly your market return. Real markets swing, so that one usually looks better than you should count on.
+                The percentage at the top shows how often savings cover every month of the plan. The line underneath gives the exact count out of 1,000 simulations. The end age is your age at the end of the last year. Without an age, the result shows years. In <b>Overview</b>, look below the chart for how long savings last in about 9 of 10 simulations. Open <b>The odds in detail</b> for the duration in 3 of 4 and in half of the simulations.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
@@ -100,7 +100,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Monthly spending</dt>
               <dd>
-                What you spend each month. It stays fixed through year 1, then rises with inflation every year so your lifestyle keeps the same buying power. With guardrails on, it can also be cut or raised, as described below.
+                In <b>Overview</b>, type the exact monthly amount, move the slider, or use the minus and plus buttons for $100 steps. On a phone, select <b>Edit plan</b> to see the other fields. Under <b>Spending rule</b>, Fixed raises the amount with inflation each year. Guardrails can also adjust spending in response to markets. The shortcuts use the selected rule.
               </dd>
               <dt>Standard 4% rule</dt>
               <dd>
@@ -118,9 +118,9 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon if returns arrive steadily. <b>Keep buying power</b> spends only the after-inflation gains, so with steady returns your starting portfolio never shrinks in real terms. With a stress test on, both are worked out for it, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way. Both follow one fixed path through the markets, so when returns swing they run out far more often. Each shortcut shows its success rate in the simulated markets. With guardrails on, every shortcut is worked out with them.
               </dd>
-              <dt>Most you can spend (90% success)</dt>
+              <dt>Spending at 90% success</dt>
               <dd>
-                The highest monthly budget that lasts your whole horizon in at least <b>9 of every 10</b> simulated markets. It allows for good and bad years, so it usually sits well below max sustainable, and it shifts a little with each <b>New draw</b>.
+                The target is the highest starting monthly amount the model finds that covers the full plan in at least 900 of 1,000 simulations. Use <b>Try</b> to test the change and <b>Undo</b> to go back. Editing the plan, changing tests or drawing new markets clears the trial. A saved plan only changes when you explicitly replace it.
               </dd>
               <dt>Ways to reach 90%</dt>
               <dd>
@@ -136,11 +136,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Checking if you’re on track</dt>
               <dd>
-                Save a plan, and about once a year open <b>Plans</b> and pick <b>Am I on track?</b> Enter what you have today. The page shows what the plan expected by now, and how likely your money is to last <b>from here</b>, with today’s savings and spending. <b>On track</b> means your savings are in the middle half of the simulated markets for this point; above that is ahead, and below is behind. Being on track isn’t the same as being safe, so look at the success rate too. Income and costs that rise with inflation are raised by your plan’s inflation. <b>Continue from today</b> makes what’s left your new plan.
+                Save a plan, and about once a year open <b>Saved plans</b> and pick <b>Am I on track?</b> Enter what you have today. The page shows what the plan expected by now, and how likely your money is to last <b>from here</b>, with today’s savings and spending. <b>On track</b> means your savings are in the middle half of the simulated markets for this point; above that is ahead, and below is behind. Being on track isn’t the same as being safe, so look at the success rate too. Income and costs that rise with inflation are raised by your plan’s inflation. <b>Continue from today</b> makes what’s left your new plan.
               </dd>
               <dt>Comparing saved plans</dt>
               <dd>
-                Save a plan under <b>Plans</b>, then use the columns button beside it to see it <b>side by side</b> with what’s on screen. Up to three saved plans fit. They all face the same simulated markets, or the same random draws if their market models differ, so what differs comes from the plans and not from luck. It can shift a saved plan’s odds slightly from what it showed on its own markets.
+                Open <b>Saved plans</b> to save the current settings in this browser. In <b>Compare</b>, select up to three names to see them alongside the current plan. All columns use the same draws, so a saved plan’s numbers may differ slightly from its original draw. The table below compares the current plan with the 3% and 4% rules.
               </dd>
               <dt>Annual fee</dt>
               <dd>
@@ -172,11 +172,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Sequence-of-returns risk (stress tests)</dt>
               <dd>
-                Even if markets average 8% a year over the long run, a crash in <b>years 1–2</b> hurts far more than one later on. Selling while prices are down permanently reduces the shares left to recover.
+                Below the chart, choose a test to see how a difficult start affects the whole plan. Each test uses the same random draws for the years outside its fixed scenario. <b>Base plan</b> removes the stress test. <b>New draw</b> changes the random markets for every test together.
               </dd>
               <dt>Volatility, success rate and the chart</dt>
               <dd>
-                Real markets don’t return the same amount every year. <b>Volatility</b> is how far yearly returns typically swing from the average. The simulator replays your plan through <b>1,000 random markets</b> with that volatility. The <b>success rate</b> is the share of them in which the money lasts your whole horizon. The badge at the top of your results reads <b>low risk</b> at 90% or more, <b>some risk</b> at 75–89% and <b>high risk</b> below 75%. On the chart, the line is the <b>typical</b> market: half do better and half do worse. The shaded area holds 8 of 10 markets each year, between a <b>good</b> one that only 1 in 10 beats and a <b>poor</b> one that 9 in 10 beat. When the good end climbs far above the line, it’s cut off so the line stays readable; point at the chart to see every amount. Use <b>New draw</b> to try a different set of random markets.
+                <b>Volatility</b> measures how much annual returns vary. The chart shows the median balance each year, with the middle 80% of simulations shaded. If the upper edge runs off the chart, a note appears below it. Point, tap or use the arrow keys on the chart to see the full amounts. The marker identifies the first upcoming change to income, costs or spending. An income starting in year 3 begins after two full years, at age 67 if you start at 65.
               </dd>
             </dl>
           ) : (
@@ -187,7 +187,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Three projections in the yearly table</dt>
               <dd>
-                The simulator runs three monthly cash-flow projections with the same return, inflation and stress test: <b>your plan</b>, the <b>4% rule</b> (<code>0.04 × portfolio ÷ 12</code> in year 1) and the <b>3% rule</b> (<code>0.03 × portfolio ÷ 12</code> in year 1). Income adds to what the rules spend, as described below.
+                <b>Year by year</b> shows your plan and the 4% and 3% spending rules. All three projections use your chosen return and inflation each year after any initial stress test. These balances can differ from the simulated median in <b>Overview</b>. Only <b>Chance it lasts</b> uses the simulations. Choose today’s or future dollars and select <b>Export CSV</b> to download the table.
               </dd>
               <dt>Annual fee</dt>
               <dd>
@@ -211,7 +211,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Counting longevity</dt>
               <dd>
-                Longevity counts the months in which your full withdrawal is covered. When the balance can no longer cover a month, the simulator pays out what’s left and marks that year and month as the point the money runs out. The headline is the longest that at least 90% of the simulated paths last, judged on the rounded percentage like the risk badge. The <b>chance it lasts</b> in the yearly table is the share of paths still funded at the end of each year.
+                The success rate counts paths that fund every month. A plan with 899 of 1,000 successful paths shows 89.9%, just below the 90% spending target. The duration in <b>about 9 of 10</b> simulations counts fully funded months using the rounded percentage, so it can cover the whole period even just below the target. The <b>Chance it lasts</b> column shows how many paths still cover all spending through each year.
               </dd>
               <dt>Simulated markets: Market return is the compound (geometric) average</dt>
               <dd>

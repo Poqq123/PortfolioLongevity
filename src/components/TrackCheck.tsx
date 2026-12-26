@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
-import { formatSuccess, lastsUntil, successVerdict } from "../lib/format";
+import { formatSuccess, formatTargetRate, lastsUntil, targetVerdict } from "../lib/format";
 import { clampWhole } from "../lib/extras";
 import { compactMoney, currency, inputConfig, scenarios } from "../lib/projection";
 import { drawNormals } from "../lib/simulation";
@@ -177,7 +177,7 @@ interface ResultProps {
 }
 
 function Result({ settings, balance, spend, track: { expected, before, now }, left }: ResultProps) {
-  const { tone, label } = successVerdict(now.successRate);
+  const { tone, label } = targetVerdict(now.successRate);
   const Icon = toneIcon[tone];
   const age = left.ages?.you ?? null;
   const room = now.successSpend - spend;
@@ -189,7 +189,7 @@ function Result({ settings, balance, spend, track: { expected, before, now }, le
         <span>
           <b>{expected ? headlines[expected.position] : "Just started"}</b>
           {" · "}
-          {formatSuccess(now.successRate)} success from here · {label}
+          {formatTargetRate(now.successRate)} success from here · {label}
         </span>
       </p>
       <dl className="track-figures">
@@ -209,7 +209,7 @@ function Result({ settings, balance, spend, track: { expected, before, now }, le
           <dd>
             <b>{age === null ? lastsUntil(now.lasts, left.values.years, age) : capitalizeTo(lastsUntil(now.lasts, left.values.years, age))}</b>
             <span>
-              In 9 of 10 markets, with {left.values.years} {left.values.years === 1 ? "year" : "years"} to go. The success rate was {formatSuccess(before)} at the start.
+              In about 9 of 10 markets, with {left.values.years} {left.values.years === 1 ? "year" : "years"} to go. The success rate was {formatTargetRate(before)} at the start.
             </span>
           </dd>
         </div>
@@ -252,7 +252,7 @@ function GoOn({ left, current, before, onOpen, onUndo }: GoOnProps) {
     <div className="track-go">
       {onScreen ? (
         <p>
-          Today’s plan is on screen. Save it under <b>Plans</b> to check against it next year.{" "}
+          Today’s plan is on screen. Save it under <b>Saved plans</b> to check against it next year.{" "}
           {before && <button type="button" className="link-btn" onClick={onUndo}>Undo</button>}
         </p>
       ) : (

@@ -1,4 +1,4 @@
-import { formatSuccess } from "../lib/format";
+import { formatTargetRate } from "../lib/format";
 import { currency, otherCosts, type Basis, type YearPoint } from "../lib/projection";
 
 interface Props {
@@ -70,7 +70,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis, age }: Pr
                   {row.year === 0 ? "—" : row.withdrawn[basis] < 0 ? `+${currency(-row.withdrawn[basis])} invested` : currency(row.withdrawn[basis])}
                 </td>
                 <td className="own col-balance">{currency(row.balance[basis])}</td>
-                <td>{row.year === 0 ? "—" : formatSuccess(odds[row.year] ?? 0)}</td>
+                <td>{row.year === 0 ? "—" : formatTargetRate(odds[row.year] ?? 0)}</td>
                 <td>{currency(rule4Rows[index]?.balance[basis] ?? 0)}</td>
                 <td>{currency(rule3Rows[index]?.balance[basis] ?? 0)}</td>
               </tr>

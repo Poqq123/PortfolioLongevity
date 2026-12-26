@@ -1,7 +1,8 @@
 import { ArrowRight, Check } from "lucide-react";
-import { currency, inputConfig, shortcutSpends, type Assumptions, type Benchmarks, type FirstWithdrawal, type ScenarioDefinition } from "../lib/projection";
+import { currency, shortcutSpends, type Assumptions, type Benchmarks, type FirstWithdrawal, type ScenarioDefinition } from "../lib/projection";
 import { hasCashFlow, type Extras } from "../lib/extras";
-import { formatSuccess, successVerdict } from "../lib/format";
+import { spendLimitNote } from "../lib/outlook";
+import { formatTargetRate, targetVerdict } from "../lib/format";
 
 interface Props {
   values: Assumptions;
@@ -93,7 +94,6 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, odds, path
         : `The highest ${budget} that lasts all ${values.years} years under steady returns${withGuardrails}.`
     }
   ];
-  const spendInput = inputConfig("spend");
 
   return (
     <div>
@@ -102,12 +102,7 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, odds, path
       <ul className="target-list" aria-label="Monthly amounts to choose from">
         {targets.map(target => {
           // A shortcut outside the spend range is switched off rather than quietly clamped.
-          const outOfRange = target.value < spendInput.min
-            ? `Below the ${spendInput.low}/mo minimum`
-            : target.value > spendInput.max
-              ? `Above the ${spendInput.high}/mo maximum`
-              : null;
-          const blocked = target.unavailable ?? outOfRange;
+          const blocked = target.unavailable ?? spendLimitNote(target.value);
           const isCurrent = blocked === null && values.spend === target.value;
           // Each shortcut's odds in the same simulated markets, so the steady-return limits can't pass for safe.
           const rate = blocked === null ? odds.get(target.value) ?? null : null;
@@ -130,7 +125,7 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, odds, path
                     <small>/mo</small>
                   </span>
                   {rate !== null && (
-                    <span className={`target-odds tone-${successVerdict(rate).tone}`}>{formatSuccess(rate)} success</span>
+                    <span className={`target-odds tone-${targetVerdict(rate).tone}`}>{formatTargetRate(rate)} success</span>
                   )}
                 </span>
                 {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}

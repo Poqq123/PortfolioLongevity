@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { compactMoney, currency, shortMoney, type Basis } from "../lib/projection";
-import { capitalize, formatSuccess } from "../lib/format";
+import { compactMoney, currency, type Basis } from "../lib/projection";
+import { capitalize, formatTargetRate } from "../lib/format";
+import type { ChartEvent } from "../lib/outlook";
 import type { BalanceBand } from "../lib/simulation";
 
 /** Round y-axis steps (1, 1.2, 1.5, 2, 2.5 … × 10ⁿ) giving about five gridlines. */
@@ -29,15 +30,16 @@ function spread(wanted: number[], gap: number, bottom: number) {
 }
 
 const crisp = (value: number) => Math.round(value) + 0.5;
-const TOOLTIP_WIDTH = 196;
+const TOOLTIP_WIDTH = 220;
+const balanceLabel = (amount: number) => compactMoney(amount, amount < 1_000_000 ? 0 : 2);
 /** How far above the typical line the axis goes before the luckiest markets are cut off, so that line stays readable. */
 const HEADROOM = 3;
 
 /** The simulated markets the chart shows, from best to worst. */
 const MARKETS = [
-  { key: "p90", name: "Good" },
-  { key: "p50", name: "Typical" },
-  { key: "p10", name: "Poor" }
+  { key: "p90", name: "90th percentile" },
+  { key: "p50", name: "Median" },
+  { key: "p10", name: "10th percentile" }
 ] as const;
 
 interface Props {
@@ -45,16 +47,16 @@ interface Props {
   band: BalanceBand;
   /** The chance your money lasts to the end of each year, from year 0. */
   odds: readonly number[];
-  /** The longest the money lasts in at least 9 in 10 simulated markets, in months. */
-  lasts: number;
+  event: ChartEvent | null;
   basis: Basis;
   /** How old you are in year 1, or null while the plan goes by years. */
   age: number | null;
 }
 
 /** The savings over time in the simulated markets: a line for the typical one, and a range around it for 8 in 10. */
-export function BalanceChart({ band, odds, lasts, basis, age }: Props) {
+export function BalanceChart({ band, odds, event: milestone, basis, age }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
+  const descriptionId = useId();
   const clipId = "plot-clip-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [width, setWidth] = useState(760);
   const [active, setActive] = useState<number | null>(null);
@@ -62,7 +64,10 @@ export function BalanceChart({ band, odds, lasts, basis, age }: Props) {
   useEffect(() => {
     const element = wrap.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(1, entry.contentRect.width)));
+    const observer = new ResizeObserver(([entry]) => {
+      // Preserve the measured plot while Overview is hidden.
+      if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -72,29 +77,34 @@ export function BalanceChart({ band, odds, lasts, basis, age }: Props) {
   const topTick = ticks[ticks.length - 1] || 1;
 
   const compact = width < 560;
-  const height = compact ? 250 : 290;
-  const left = compact ? 44 : 52;
-  const right = Math.max(left + 40, width - (compact ? 68 : 108));
+  const height = compact ? 228 : 269;
+  const left = Math.max(compact ? 46 : 54, 9 * Math.max(...ticks.map(v => compactMoney(v, 1).length)) + 10);
+  const right = Math.max(left + 40, width - (compact ? 18 : 135));
   const top = 14;
-  const bottom = height - 28;
+  const bottom = height - 36;
   const x = (year: number) => left + (year / Math.max(1, last)) * (right - left);
   const y = (value: number) => bottom - (value / topTick) * (bottom - top);
   const line = (series: number[]) => series.map((value, year) => `${year ? "L" : "M"}${x(year).toFixed(2)},${y(value).toFixed(2)}`).join(" ");
   const area = `${line(band.p90)} ${band.p10.map((value, year) => `L${x(year).toFixed(2)},${y(value).toFixed(2)}`).reverse().join(" ")} Z`;
 
-  const years = yearTicks(last, width < 420 ? 4 : width < 640 ? 6 : 10, age ?? 0);
+  const interior = yearTicks(last, Math.max(2, Math.floor((right - left) / 57)), age ?? 0)
+    .filter(year => x(year) - left >= 70 && right - x(year) >= 44);
+  const years = [0, ...interior, last];
   /** A point on the chart in words. The end of year 8 is "year 8", or with an age the birthday that ends it. */
   const point = (year: number) => (age === null ? `year ${year}` : `age ${age + year}`);
   const index = active === null ? null : Math.min(last, Math.max(0, active));
   const selected = index ?? last;
 
-  const labelled = spread(MARKETS.map(({ key }) => Math.max(top, y(band[key][last]))), 34, bottom - 10);
-  const ends = MARKETS.map(({ key, name }, i) => ({ key, name: compact ? name : `${name} markets`, value: band[key][last], y: labelled[i], cut: band[key][last] > topTick }));
+  const labelled = spread(MARKETS.map(({ key }) => Math.max(top, y(band[key][last]))), 44, bottom - 8);
+  const ends = MARKETS.map(({ key, name }, i) => ({ key, name, value: band[key][last], y: labelled[i], cut: band[key][last] > topTick }));
 
-  // Where the headline's answer falls on the chart, when it's short of the horizon.
-  const lastsAt = lasts / 12 < last ? lasts / 12 : null;
-  const lastsX = x(lastsAt ?? 0);
-  const lastsAnchor = lastsX > right - 70 ? "end" : lastsX < left + 70 ? "start" : "middle";
+  const clipped = band.p90.some(value => value > topTick);
+  const markerX = x(milestone?.offset ?? 0);
+  const leftAligned = markerX <= (left + right) / 2;
+  const when = milestone && (age === null ? `start of year ${milestone.offset + 1}` : point(milestone.offset));
+  const eventLabel = milestone ? `${milestone.labels.join(" · ")} · ${when}` : "";
+  // Keep long and coincident events legible outside the plot instead of truncating names.
+  const inline = !compact && eventLabel.length * 9 < Math.max(right - markerX, markerX - left) - 16;
 
   const pickYear = (clientX: number, target: SVGSVGElement) => {
     const pointer = clientX - target.getBoundingClientRect().left;
@@ -119,12 +129,13 @@ export function BalanceChart({ band, odds, lasts, basis, age }: Props) {
           role="slider"
           tabIndex={0}
           aria-label={`Your savings by ${age === null ? "year" : "age"}, in ${basis === "real" ? "today’s" : "future"} dollars. Use the arrow keys to move between years.`}
+          aria-describedby={descriptionId}
           aria-valuemin={0}
           aria-valuemax={last}
           aria-valuenow={selected}
           aria-valuetext={`${selected === 0 ? "Today" : capitalize(point(selected))}: ${MARKETS
-            .map(({ key, name }) => `${name} markets ${currency(band[key][selected])}`)
-            .join(", ")}${selected > 0 ? `. Your money lasts this long in ${formatSuccess(odds[selected] ?? 0)} of simulated markets` : ""}`}
+            .map(({ key, name }) => `${name} ${currency(band[key][selected])}`)
+            .join(", ")}${selected > 0 ? `. Your money lasts this long in ${formatTargetRate(odds[selected] ?? 0)} of simulated markets` : ""}`}
           onFocus={() => setActive(current => current ?? last)}
           onBlur={() => setActive(null)}
           onPointerDown={event => setActive(pickYear(event.clientX, event.currentTarget))}
@@ -134,6 +145,7 @@ export function BalanceChart({ band, odds, lasts, basis, age }: Props) {
           }}
           onPointerCancel={() => setActive(null)}
           onKeyDown={event => {
+            if (event.key === "Escape") { setActive(null); return; }
             const moves: Record<string, number> = {
               ArrowLeft: selected - 1,
               ArrowDown: selected - 1,
@@ -165,31 +177,37 @@ export function BalanceChart({ band, odds, lasts, basis, age }: Props) {
             </g>
           ))}
           {years.map(year => (
-            <text key={year} className="tick" x={x(year)} y={bottom + 19} textAnchor="middle">
-              {(age ?? 0) + year}
+            <text key={year} className="tick" x={x(year)} y={bottom + 19} textAnchor={year === 0 ? "start" : compact && year === last ? "end" : "middle"}>
+              {year === 0 ? (age === null ? "Today" : `Age ${age}`) : (age ?? 0) + year}
             </text>
           ))}
 
-          <path className="band-area" d={area} clipPath={`url(#${clipId})`} />
+          <g clipPath={`url(#${clipId})`}>
+            <path className="band-area" d={area} />
+            <path className="band-edge" d={line(band.p90)} />
+            <path className="band-edge" d={line(band.p10)} />
+          </g>
           <path className="series-line" d={line(band.p50)} />
-
-          {lastsAt !== null && (
+          {milestone && (
             <g>
-              <line className="depletion-line" x1={crisp(lastsX)} x2={crisp(lastsX)} y1={top + 12} y2={bottom} />
-              <circle className="depletion-dot" cx={lastsX} cy={bottom} r={5} />
-              <text className="depletion-label" x={lastsX} y={top + 4} textAnchor={lastsAnchor}>
-                {age === null ? `9 in 10 last to year ${Math.floor(lastsAt)}` : `9 in 10 last to ${age + Math.floor(lastsAt)}`}
-              </text>
+              <line className="event-line" x1={markerX} x2={markerX} y1={top} y2={bottom} />
+              <circle className="event-dot" cx={markerX} cy={y(band.p50[milestone.offset])} r={5} />
+              {inline && (
+                <text className="event-label" x={markerX + (leftAligned ? 9 : -9)} y={top + 18} textAnchor={leftAligned ? "start" : "end"}>
+                  {eventLabel}
+                </text>
+              )}
             </g>
           )}
 
           {index !== null && <line className="crosshair" x1={crisp(x(index))} x2={crisp(x(index))} y1={top} y2={bottom} />}
           <circle className="series-dot" cx={x(selected)} cy={y(band.p50[selected])} r={index === null ? 4 : 4.5} />
 
-          {ends.map(({ key, name, value, y: labelY, cut }) => (
+          {!compact && ends.map(({ key, name, value, y: labelY, cut }) => (
             <g key={key}>
-              <text className="end-label" x={right + 10} y={labelY}>{cut && "↑ "}{shortMoney(value)}</text>
-              <text className="tick" x={right + 10} y={labelY + 14}>{name}</text>
+              <line className="band-edge" x1={right} y1={Math.max(top, y(value))} x2={right + 12} y2={labelY} />
+              <text className="end-label" x={right + 18} y={labelY}>{cut && "↑ "}{balanceLabel(value)}</text>
+              <text className="tick" x={right + 18} y={labelY + 17}>{name}</text>
             </g>
           ))}
         </svg>
@@ -200,20 +218,31 @@ export function BalanceChart({ band, odds, lasts, basis, age }: Props) {
             <div className="tooltip-rows">
               {MARKETS.map(({ key, name }) => (
                 <div className="tooltip-row" key={key}>
-                  <span>{name} markets</span>
-                  <b>{shortMoney(band[key][index])}</b>
+                  <span>{name}</span>
+                  <b>{balanceLabel(band[key][index])}</b>
                 </div>
               ))}
             </div>
             {index > 0 && (
               <div className="tooltip-foot">
-                Lasts this long in <b>{formatSuccess(odds[index] ?? 0)}</b> of simulated markets
+                Lasts this long in <b>{formatTargetRate(odds[index] ?? 0)}</b> of simulated markets
               </div>
             )}
           </div>
         )}
       </div>
-      <div className="x-caption">{age === null ? "Years from today" : "Your age"}</div>
+      {compact && (
+        <dl className="end-values" aria-label={`At ${point(last)}`}>
+          {ends.map(({ key, name, value, cut }) => (
+            <div key={key}><dt>{name}</dt><dd title={currency(value)}>{cut && "↑ "}{balanceLabel(value)}</dd></div>
+          ))}
+        </dl>
+      )}
+      <div id={descriptionId}>
+        {age === null && <p className="axis-caption">Years from today</p>}
+        {milestone && <p className={inline ? "sr-only" : "event-caption"}>{eventLabel}</p>}
+        {clipped && <p className="clip-note">The upper range extends above the chart. Select a year to see its full value.</p>}
+      </div>
     </div>
   );
 }

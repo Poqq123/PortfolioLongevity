@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Bookmark, Check, Columns2, Trash2, X } from "lucide-react";
 import { describeExtras } from "../lib/extras";
 import { uncapitalize } from "../lib/format";
@@ -26,6 +26,7 @@ import {
 import { yearsSince } from "../lib/track";
 
 interface Props {
+  toggleRef: RefObject<HTMLButtonElement | null>;
   /** This browser's storage, or null when the browser won't let the page keep anything. */
   storage: StorageLike | null;
   /** The plans saved there. */
@@ -73,6 +74,7 @@ function savedWhen(savedAt: number, now: number): string {
 
 /** The header button and panel for saving the plan on screen in this browser, and opening or deleting saved ones. */
 export function SavedPlans({
+  toggleRef,
   storage,
   plans,
   onPlansChange: setPlans,
@@ -93,7 +95,6 @@ export function SavedPlans({
   // What the last action did, with a way to undo it until the panel closes.
   const [status, setStatus] = useState<Status | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -130,7 +131,7 @@ export function SavedPlans({
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [open]);
+  }, [open, toggleRef]);
 
   // Opening selects the suggested name, so typing replaces it and Enter saves it.
   useEffect(() => {
@@ -262,7 +263,7 @@ export function SavedPlans({
         onClick={() => (open ? hide(false) : show())}
       >
         <Bookmark size={16} aria-hidden="true" />
-        <span className="btn-label">Plans</span>
+        <span className="btn-label">Saved plans</span>
         {due && <span className="plans-due"><span className="sr-only">, one is due its yearly check</span></span>}
       </button>
 
