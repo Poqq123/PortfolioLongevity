@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { compactMoney, currency, type Basis } from "../lib/projection";
 import { capitalize, formatTargetRate } from "../lib/format";
 import type { ChartEvent } from "../lib/outlook";
+import { windowBox } from "../lib/scale";
 import type { BalanceBand } from "../lib/simulation";
 
 /** Round y-axis steps (1, 1.2, 1.5, 2, 2.5 … × 10ⁿ) giving about five gridlines. */
@@ -108,7 +109,7 @@ export function BalanceChart({ band, odds, event: milestone, basis, age }: Props
 
   const pickYear = (clientX: number, target: SVGSVGElement) => {
     // The chart can be drawn bigger or smaller than its own units (see lib/scale.ts).
-    const drawn = target.getBoundingClientRect();
+    const drawn = windowBox(target);
     const pointer = (clientX - drawn.left) * (width / (drawn.width || width));
     return Math.min(last, Math.max(0, Math.round(((pointer - left) / (right - left)) * last)));
   };

@@ -59,3 +59,27 @@ export function applySize(size: number): void {
     }
   }
 }
+
+/** The edges of a box, in the window's own pixels. */
+export interface Edges {
+  left: number;
+  right: number;
+  bottom: number;
+  width: number;
+}
+
+/** `box` with its units turned into window pixels, given how wide something is reported to be and how wide it really is. */
+export function toWindow(box: Edges, reported: number, real: number): Edges {
+  const ratio = reported > 0 && real > 0 ? real / reported : 1;
+  return { left: box.left * ratio, right: box.right * ratio, bottom: box.bottom * ratio, width: box.width * ratio };
+}
+
+/**
+ * Where part of the page is in the window, in the pixels the pointer is measured in. On a page drawn bigger or
+ * smaller, Chrome reports that directly but Safari leaves the scaling out. The page always fills the window's width,
+ * so comparing the two shows which one this browser does.
+ */
+export function windowBox(element: Element): Edges {
+  const page = document.getElementById("root");
+  return toWindow(element.getBoundingClientRect(), page?.getBoundingClientRect().width ?? 0, document.documentElement.clientWidth);
+}

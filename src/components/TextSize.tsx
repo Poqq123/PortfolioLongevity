@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { ALargeSmall, Minus, Plus } from "lucide-react";
-import { applySize, loadSize, saveSize, SIZE_KEY, SIZES } from "../lib/scale";
+import { applySize, loadSize, saveSize, SIZE_KEY, SIZES, windowBox } from "../lib/scale";
 import type { StorageLike } from "../lib/storage";
 
 /** As in the stylesheet, which narrows it on a screen without the room. */
@@ -35,8 +35,8 @@ export function TextSize({ storage }: { storage: StorageLike | null }) {
 
   // The panel is placed once, when it opens, and never scales: the slider stays under the pointer while the page changes.
   const place = () => {
-    const from = button.current?.getBoundingClientRect();
-    if (!from || !panel.current) return;
+    if (!button.current || !panel.current) return;
+    const from = windowBox(button.current);
     panel.current.style.top = `${Math.round(from.bottom + 8)}px`;
     // Lined up with the button's right end, unless that would push the other side off a narrow screen.
     const room = document.documentElement.clientWidth;
