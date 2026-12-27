@@ -58,7 +58,7 @@ import {
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
 import { formatRate, formatSuccess, formatTargetRate, lastsUntil } from "./lib/format";
-import { marketsEarningLess, MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
+import { incomeAfterSavings, marketsEarningLess, MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
 import {
   browserStorage,
   defaultSettings,
@@ -260,18 +260,7 @@ export default function App() {
   const { rows } = projection;
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
 
-  // Income keeps arriving after the savings are gone. When they don't last, this is what it covers in the first whole
-  // year without them, of the spending planned for then.
-  const { flow, priceLevel } = markets;
-  const yearAfter = Math.min(Math.floor(planLasts.most / 12) + 2, years);
-  const startPrice = priceLevel[(yearAfter - 1) * 12];
-  const shownPrice = basis === "real" ? startPrice : 1;
-  const incomeAfter = flow && planLasts.most < years * 12 && flow.income[yearAfter - 1] > 0
-    ? {
-        covers: (flow.income[yearAfter - 1] * flow.keeps) / shownPrice,
-        spending: (spend * startPrice * flow.share[yearAfter - 1] + flow.bill[yearAfter - 1]) / shownPrice
-      }
-    : null;
+  const incomeAfter = incomeAfterSavings(settings, markets, planLasts.most, basis);
 
   const outcome: Outcome = {
     lasts: planLasts.most,

@@ -1,6 +1,6 @@
 import { lifetimeOdds, lifetimeYears } from "./ages";
 import { describeBill, describeChange, describeCost, describePay, type MonthlyFlow } from "./extras";
-import { capitalize } from "./format";
+import { capitalize, outlastsAll } from "./format";
 import { MODELS, modelDefinition, type MarketModel } from "./models";
 import { currency, formatInput, scenarios, type Assumptions, type Basis, type Guardrails } from "./projection";
 import {
@@ -127,6 +127,35 @@ export function outcomeOf(plan: OddsPlan, draws: NormalDraws): Outcome {
       ? searchSpendForSuccess(markets, portfolio, SUCCESS_TARGET, guardrails)
       : spendForSuccess(sustainableSpends(markets, portfolio).sort(), SUCCESS_TARGET),
     left: medianLeft(run)
+  };
+}
+
+/** What income pays for once the savings are gone, a month. */
+export interface IncomeAfter {
+  covers: number;
+  spending: number;
+}
+
+/**
+ * Income keeps arriving after the savings are gone. This is what it covers in the first whole year without them, of the
+ * spending planned for then, whether that's before the plan's end or after it. Null when there's none by then, or when
+ * the savings outlast all the years shown.
+ */
+export function incomeAfterSavings(
+  plan: Pick<OddsPlan, "values" | "ages">,
+  { flow, priceLevel }: Pick<SimulatedMarkets, "flow" | "priceLevel">,
+  lasts: number,
+  basis: Basis
+): IncomeAfter | null {
+  const shown = yearsShown(plan);
+  if (!flow || outlastsAll(lasts, shown)) return null;
+  const year = Math.min(Math.floor(lasts / 12) + 2, shown) - 1;
+  if (flow.income[year] <= 0) return null;
+  const price = priceLevel[year * 12];
+  const shownPrice = basis === "real" ? price : 1;
+  return {
+    covers: (flow.income[year] * flow.keeps) / shownPrice,
+    spending: (plan.values.spend * price * flow.share[year] + flow.bill[year]) / shownPrice
   };
 }
 

@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { CalendarDays, CircleHelp, Coins, HeartPulse, Undo2, Wallet } from "lucide-react";
 import { formatLasts, formatSuccess } from "../lib/format";
 import { compactMoney, currency, inputConfig } from "../lib/projection";
-import { yearsShown, type Outcome } from "../lib/outcome";
+import { yearsShown, type IncomeAfter, type Outcome } from "../lib/outcome";
 import type { PlanSettings } from "../lib/storage";
 import { describeDuration, spendLimitNote, type OutlookSummary } from "../lib/outlook";
 import { toneIcon } from "./toneIcon";
@@ -12,7 +12,7 @@ interface Props {
   outcome: Outcome;
   plan: PlanSettings;
   paths: number;
-  incomeAfter: { covers: number; spending: number } | null;
+  incomeAfter: IncomeAfter | null;
   onTry: (spend: number) => void;
   onUndo: (() => void) | null;
   onShowWays: () => void;
@@ -111,7 +111,8 @@ function withLongestWording({ summary, outcome: { successSpend, lifetime }, plan
   return {
     ...rest,
     plan: { ...plan, values: { ...values, spend } },
-    summary: { ...summary, percent: "89.9%", status: "Meets", tone: "warn", reached: false },
+    // The widest there are in the page's fonts: an 8 is wider than a 9, and “Above” than “Meets” or “Below”.
+    summary: { ...summary, percent: "89.8%", status: "Above", tone: "warn", reached: false },
     outcome: {
       successSpend,
       successRate: 0.8888,

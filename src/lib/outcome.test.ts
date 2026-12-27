@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noExtras, type Extras, type Income } from "./extras";
 import { MODELS } from "./models";
-import { differences, marketsEarningLess, marketsFor, modelOutcomes, outcomeOf, withLowerReturns, yearsCovered, yearsShown } from "./outcome";
+import { differences, incomeAfterSavings, marketsEarningLess, marketsFor, modelOutcomes, outcomeOf, withLowerReturns, yearsCovered, yearsShown } from "./outcome";
 import { calculateBenchmarks, project, type ScenarioKey } from "./projection";
 import { drawNormals, lastsOn, runSimulation, simulateMarkets } from "./simulation";
 import { defaultSettings, type OddsPlan } from "./storage";
@@ -140,6 +140,47 @@ describe("how long the money lasts", () => {
     // The draws stop at 80 years, and a plan is always followed to its end.
     expect(years({ you: 30, partner: 25 })).toEqual([80, 80]);
     expect(years({ you: 65, partner: null }, 60)).toEqual([60, 60]);
+  });
+});
+
+describe("what income covers once the savings are gone", () => {
+  /** A 30-year plan's income after savings that last this many years and months. */
+  const after = (extras: Extras, years: number, months = 0, basis: "real" | "nominal" = "real", rest: Partial<OddsPlan> = {}) => {
+    const from = change({}, { extras, ...rest });
+    return incomeAfterSavings(from, marketsFor(from, draws), years * 12 + months, basis);
+  };
+  const rising: Income = { ...pension, rises: true };
+
+  it("is told in the first whole year without them, before the plan's end and after it", () => {
+    for (const [years, months, year] of [[20, 0, 22], [20, 11, 22], [29, 11, 31], [30, 0, 32], [41, 5, 43]]) {
+      // A fixed pension buys less every year, so what it covers tells which year this is.
+      const { covers, spending } = after(withIncome(pension), years, months)!;
+      expect(covers, `${years} years ${months} months`).toBeCloseTo(2_000 / 1.03 ** (year - 1), 6);
+      expect(spending).toBeCloseTo(3_500, 6);
+    }
+  });
+
+  it("counts tax, regular costs and a later change in spending, in either kind of dollars", () => {
+    const extras: Extras = {
+      ...withIncome(rising), tax: 10, change: { percent: -20, from: 25 },
+      bills: [{ name: "Rent", monthly: 500, from: 1, to: null, rises: true }]
+    };
+    const real = after(extras, 35)!;
+    expect(real.covers).toBeCloseTo(1_800, 6);
+    expect(real.spending).toBeCloseTo(3_300, 6);
+    const nominal = after(extras, 35, 0, "nominal")!;
+    expect(nominal.covers).toBeCloseTo(1_800 * 1.03 ** 36, 4);
+    expect(nominal.spending).toBeCloseTo(3_300 * 1.03 ** 36, 4);
+  });
+
+  it("is nothing without income by then, or when the savings outlast every year shown", () => {
+    expect(after(noExtras, 20)).toBeNull();
+    expect(after(withIncome({ ...rising, to: 30 }), 35)).toBeNull();
+    expect(after(withIncome({ ...rising, from: 40 }), 35)).toBeNull();
+    const ages = { you: 65, partner: 60 };
+    expect(after(withIncome(rising), 54, 11, "real", { ages })).not.toBeNull();
+    expect(after(withIncome(rising), 55, 0, "real", { ages })).toBeNull();
+    expect(after(withIncome(rising), 80)).toBeNull();
   });
 });
 

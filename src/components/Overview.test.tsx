@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { formatTargetRate } from "../lib/format";
-import { outcomeOf } from "../lib/outcome";
+import { incomeAfterSavings, marketsFor, outcomeOf } from "../lib/outcome";
 import { describeOutlook, firstChartEvent } from "../lib/outlook";
 import { scenarios } from "../lib/projection";
 import { drawNormals, runSimulation, simulateMarkets } from "../lib/simulation";
@@ -27,13 +27,12 @@ const result = outcomeOf(sample, draws);
 
 /** The card at the top, and the unseen copy that keeps room for its longest wording. */
 function cards(plan: PlanSettings) {
-  const { values: { spend, years }, ages, scenario, extras } = plan;
+  const { values: { years }, ages, scenario, basis } = plan;
   const outcome = plan === sample ? result : outcomeOf(plan, draws);
   const summary = describeOutlook(outcome.successRate, years, ages?.you ?? null, scenario);
-  const [income] = extras.incomes;
   const html = renderToStaticMarkup(
     <Outlook plan={plan} summary={summary} outcome={outcome} paths={draws.paths}
-      incomeAfter={income && !summary.reached ? { covers: income.monthly, spending: spend } : null}
+      incomeAfter={incomeAfterSavings(plan, marketsFor(plan, draws), outcome.lasts, basis)}
       onTry={vi.fn()} onUndo={null} onShowWays={vi.fn()} />
   );
   const [shown, copy, ...more] = html.split('<div aria-hidden="true">');
@@ -65,6 +64,14 @@ describe("overview", () => {
     expect(headline({ ...comfortable, ages: null })).toContain("<b>80+ yrs</b><span>past your 30-year plan</span>");
     // A younger partner doesn't stretch it to an age nobody reaches.
     expect(headline({ ...comfortable, ages: { you: 65, partner: 60 } })).toContain("savings last to age 120 or beyond.");
+  });
+
+  it("tells what income covers after the savings on either side of the target, unless they outlast every year", () => {
+    const at = (spend: number) => headline({ ...sample, values: { ...sample.values, spend } });
+    expect(at(5600)).toContain("If savings run out then, income covers $2,400 of $5,600 in monthly spending.");
+    expect(at(6100)).toContain("If savings run out then, income covers $2,400 of $6,100 in monthly spending.");
+    expect(at(4000)).toContain("savings last to age 120 or beyond.");
+    expect(at(4000)).not.toContain("If savings run out");
   });
 
   it("keeps the same room for every monthly amount, and enough for its longest wording", () => {
