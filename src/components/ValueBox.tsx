@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { TriangleAlert } from "lucide-react";
+import { afterClick } from "../lib/clicks";
 import { parseAmount, type AmountKind } from "../lib/projection";
 import type { BoxNotice } from "./notices";
 
@@ -33,7 +34,9 @@ interface Props {
 export function ValueBox({ value, format, kind, min, max, low, high, clamp, onChange, onClear, onNotice, label, placeholder, describedBy, id }: Props) {
   const [focused, setFocused] = useState(false);
   // What's been typed since the box was entered, or null if nothing has: only passing through it changes nothing.
-  const [draft, setDraft] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ text: string; over: number | null } | null>(null);
+  // Once a slider has moved the amount it was typed over, the slider has the last word.
+  const draft = edit?.over === value ? edit.text : null;
   const cancelEdit = useRef(false);
 
   const commit = () => {
@@ -51,7 +54,7 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       }
     }
     cancelEdit.current = false;
-    setDraft(null);
+    setEdit(null);
     setFocused(false);
   };
 
@@ -77,8 +80,8 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       onMouseDown={event => {
         const field = event.currentTarget;
         if (event.button !== 0 || document.activeElement === field) return;
-        // The click that focuses the field shouldn't leave a caret in it instead of that selection. It can end
-        // anywhere: what was typed in the last field may have moved this one by then.
+        // The click that focuses the field shouldn't leave a caret in it instead of that selection. As it ends, what
+        // was typed in the last field can also change what this one reads.
         window.addEventListener("mouseup", end => {
           end.preventDefault();
           if (document.activeElement === field) field.select();
@@ -86,9 +89,10 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       }}
       onChange={event => {
         onNotice(null);
-        setDraft(event.currentTarget.value);
+        setEdit({ text: event.currentTarget.value, over: value });
       }}
-      onBlur={commit}
+      // What was typed can move the page, such as by adding a row. A click on something else, which ends the edit, goes first.
+      onBlur={() => afterClick(commit)}
       onKeyDown={event => {
         if (event.key === "Enter") event.currentTarget.blur();
         if (event.key === "Escape") {
