@@ -2,12 +2,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { TriangleAlert } from "lucide-react";
 import { parseAmount, type AmountKind } from "../lib/projection";
-
-/** Why a box doesn't show what was typed, and the value it shows instead. */
-export interface BoxNotice {
-  text: string;
-  value: number | null;
-}
+import type { BoxNotice } from "./notices";
 
 interface Props {
   /** Null while an optional box is empty. */
@@ -40,7 +35,6 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
   // What's been typed since the box was entered, or null if nothing has: only passing through it changes nothing.
   const [draft, setDraft] = useState<string | null>(null);
   const cancelEdit = useRef(false);
-  const focusingClick = useRef(false);
 
   const commit = () => {
     if (!cancelEdit.current && draft?.trim() === "" && value !== null) onClear?.();
@@ -77,19 +71,23 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       onFocus={event => {
         // Swap the formatted text for the raw number, then select it so typing replaces it.
         const field = event.currentTarget;
-        onNotice(null);
         flushSync(() => setFocused(true));
         field.select();
       }}
       onMouseDown={event => {
-        focusingClick.current = document.activeElement !== event.currentTarget;
+        const field = event.currentTarget;
+        if (event.button !== 0 || document.activeElement === field) return;
+        // The click that focuses the field shouldn't leave a caret in it instead of that selection. It can end
+        // anywhere: what was typed in the last field may have moved this one by then.
+        window.addEventListener("mouseup", end => {
+          end.preventDefault();
+          if (document.activeElement === field) field.select();
+        }, { once: true });
       }}
-      onMouseUp={event => {
-        // The click that focused the field shouldn't collapse that selection to a caret.
-        if (focusingClick.current) event.preventDefault();
-        focusingClick.current = false;
+      onChange={event => {
+        onNotice(null);
+        setDraft(event.currentTarget.value);
       }}
-      onChange={event => setDraft(event.currentTarget.value)}
       onBlur={commit}
       onKeyDown={event => {
         if (event.key === "Enter") event.currentTarget.blur();

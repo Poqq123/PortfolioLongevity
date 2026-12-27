@@ -17,8 +17,9 @@ import { MIXES, mixOf } from "../lib/mix";
 import { Fold } from "./Fold";
 import { InputRow } from "./InputRow";
 import { MoneyItems, TaxesAndFees } from "./MoreInputs";
+import type { BoxNotice, Notices } from "./notices";
 import { Segmented } from "./Segmented";
-import { FieldNote, ValueBox, type BoxNotice } from "./ValueBox";
+import { FieldNote, ValueBox } from "./ValueBox";
 
 interface Props {
   values: Assumptions;
@@ -29,6 +30,7 @@ interface Props {
   ages: Ages | null;
   /** What was left out of the plan when your age last changed, because it's over by then. */
   over: string[];
+  notices: Notices;
   onExtrasChange: (extras: Extras) => void;
   onAgesChange: (ages: Ages | null) => void;
   onFlexibleChange: (on: boolean) => void;
@@ -61,6 +63,7 @@ export function Inputs({
   extras,
   ages,
   over,
+  notices,
   onExtrasChange,
   onAgesChange,
   onFlexibleChange,
@@ -71,15 +74,12 @@ export function Inputs({
   shortcuts
 }: Props) {
   const [expanded, setExpanded] = useState(false);
-  // Why a box doesn't show what was typed into it, until that input changes or is edited again.
-  const [notice, setNotice] = useState<(BoxNotice & { key: InputKey | keyof Ages }) | null>(null);
-  const noteFor = (key: InputKey | keyof Ages, value: number | null) =>
-    notice?.key === key && notice.value === value ? notice.text : null;
+  const { noteFor, setNotice } = notices;
   const age = ages?.you ?? null;
 
   /** A change made any other way than typing leaves nothing to explain. */
   const change = (key: InputKey, value: number) => {
-    setNotice(null);
+    setNotice(key, null);
     onChange(key, value);
   };
 
@@ -93,12 +93,14 @@ export function Inputs({
 
   const changeAge = (you: number) => {
     onAgesChange({ partner: null, ...ages, you });
+    // The horizon's limits move with your age, so a note about them no longer holds.
+    setNotice("years", null);
     // The horizon a plan starts with is for early retirees, so it can run to 120 for someone who's 60.
     const years = ages || values.years !== defaults.years ? null : sensibleYears(you, values.years);
     if (years === null) return;
     const horizon = clampInput("years", years);
     onChange("years", horizon);
-    setNotice({ key: "years", value: you + horizon, text: `Almost nobody your age lives ${values.years} more years, so this is set to ${you + horizon}.` });
+    setNotice("years", { value: you + horizon, text: `Almost nobody your age lives ${values.years} more years, so this is set to ${you + horizon}.` });
   };
 
   const floorSpend = Math.round(values.spend * (1 - maxCut / 100));
@@ -150,7 +152,7 @@ export function Inputs({
             kind={inputKind(key)}
             clamp={next => clampInput(key, next)}
             onChange={next => onChange(key, next)}
-            onNotice={next => setNotice(next && { key, ...next })}
+            onNotice={next => setNotice(key, next)}
             describedBy={note ? `${key}-note ${key}-hint` : `${key}-hint`}
           />
         }
@@ -189,7 +191,7 @@ export function Inputs({
             kind={inputKind(key)}
             clamp={next => clampInput(key, next)}
             onChange={next => onChange(key, next)}
-            onNotice={next => setNotice(next && { key, ...next })}
+            onNotice={next => setNotice(key, next)}
             label={`${label}, exact value`}
             describedBy={note ? `${key}-note` : undefined}
           />
@@ -205,15 +207,7 @@ export function Inputs({
     <section className={`card inputs-card${expanded ? " expanded" : ""}`} aria-labelledby="inputs-title">
       <div className="inputs-head">
         <h2 id="inputs-title">Your plan</h2>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm reset-plan"
-          onClick={() => {
-            setNotice(null);
-            onReset();
-          }}
-          title="Restore the default inputs"
-        >
+        <button type="button" className="btn btn-ghost btn-sm reset-plan" onClick={onReset} title="Restore the default inputs">
           <RotateCcw size={14} aria-hidden="true" />
           Reset
         </button>
@@ -288,7 +282,7 @@ export function Inputs({
               ? "The plan goes by your age. If you change it, everything stays at the age you planned it for. Clear it to go by years."
               : "Optional. The plan then goes by your age instead of years, and shows the chance your money lasts as long as you live."}
             note={noteFor("you", age) ?? (over.length > 0 ? `Left out, as it’s over by ${age}: ${allOf.format(over)}.` : null)}
-            onNotice={next => setNotice(next && { key: "you", ...next })}
+            onNotice={next => setNotice("you", next)}
             onChange={changeAge}
             onClear={() => onAgesChange(null)}
           />
@@ -301,7 +295,7 @@ export function Inputs({
                 ? "Optional. The money then has to last as long as either of you lives."
                 : "Only counts towards how long the money has to last. Every other age in the plan is yours."}
               note={noteFor("partner", ages.partner)}
-              onNotice={next => setNotice(next && { key: "partner", ...next })}
+              onNotice={next => setNotice("partner", next)}
               onChange={partner => onAgesChange({ ...ages, partner })}
               onClear={() => onAgesChange({ ...ages, partner: null })}
             />
@@ -326,13 +320,13 @@ export function Inputs({
                 kind="years"
                 clamp={next => clampInput("years", next - offset) + offset}
                 onChange={next => onChange("years", next - offset)}
-                onNotice={next => setNotice(next && { key: "years", ...next })}
+                onNotice={next => setNotice("years", next)}
                 describedBy={yearsNote ? "years-note years-hint" : "years-hint"}
               />
             }
           />
           <h3 className="sublabel">Income and costs</h3>
-          <MoneyItems extras={extras} horizonYears={values.years} age={age} onChange={onExtrasChange} />
+          <MoneyItems extras={extras} horizonYears={values.years} age={age} notices={notices} onChange={onExtrasChange} />
         </div>
 
         <div className="presets">
@@ -355,7 +349,7 @@ export function Inputs({
           </Fold>
 
           <Fold title="Taxes and fees" summary={describeRates(extras)}>
-            <TaxesAndFees extras={extras} onChange={onExtrasChange} />
+            <TaxesAndFees extras={extras} notices={notices} onChange={onExtrasChange} />
           </Fold>
 
           {models}

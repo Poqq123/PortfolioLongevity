@@ -17,8 +17,9 @@ import {
   yearsSince,
   type Position
 } from "../lib/track";
+import { useNotices, type BoxNotice } from "./notices";
 import { toneIcon } from "./toneIcon";
-import { FieldNote, ValueBox, type BoxNotice } from "./ValueBox";
+import { FieldNote, ValueBox } from "./ValueBox";
 
 interface Props {
   /** The saved plan to check. */
@@ -44,7 +45,7 @@ export function TrackCheck({ plan: { name, savedAt, settings }, current, onOpen,
   const [balance, setBalance] = useState<number | null>(null);
   // Follows the plan until it's been typed in.
   const [spent, setSpent] = useState<number | null>(null);
-  const [notice, setNotice] = useState<(BoxNotice & { key: Box }) | null>(null);
+  const notices = useNotices();
   // The plan that was on screen before this one's was put there.
   const [before, setBefore] = useState<PlanSettings | null>(null);
 
@@ -58,10 +59,10 @@ export function TrackCheck({ plan: { name, savedAt, settings }, current, onOpen,
   );
 
   const values: Record<Box, number | null> = { years, balance, spend };
-  const noteFor = (key: Box) => (notice?.key === key && notice.value === values[key] ? notice.text : null);
+  const noteFor = (key: Box) => notices.noteFor(key, values[key]);
   const box = (key: Box) => ({
     id: `track-${key}`,
-    onNotice: (next: BoxNotice | null) => setNotice(next && { key, ...next }),
+    onNotice: (next: BoxNotice | null) => notices.setNotice(key, next),
     describedBy: `track-${key}-hint${noteFor(key) ? ` track-${key}-note` : ""}`
   });
   const scenario = settings.scenario === "steady" ? null : scenarios.find(({ key }) => key === settings.scenario);

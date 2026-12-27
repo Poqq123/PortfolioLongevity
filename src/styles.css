@@ -259,6 +259,14 @@ svg { flex-shrink: 0; }
 .field-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 5px; color: var(--warn-ink); font-size: .875rem; line-height: 1.4; font-weight: 520; }
 .field-note svg { flex: none; margin-top: 2px; }
 .field-note span { min-width: 0; overflow-wrap: anywhere; }
+/* A note pushes down what's below it. One that a mouse click brings up waits for the button to be let go, or the click would miss.
+   It waits a second at most: after a right-click, the page may never hear that the button came up. */
+@media (hover: hover) {
+  [role="status"]:has(> .field-note) { animation: note 1ms, note-anyway 1ms 1s forwards; }
+  :root:active [role="status"]:has(> .field-note) { animation-play-state: paused, running; }
+}
+@keyframes note { from { position: absolute; opacity: 0; pointer-events: none; } }
+@keyframes note-anyway { to { position: static; opacity: 1; pointer-events: auto; } }
 
 .range { --fill: 50%; display: block; width: 100%; height: 24px; margin: 4px 0 0; padding: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .range:focus-visible { outline: none; }

@@ -25,18 +25,18 @@ import {
 } from "../lib/extras";
 import { fromYear, inYear } from "../lib/format";
 import { currency, type AmountKind } from "../lib/projection";
+import type { BoxNotice, Notices } from "./notices";
 import { Segmented } from "./Segmented";
-import { FieldNote, ValueBox, type BoxNotice } from "./ValueBox";
+import { FieldNote, ValueBox } from "./ValueBox";
 
 interface Props {
   extras: Extras;
   horizonYears: number;
   /** How old you are in year 1, to go by ages, or null to go by plan years. */
   age: number | null;
+  notices: Notices;
   onChange: (extras: Extras) => void;
 }
-
-type Notice = (BoxNotice & { key: string }) | null;
 
 /** Social Security pays in full from this age to anyone born since 1960. */
 const FULL_RETIREMENT_AGE = 67;
@@ -47,20 +47,8 @@ const SLOWER_AGE = 75;
 const afterHorizon = (horizonYears: number, age: number | null) =>
   `${age === null ? `your ${horizonYears}-year plan ends` : `your plan ends at ${age + horizonYears}`}, so it only counts towards how long savings last past that.`;
 
-/** Changes some of a plan's extras, and keeps why a box doesn't show what was typed until it changes or is edited again. */
-function useExtras(extras: Extras, onChange: (extras: Extras) => void) {
-  const [notice, setNotice] = useState<Notice>(null);
-  const noteFor = (key: string, value: number) => (notice?.key === key && notice.value === value ? notice.text : null);
-  const change = (next: Partial<Extras>) => {
-    setNotice(null);
-    onChange({ ...extras, ...next });
-  };
-  return { noteFor, setNotice, change };
-}
-
 /** A tax rate and a yearly fee, which most plans leave at zero to start with. */
-export function TaxesAndFees({ extras, onChange }: Pick<Props, "extras" | "onChange">) {
-  const { noteFor, setNotice, change } = useExtras(extras, onChange);
+export function TaxesAndFees({ extras, notices: { noteFor, setNotice }, onChange }: Pick<Props, "extras" | "notices" | "onChange">) {
   return (
     <div className="fields">
       <RateField
@@ -72,8 +60,8 @@ export function TaxesAndFees({ extras, onChange }: Pick<Props, "extras" | "onCha
         format={tax => `${tax.toFixed(1)}%`}
         clamp={clampTax}
         note={noteFor("tax", extras.tax)}
-        onNotice={setNotice}
-        onChange={tax => change({ tax })}
+        onNotice={next => setNotice("tax", next)}
+        onChange={tax => onChange({ ...extras, tax })}
       />
       <RateField
         id="fee"
@@ -84,8 +72,8 @@ export function TaxesAndFees({ extras, onChange }: Pick<Props, "extras" | "onCha
         format={fee => `${fee.toFixed(2)}%`}
         clamp={clampFee}
         note={noteFor("fee", extras.fee)}
-        onNotice={setNotice}
-        onChange={fee => change({ fee })}
+        onNotice={next => setNotice("fee", next)}
+        onChange={fee => onChange({ ...extras, fee })}
       />
     </div>
   );
@@ -107,8 +95,8 @@ const directionOptions = [
 ] as const;
 
 /** Income and costs: one line for each, which opens to edit it, and a button to add another. */
-export function MoneyItems({ extras, horizonYears, age, onChange }: Props) {
-  const { noteFor, setNotice, change } = useExtras(extras, onChange);
+export function MoneyItems({ extras, horizonYears, age, notices, onChange }: Props) {
+  const change = (next: Partial<Extras>) => onChange({ ...extras, ...next });
   const { incomes, bills, costs, change: later } = extras;
   // The one that's open to edit, such as "income-0", and whether there's a choice of what to add.
   const [open, setOpen] = useState<string | null>(null);
@@ -157,18 +145,22 @@ export function MoneyItems({ extras, horizonYears, age, onChange }: Props) {
   };
 
   /** What every line needs to know about itself. */
-  const line = (id: string, remove: Partial<Extras>) => ({
-    id,
-    open: open === id,
-    onToggle: () => setOpen(open === id ? null : id),
-    onRemove: () => {
-      setOpen(null);
-      change(remove);
-      addButton.current?.focus();
-    },
-    noteFor,
-    onNotice: setNotice
-  });
+  const line = (kind: ItemKind, index: number, remove: Partial<Extras>) => {
+    const id = `${kind}-${index}`;
+    return {
+      id,
+      open: open === id,
+      onToggle: () => setOpen(open === id ? null : id),
+      onRemove: () => {
+        setOpen(null);
+        // The ones after it move up a place, where they'd get each other's notes.
+        notices.clearNotices(kind);
+        change(remove);
+        addButton.current?.focus();
+      },
+      notices
+    };
+  };
 
   const monthly = (kind: "income" | "bill", flows: MonthlyFlow[], save: (flows: MonthlyFlow[]) => Partial<Extras>) =>
     flows.map((flow, index) => {
@@ -177,7 +169,7 @@ export function MoneyItems({ extras, horizonYears, age, onChange }: Props) {
       return (
         <MoneyItem
           key={`${kind}-${index}`}
-          {...line(`${kind}-${index}`, save(flows.filter((_, i) => i !== index)))}
+          {...line(kind, index, save(flows.filter((_, i) => i !== index)))}
           kind={kind === "income" ? "Income" : "Regular cost"}
           name={name}
           placeholder={kind === "income" ? "Name, such as Pension" : "Name, such as Health insurance"}
@@ -222,7 +214,7 @@ export function MoneyItems({ extras, horizonYears, age, onChange }: Props) {
         return (
           <MoneyItem
             key={`cost-${index}`}
-            {...line(`cost-${index}`, { costs: costs.filter((_, i) => i !== index) })}
+            {...line("cost", index, { costs: costs.filter((_, i) => i !== index) })}
             kind="One-off cost"
             name={cost.name}
             placeholder="Name, such as New roof"
@@ -240,7 +232,7 @@ export function MoneyItems({ extras, horizonYears, age, onChange }: Props) {
       })}
       {later && (
         <MoneyItem
-          {...line("later-0", { change: null })}
+          {...line("later", 0, { change: null })}
           kind="Later spending"
           name=""
           when={fromYear(later.from, age)}
@@ -293,7 +285,7 @@ interface RateFieldProps {
   format: (value: number) => string;
   clamp: (value: number) => number;
   note: string | null;
-  onNotice: (notice: Notice) => void;
+  onNotice: (notice: BoxNotice | null) => void;
   onChange: (value: number) => void;
 }
 
@@ -305,9 +297,8 @@ function RateField({ id, label, hint, value, range, format, clamp, note, onNotic
       <div className="field-head">
         <label htmlFor={id}>{label}</label>
         <ValueBox
-          {...{ min, max, low, high, value, format, clamp, onChange }}
+          {...{ min, max, low, high, value, format, clamp, onNotice, onChange }}
           kind="percent"
-          onNotice={next => onNotice(next && { key: id, ...next })}
           label={`${label}, exact value`}
           describedBy={note ? `${id}-note` : undefined}
         />
@@ -325,7 +316,11 @@ function RateField({ id, label, hint, value, range, format, clamp, note, onNotic
         aria-valuetext={format(value)}
         aria-describedby={`${id}-hint`}
         style={{ "--fill": `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
-        onChange={event => onChange(clamp(event.currentTarget.valueAsNumber))}
+        onChange={event => {
+          // Only what's typed needs explaining.
+          onNotice(null);
+          onChange(clamp(event.currentTarget.valueAsNumber));
+        }}
       />
       <div className="range-limits" aria-hidden="true">
         <span>{low}</span>
@@ -371,8 +366,7 @@ interface BoxesProps {
   /** What the boxes belong to, for screen readers. */
   called: string;
   boxes: Box[];
-  noteFor: (key: string, value: number) => string | null;
-  onNotice: (notice: Notice) => void;
+  notices: Notices;
 }
 
 const formats: Record<AmountKind, (value: number) => string> = {
@@ -382,7 +376,9 @@ const formats: Record<AmountKind, (value: number) => string> = {
 };
 
 /** A row of small labelled boxes, with any notes about what was typed below them. */
-function Boxes({ id, called, boxes, noteFor, onNotice }: BoxesProps) {
+function Boxes({ id, called, boxes, notices: { noteFor, setNotice } }: BoxesProps) {
+  // The other boxes and your age can move a box's limits. A note that's about the old ones goes with them.
+  const noteKey = (key: string, { low, high }: Box["range"]) => `${id}-${key}, ${low} to ${high}`;
   return (
     <>
       <div className="flow-boxes">
@@ -397,15 +393,15 @@ function Boxes({ id, called, boxes, noteFor, onNotice }: BoxesProps) {
               format={formats[kind]}
               clamp={next => clampWhole(next, range)}
               onChange={set}
-              onNotice={next => onNotice(next && { key: `${id}-${key}`, ...next })}
+              onNotice={next => setNotice(noteKey(key, range), next)}
               label={`${called}: ${label.toLowerCase()}`}
-              describedBy={noteFor(`${id}-${key}`, value) ? `${id}-${key}-note` : undefined}
+              describedBy={noteFor(noteKey(key, range), value) ? `${id}-${key}-note` : undefined}
             />
           </label>
         ))}
       </div>
-      {boxes.map(({ key, value }) => (
-        <FieldNote key={key} id={`${id}-${key}-note`} text={noteFor(`${id}-${key}`, value)} />
+      {boxes.map(({ key, value, range }) => (
+        <FieldNote key={key} id={`${id}-${key}-note`} text={noteFor(noteKey(key, range), value)} />
       ))}
     </>
   );

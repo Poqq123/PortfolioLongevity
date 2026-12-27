@@ -6,6 +6,7 @@ import { describeDuration, describeOutlook, firstChartEvent } from "./lib/outloo
 import { StressTests } from "./components/StressTests";
 import { Fold } from "./components/Fold";
 import { Inputs } from "./components/Inputs";
+import { useNotices } from "./components/notices";
 import { Outlook } from "./components/Outlook";
 import { BalanceChart } from "./components/BalanceChart";
 import { LastsChart } from "./components/LastsChart";
@@ -114,6 +115,8 @@ export default function App() {
   // another age and going back brings back everything. Once an income or a cost is edited, the plan starts from there.
   const [moved, setMoved] = useState<{ before: PlanAtAge; after: PlanAtAge; over: string[]; end: number } | null>(null);
   const lastMove = moved && moved.after.extras === extras && moved.after.age === age ? moved : null;
+  // Why boxes in the plan don't show what was typed into them, until another plan is opened.
+  const notices = useNotices();
   const guardrails = useMemo<Guardrails | null>(() => (flexible ? { maxCut } : null), [flexible, maxCut]);
   const [guide, setGuide] = useState<{ tab: GuideTab; opener: HTMLElement } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -335,6 +338,7 @@ export default function App() {
     setHandoff(null);
     dispatch({ type: "open", settings: next });
     setMoved(null);
+    notices.clearNotices();
   };
 
   // A new age leaves everything at the age it was planned for, so the plan years move instead.
@@ -447,6 +451,7 @@ export default function App() {
               extras={extras}
               ages={ages}
               over={lastMove?.over ?? []}
+              notices={notices}
               onExtrasChange={extras => dispatch({ type: "edit", patch: { extras } })}
               onAgesChange={changeAges}
               onFlexibleChange={flexible => dispatch({ type: "edit", patch: { flexible } })}

@@ -1,0 +1,161 @@
+import { isValidElement, useState, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { noExtras, type Extras } from "../lib/extras";
+import { defaultSettings, type PlanSettings } from "../lib/storage";
+import App from "../App";
+import { Inputs } from "./Inputs";
+import { MoneyItems, TaxesAndFees } from "./MoreInputs";
+import { useNotices } from "./notices";
+import { TrackCheck } from "./TrackCheck";
+
+/** What these tests use of the elements on a page. */
+interface Parts {
+  id?: string;
+  className?: string;
+  title?: string;
+  "aria-label"?: string;
+  children?: ReactNode;
+  onFocus?: (event: object) => void;
+  onChange?: (event: object) => void;
+  onBlur?: (event: object) => void;
+  onClick?: (event: object) => void;
+}
+
+type Page = ReactElement<Parts>[];
+type Step = (page: Page) => void;
+
+/** Every element something puts on a page. Its components are called in place, which leaves all of what they remember to the one that's rendering. */
+function draw(node: ReactNode): Page {
+  if (Array.isArray(node)) return node.flatMap(draw);
+  if (!isValidElement<Parts>(node)) return [];
+  const { type, props } = node;
+  return typeof type === "function" ? draw((type as (props: Parts) => ReactNode)(props)) : [node, ...draw(props.children)];
+}
+
+const words = (node: ReactNode): string =>
+  Array.isArray(node) ? node.map(words).join("") : isValidElement<Parts>(node) ? words(node.props.children) : typeof node === "string" ? node : "";
+
+/** The first box, slider or button with this label, title, id or text. */
+function find(page: Page, name: string): Parts {
+  const found = page.find(({ type, props }) => (type === "input" || type === "button") && [props["aria-label"], props.title, props.id, words(props.children)].includes(name));
+  if (!found) throw new Error(`There's no “${name}” on the page.`);
+  return found.props;
+}
+
+const enter = (box: string): Step => page => find(page, box).onFocus?.({ currentTarget: { select: () => {} } });
+const write = (box: string, text: string): Step => page => find(page, box).onChange?.({ currentTarget: { value: text } });
+const leave = (box: string): Step => page => find(page, box).onBlur?.({});
+const type = (box: string, text: string) => [enter(box), write(box, text), leave(box)];
+const slide = (slider: string, value: number): Step => page => find(page, slider).onChange?.({ currentTarget: { valueAsNumber: value } });
+const press = (button: string): Step => page => find(page, button).onClick?.({});
+
+/** The notes on the page once someone has done all this, one thing after another. There's no page here, so each is done while what the last one left is drawn. */
+function notesAfter(start: ReactNode, ...steps: (Step | Step[])[]): string[] {
+  const left = steps.flat();
+  const seen: string[][] = [];
+  const Drawing = () => {
+    const [, drawAgain] = useState({});
+    const page = draw(start);
+    seen.push(page.filter(({ props }) => props.className === "field-note").map(words));
+    const step = left.shift();
+    if (step) {
+      step(page);
+      drawAgain({});
+    }
+    return null;
+  };
+  renderToStaticMarkup(<Drawing />);
+  return seen[seen.length - 1];
+}
+
+/** Your plan. As on the page, it keeps running to the same age when yours changes. */
+function Plan({ start }: { start?: Partial<PlanSettings> }) {
+  const [plan, setPlan] = useState({ ...defaultSettings, ...start });
+  const patch = (next: Partial<PlanSettings>) => setPlan(now => ({ ...now, ...next }));
+  const { values, ages } = plan;
+  return (
+    <Inputs
+      {...plan}
+      over={[]}
+      notices={useNotices()}
+      onExtrasChange={extras => patch({ extras })}
+      onAgesChange={next => patch({ ages: next, values: { ...values, years: values.years + (ages?.you ?? 0) - (next?.you ?? 0) } })}
+      onFlexibleChange={flexible => patch({ flexible })}
+      onMaxCutChange={maxCut => patch({ maxCut })}
+      onChange={(key, value) => setPlan(now => ({ ...now, values: { ...now.values, [key]: value } }))}
+      onReset={() => setPlan(defaultSettings)}
+      models={null}
+      shortcuts={null}
+    />
+  );
+}
+
+/** The parts of a plan that start folded away, or that can come and go, on their own. */
+function More({ start }: { start?: Partial<Extras> }) {
+  const [extras, setExtras] = useState({ ...noExtras, ...start });
+  const shared = { extras, notices: useNotices(), onChange: setExtras };
+  return start ? <MoneyItems {...shared} horizonYears={30} age={null} /> : <TaxesAndFees {...shared} />;
+}
+
+const check = (
+  <TrackCheck
+    plan={{ id: "one", name: "Plan 1", savedAt: Date.now(), settings: defaultSettings }}
+    current={defaultSettings}
+    onOpen={() => {}}
+    onClose={() => {}}
+  />
+);
+
+const pension = { name: "Pension", monthly: 900, from: 5, to: 9, rises: true };
+const unreadSpending = "Couldn’t read “a lot”, so this is still $12,000.";
+
+describe("notes on what was typed", () => {
+  it("stay when someone goes on to the next box, which can have a note of its own", () => {
+    const typed = type("Monthly spending now", "a lot");
+    expect(notesAfter(check, typed)).toEqual([unreadSpending]);
+    expect(notesAfter(check, typed, enter("Years into the plan"))).toEqual([unreadSpending]);
+    expect(notesAfter(check, typed, type("Years into the plan", "soon"))).toEqual([unreadSpending, "Couldn’t read “soon”, so this is still 0."]);
+    expect(notesAfter(<Plan />, type("Monthly spending", "50"), type("Savings", "?"), enter("Your age"))).toEqual([
+      "“50” is below the $100 minimum, so this is set to $100.",
+      expect.stringContaining("Couldn’t read “?”")
+    ]);
+  });
+
+  it("go once something's typed in their box again, or it no longer has the amount they're about", () => {
+    const typed = type("Monthly spending now", "a lot");
+    expect(notesAfter(check, typed, enter("Monthly spending now"), leave("Monthly spending now"))).toEqual([unreadSpending]);
+    expect(notesAfter(check, typed, enter("Monthly spending now"), write("Monthly spending now", "7"))).toEqual([]);
+    // The spending follows the plan, which has more of it by then.
+    expect(notesAfter(check, typed, type("Years into the plan", "5"))).toEqual([]);
+  });
+
+  it("don't come back when a button or a slider returns to that amount", () => {
+    expect(notesAfter(<Plan />, type("Monthly spending", "50"), press("Increase spending by $100"), press("Decrease spending by $100"))).toEqual([]);
+    const taxed = type("Tax rate, exact value", "90");
+    expect(notesAfter(<More />, taxed, enter("Annual fee, exact value"))).toEqual(["“90” is above the 50% maximum, so this is set to 50.0%."]);
+    expect(notesAfter(<More />, taxed, slide("tax", 20), slide("tax", 50))).toEqual([]);
+  });
+
+  it("go when the limits they're about move", () => {
+    const line = <More start={{ incomes: [pension] }} />;
+    const typed = [...type("Pension: to year", "2"), ...type("Pension: per month", "some")];
+    expect(notesAfter(line, typed)).toEqual(["Couldn’t read “some”, so this is still $900.", "“2” is below the year 5 minimum, so this is set to 5."]);
+    expect(notesAfter(line, typed, type("Pension: from year", "3"))).toEqual(["Couldn’t read “some”, so this is still $900."]);
+
+    const plan = <Plan start={{ ages: { you: 60, partner: null } }} />;
+    const late = type("Plan until age", "300");
+    expect(notesAfter(plan, late)).toEqual([expect.stringContaining("“300” is above the age")]);
+    expect(notesAfter(plan, late, type("Your age", "61"))).toEqual([]);
+  });
+
+  it("don't end up on another line when theirs is removed, or in another plan", () => {
+    const lines = <More start={{ incomes: [pension, { ...pension, name: "Rent" }] }} />;
+    const typed = type("Pension: per month", "some");
+    expect(notesAfter(lines, typed)).toEqual(["Couldn’t read “some”, so this is still $900."]);
+    expect(notesAfter(lines, typed, press("Remove"))).toEqual([]);
+    const unread = type("Savings", "some");
+    expect(notesAfter(<App />, unread)).toEqual([expect.stringContaining("Couldn’t read “some”")]);
+    expect(notesAfter(<App />, unread, press("Restore the default inputs"))).toEqual([]);
+  });
+});
