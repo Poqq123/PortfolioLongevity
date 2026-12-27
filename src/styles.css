@@ -381,7 +381,11 @@ svg { flex-shrink: 0; }
    The answer
    ------------------------------------------------------------------ */
 .outlook { border-radius: 18px; box-shadow: 0 3px 8px rgb(13 60 42/.055); background: var(--surface); margin-bottom: 22px; overflow: hidden; }
-.ridge { padding: 26px 32px; min-height: 172px; color: #fff; background-color: var(--hero-bg); background-image: linear-gradient(90deg,var(--hero-bg) 0%,var(--hero-bg) 30%,rgb(11 67 47/.95) 44%,rgb(11 67 47/.72) 60%,rgb(11 67 47/.15) 80%),var(--mountain); background-position: center,right 16%; background-repeat: no-repeat; background-size: cover,auto clamp(290px, calc(24 * var(--vw)), 370px); --tint: var(--hero-accent); }
+/* Two copies on top of each other are both as tall as the taller one. */
+.same-height { display: grid; grid-template-columns: minmax(0, 1fr); }
+.same-height > * { grid-area: 1 / 1; display: flex; flex-direction: column; }
+.same-height > [aria-hidden] { visibility: hidden; }
+.ridge { flex: 1 0 auto; padding: 26px 32px; min-height: 172px; color: #fff; background-color: var(--hero-bg); background-image: linear-gradient(90deg,var(--hero-bg) 0%,var(--hero-bg) 30%,rgb(11 67 47/.95) 44%,rgb(11 67 47/.72) 60%,rgb(11 67 47/.15) 80%),var(--mountain); background-position: center,right 16%; background-repeat: no-repeat; background-size: cover,auto clamp(290px, calc(24 * var(--vw)), 370px); --tint: var(--hero-accent); }
 .ridge.is-warn { --tint: var(--hero-caution); }
 .ridge.is-crit { --tint: var(--hero-alert); }
 .eyeline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--tint); }
@@ -410,8 +414,12 @@ svg { flex-shrink: 0; }
 .pick:hover { box-shadow: 0 0 0 1px var(--brand); }
 .explanation { padding: 12px 16px; font-size: .9375rem; color: var(--ink-2); line-height: 1.5; background: var(--surface-2); border-radius: 10px; }
 .outlook .explanation { padding: 16px 32px; }
-.short-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: #fff; max-width: 68%; margin-top: 6px; font-size: .9375rem; }
-.short-plan button { min-height: 44px; font-weight: 600; color: var(--tint); text-decoration: underline; text-underline-offset: 3px; }
+.short-plan { color: #fff; max-width: 68%; margin-top: 6px; font-size: .9375rem; text-wrap: pretty; }
+.short-plan span { margin-right: 8px; }
+.short-plan button { position: relative; display: inline-flex; font-weight: 600; color: var(--tint); text-decoration: underline; text-underline-offset: 3px; }
+/* Tall enough for a finger, without making its line any taller. */
+.short-plan button:before { content: ""; position: absolute; inset: -12px -6px; }
+.short-plan + p { margin-top: 6px; }
 .ridge :focus-visible { outline-color: var(--hero-accent); }
 .result-bar { display: none; }
 

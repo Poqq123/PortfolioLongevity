@@ -1,7 +1,7 @@
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { CalendarDays, CircleHelp, Coins, HeartPulse, Undo2, Wallet } from "lucide-react";
 import { formatLasts, formatSuccess } from "../lib/format";
-import { compactMoney, currency } from "../lib/projection";
+import { compactMoney, currency, inputConfig } from "../lib/projection";
 import { yearsShown, type Outcome } from "../lib/outcome";
 import type { PlanSettings } from "../lib/storage";
 import { describeDuration, spendLimitNote, type OutlookSummary } from "../lib/outlook";
@@ -18,7 +18,15 @@ interface Props {
   onShowWays: () => void;
 }
 
-export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onUndo, onShowWays }: Props) {
+type Topic = "target" | "median" | "duration";
+
+interface CardProps extends Props {
+  /** The "?" beside a figure. */
+  help: (topic: Topic, label: string) => ReactNode;
+  titleId?: string;
+}
+
+function Card({ summary, outcome, plan, paths, incomeAfter, onTry, onUndo, onShowWays, help, titleId }: CardProps) {
   const { percent, endAge, reached, status, tone, horizon } = summary;
   const { successRate, successSpend, lifetime, lasts, left } = outcome;
   const { values: { years, spend }, ages, basis, scenario, flexible } = plan;
@@ -29,23 +37,9 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
   const diff = successSpend - spend;
   const blocked = spendLimitNote(successSpend);
   const Icon = toneIcon[tone];
-  const explanations = {
-    target: `The highest starting budget the model finds that covers the full plan in at least 90% of simulations. It depends on the spending rule, assumptions and stress test you choose.`,
-    median: "The middle balance at the end of the plan, including simulations that ran out of savings. Half the balances are at or below this amount and half are at or above it.",
-    duration: lifetime === null
-      ? "This is how long the savings cover spending in about nine out of ten simulations, even past the end of your plan. Add your age to see a lifetime estimate."
-      : `The model combines simulated savings with life-table probabilities${couple ? " for the longer of your two lifetimes" : ""}. This estimate can extend past your selected end age.`
-  };
-  const [open, setOpen] = useState<keyof typeof explanations | null>(null);
-  const help = (key: keyof typeof explanations, label: string) => (
-    <button type="button" aria-label={label} aria-expanded={open === key} aria-controls="outlook-help"
-      onClick={() => setOpen(open === key ? null : key)}>
-      <CircleHelp size={16} aria-hidden="true" />
-    </button>
-  );
 
   return (
-    <section className="outlook" id="results" aria-labelledby="outlook-title">
+    <>
       <div className={`ridge is-${tone}`} style={{ "--mountain": `url("${import.meta.env.BASE_URL}alpine-engraving.jpg")` } as CSSProperties}>
         <div className="eyeline">
           <span>Retirement outlook</span>
@@ -53,7 +47,7 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
           <strong><Icon size={17} aria-hidden="true" />{status} 90% target</strong>
         </div>
         <div aria-live="polite" aria-atomic="true">
-          <h1 id="outlook-title" tabIndex={-1}><em>{percent}</em> chance your savings last {horizon}</h1>
+          <h1 id={titleId} tabIndex={-1}><em>{percent}</em> chance your savings last {horizon}</h1>
           <p>
             {scenario !== "steady" && <span className="sr-only">{summary.scenario}. </span>}
             {flexible ? "Starting at" : "At"} <strong>{currency(spend)} a month</strong>, {Math.round(successRate * paths).toLocaleString("en-US")} of{" "}
@@ -62,7 +56,7 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
           </p>
         </div>
         <div className="short-plan">
-          <span>In about 9 out of 10 simulations, savings last {duration.lasts}.</span>
+          <span>In about 9 out of 10 simulations, savings last {duration.lasts}.</span>{" "}
           {!reached && <button type="button" onClick={onShowWays}>See options</button>}
         </div>
         {incomeAfter && (
@@ -106,6 +100,54 @@ export function Outlook({ summary, outcome, plan, paths, incomeAfter, onTry, onU
           </dd>
         </div>
       </dl>
+    </>
+  );
+}
+
+/** The same plan with the longest wording a monthly amount can give its result, unless savings are gone within a month. */
+function withLongestWording({ summary, outcome: { successSpend, lifetime }, plan, ...rest }: Props): Props {
+  const { values, extras } = plan;
+  const spend = inputConfig("spend").max;
+  return {
+    ...rest,
+    plan: { ...plan, values: { ...values, spend } },
+    summary: { ...summary, percent: "89.9%", status: "Meets", tone: "warn", reached: false },
+    outcome: {
+      successSpend,
+      successRate: 0.8888,
+      lasts: values.years * 12 + 11,
+      lifetime: lifetime === null ? null : 1,
+      left: { real: 1e8, nominal: 1e8 }
+    },
+    incomeAfter: extras.incomes.some(({ monthly }) => monthly > 0) ? { covers: spend - 1, spending: spend } : null,
+    onUndo: null
+  };
+}
+
+export function Outlook(props: Props) {
+  const { outcome: { lifetime }, plan: { ages } } = props;
+  const explanations: Record<Topic, string> = {
+    target: `The highest starting budget the model finds that covers the full plan in at least 90% of simulations. It depends on the spending rule, assumptions and stress test you choose.`,
+    median: "The middle balance at the end of the plan, including simulations that ran out of savings. Half the balances are at or below this amount and half are at or above it.",
+    duration: lifetime === null
+      ? "This is how long the savings cover spending in about nine out of ten simulations, even past the end of your plan. Add your age to see a lifetime estimate."
+      : `The model combines simulated savings with life-table probabilities${ages && ages.partner !== null ? " for the longer of your two lifetimes" : ""}. This estimate can extend past your selected end age.`
+  };
+  const [open, setOpen] = useState<Topic | null>(null);
+  const help = (topic: Topic, label: string) => (
+    <button type="button" aria-label={label} aria-expanded={open === topic} aria-controls="outlook-help"
+      onClick={() => setOpen(open === topic ? null : topic)}>
+      <CircleHelp size={16} aria-hidden="true" />
+    </button>
+  );
+
+  return (
+    <section className="outlook" id="results" aria-labelledby="outlook-title">
+      {/* The unseen copy keeps the card at one height while the monthly amount changes, so the plan below stays put. */}
+      <div className="same-height">
+        <div><Card {...props} help={help} titleId="outlook-title" /></div>
+        <div aria-hidden="true"><Card {...withLongestWording(props)} help={help} /></div>
+      </div>
       <p id="outlook-help" className="explanation" hidden={!open}>{open && explanations[open]}</p>
     </section>
   );

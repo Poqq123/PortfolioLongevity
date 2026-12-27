@@ -25,14 +25,23 @@ const sample: PlanSettings = {
 const draws = drawNormals(sample.seed);
 const result = outcomeOf(sample, draws);
 
-function headline(plan: PlanSettings) {
+/** The card at the top, and the unseen copy that keeps room for its longest wording. */
+function cards(plan: PlanSettings) {
+  const { values: { spend, years }, ages, scenario, extras } = plan;
   const outcome = plan === sample ? result : outcomeOf(plan, draws);
-  const summary = describeOutlook(outcome.successRate, plan.values.years, plan.ages?.you ?? null, plan.scenario);
-  return renderToStaticMarkup(
-    <Outlook plan={plan} summary={summary} outcome={outcome} paths={draws.paths} incomeAfter={null}
+  const summary = describeOutlook(outcome.successRate, years, ages?.you ?? null, scenario);
+  const [income] = extras.incomes;
+  const html = renderToStaticMarkup(
+    <Outlook plan={plan} summary={summary} outcome={outcome} paths={draws.paths}
+      incomeAfter={income && !summary.reached ? { covers: income.monthly, spending: spend } : null}
       onTry={vi.fn()} onUndo={null} onShowWays={vi.fn()} />
   );
+  const [shown, copy, ...more] = html.split('<div aria-hidden="true">');
+  expect(more).toEqual([]);
+  return { shown, copy: copy.split('<p id="outlook-help"')[0] };
 }
+
+const headline = (plan: PlanSettings) => cards(plan).shown;
 
 describe("overview", () => {
   it("renders the sample’s seeded count, horizon and exact spending adjustment", () => {
@@ -56,6 +65,35 @@ describe("overview", () => {
     expect(headline({ ...comfortable, ages: null })).toContain("<b>80+ yrs</b><span>past your 30-year plan</span>");
     // A younger partner doesn't stretch it to an age nobody reaches.
     expect(headline({ ...comfortable, ages: { you: 65, partner: 60 } })).toContain("savings last to age 120 or beyond.");
+  });
+
+  it("keeps the same room for every monthly amount, and enough for its longest wording", () => {
+    /** How long each line is that changes with the monthly amount. */
+    const lengths = (html: string): Record<string, number> => {
+      const read = (line: RegExp) => [...html.matchAll(line)].map(([, text]) => text.replace(/<[^>]+>/g, "").replace(/&\w+;/g, "-").length);
+      const [headline] = read(/<h1[^>]*>(.*?)<\/h1>/g);
+      const [funded, income = 0] = read(/<p>(.*?)<\/p>/g);
+      const [lasts] = read(/<div class="short-plan">(.*?)<\/div>/g);
+      const [, , duration] = read(/<dd>(.*?)<\/dd>/g);
+      return { headline, funded, lasts, income, duration };
+    };
+    const { values, extras } = sample;
+    for (const plan of [sample, { ...sample, ages: null }, { ...sample, extras: { ...extras, incomes: [] } }]) {
+      const all = [100, 2000, 5600, 5934, 5935, 6000, 9000, 50_000].map(spend => cards({ ...plan, values: { ...values, spend } }));
+      const [{ copy }] = all;
+      const room = lengths(copy);
+      expect(room.income > 0).toBe(plan.extras.incomes.length > 0);
+      for (const card of all) {
+        expect(card.copy).toBe(copy);
+        for (const [line, length] of Object.entries(lengths(card.shown))) expect(length, line).toBeLessThanOrEqual(room[line]);
+      }
+    }
+  });
+
+  it("gives only the card that’s seen a title to go to", () => {
+    const { shown, copy } = cards(sample);
+    expect(shown).toContain('<h1 id="outlook-title"');
+    expect(copy).not.toContain(" id=");
   });
 
   it("distinguishes the partner’s end age and the two-life probability from the selected horizon", () => {
