@@ -253,29 +253,39 @@ export function suggestName(plans: readonly SavedPlan[]): string {
   }
 }
 
-/** The saved plans, newest first. Entries that can't be read are left out, never fixed up into a different plan. */
-export function loadSavedPlans(storage: StorageLike): SavedPlan[] {
-  const stored = readJson(storage, STORAGE_KEYS.saved);
-  if (!isRecord(stored) || stored.format !== FORMAT || !Array.isArray(stored.plans)) return [];
+/** The latest moment a date can hold. Anything later can't be shown as one. */
+const LAST_MOMENT = 8.64e15;
+
+/**
+ * A list of saved plans, read back from the browser or a backup file. Entries that can't be read are counted and left
+ * out, never fixed up into a different plan.
+ */
+export function readPlans(items: readonly unknown[]): { plans: SavedPlan[]; unreadable: number } {
   const plans: SavedPlan[] = [];
   const ids = new Set<string>();
-  for (const item of stored.plans) {
+  for (const item of items) {
     if (!isRecord(item) || typeof item.id !== "string" || item.id === "" || ids.has(item.id)) continue;
     const name = typeof item.name === "string" ? cleanName(item.name) : "";
     const settings = readSettings(item.settings);
     if (name === "" || !settings) continue;
     ids.add(item.id);
-    const savedAt = typeof item.savedAt === "number" && Number.isFinite(item.savedAt) ? item.savedAt : 0;
+    const savedAt = typeof item.savedAt === "number" && Math.abs(item.savedAt) <= LAST_MOMENT ? item.savedAt : 0;
     plans.push({ id: item.id, name, savedAt, settings });
   }
-  return plans;
+  return { plans, unreadable: items.length - plans.length };
+}
+
+/** The saved plans, newest first. */
+export function loadSavedPlans(storage: StorageLike): SavedPlan[] {
+  const stored = readJson(storage, STORAGE_KEYS.saved);
+  return isRecord(stored) && stored.format === FORMAT && Array.isArray(stored.plans) ? readPlans(stored.plans).plans : [];
 }
 
 export function writeSavedPlans(storage: StorageLike, plans: readonly SavedPlan[]): boolean {
   return write(storage, STORAGE_KEYS.saved, JSON.stringify({ format: FORMAT, plans }));
 }
 
-function newId(): string {
+export function newId(): string {
   // randomUUID needs a secure context (https or localhost); a plain-http address falls back.
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()

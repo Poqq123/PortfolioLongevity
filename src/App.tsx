@@ -26,6 +26,9 @@ import { SpendingShortcuts } from "./components/SpendingShortcuts";
 import { Ways } from "./components/Ways";
 import { WithdrawalRate } from "./components/WithdrawalRate";
 import { showAddress } from "./lib/address";
+import { arrive } from "./lib/arrive";
+import { downloadFile } from "./lib/download";
+import { readReminder } from "./lib/reminder";
 import { lifetimeOdds, type Ages } from "./lib/ages";
 import { describeExtras, shiftYears, type Extras } from "./lib/extras";
 import {
@@ -90,14 +93,30 @@ const views = [
 ] as const;
 type View = typeof views[number]["label"];
 
+const scrollTo = (id: string, atOnce = false) => {
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const place = document.getElementById(id);
+  place?.scrollIntoView({ behavior: atOnce || reduceMotion ? "auto" : "smooth", block: "start" });
+  return place;
+};
+
+/** Goes to the yearly check, ready for what someone has today. */
+const goToCheck = (atOnce = false) => {
+  scrollTo("track-check", atOnce);
+  document.getElementById("track-balance")?.focus({ preventScroll: true });
+};
+
 export default function App() {
   // This browser's storage (null when it's blocked) and the plan the page opens with: a link's if there is
-  // one, else the latest plan kept in this browser, else the defaults.
-  const [{ storage, opening, link }] = useState(() => {
-    if (typeof window === "undefined") return { storage: null, opening: defaultSettings, link: readPlanLink("", "") };
+  // one, else the latest plan kept in this browser, else the defaults. A yearly reminder's link brings back the plan to
+  // check, or opens the one saved here if it's still kept, since that can be newer.
+  const [{ storage, opening, link, reminded }] = useState(() => {
+    if (typeof window === "undefined") return { storage: null, opening: defaultSettings, link: readPlanLink("", ""), reminded: null };
     const storage = browserStorage();
     const link = readPlanLink(window.location.search, window.location.hash);
-    return { storage, opening: openingSettings(link.query, storage), link };
+    const carried = readReminder(link);
+    const reminded = (carried && storage && loadSavedPlans(storage).find(plan => plan.id === carried.id)) ?? carried;
+    return { storage, opening: reminded?.settings ?? openingSettings(link.query, storage), link, reminded };
   });
   // What BracketWise filled in, until the note about it is dismissed or another plan is opened.
   const [handoff, setHandoff] = useState(() => readHandoff(link));
@@ -136,17 +155,18 @@ export default function App() {
     });
 
   // The saved plan being checked against what someone has today.
-  const [checkedId, setCheckedId] = useState<string | null>(null);
-  const checked = plans.find(plan => plan.id === checkedId);
+  const [checkedId, setCheckedId] = useState<string | null>(reminded?.id ?? null);
+  const checked = plans.find(plan => plan.id === checkedId) ?? (reminded?.id === checkedId ? reminded : null);
   const startCheck = (id: string) => {
     // Shown before going there, so there's somewhere to go.
     flushSync(() => {
       setView("Overview");
       setCheckedId(id);
     });
-    scrollTo("track-check");
-    document.getElementById("track-balance")?.focus({ preventScroll: true });
+    goToCheck();
   };
+  // A reminder's link goes straight to the check.
+  useEffect(() => (reminded ? arrive(() => goToCheck(true)) : undefined), [reminded]);
 
   // The plan's own link, for the address and for sharing. A plan that arrived after "#" stays there, out of
   // what the browser sends to the web host, and a hand-off keeps its own link until it's changed, so
@@ -155,9 +175,13 @@ export default function App() {
     ? "#" + link.query
     : settingsToUrl(settings).replace("?", link.isPrivate ? "#" : "?");
 
+  // A reminder's link stays in the address until its check is closed or the plan is changed, so reloading the page brings
+  // the check back. Share leaves the check out.
+  const address = reminded && checkedId === reminded.id && samePlan(settings, opening) ? "#" + link.query : planLink;
+
   // Keep the address in step with the plan.
   useEffect(() => {
-    const showPlan = () => showAddress(window.location.pathname + planLink);
+    const showPlan = () => showAddress(window.location.pathname + address);
     showPlan();
 
     // Going to a new "#" doesn't reload the page by itself: open the plan if it carries one. A jump to
@@ -168,7 +192,7 @@ export default function App() {
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [planLink, link]);
+  }, [address, link]);
 
   // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
   // replace the plan kept from last time.
@@ -314,13 +338,7 @@ export default function App() {
 
   const handleDownloadCsv = () => {
     const csv = rowsToCsv(rows, basis, rule4.rows, rule3.rows, planOdds, age);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `longview-projection-${scenario}-${basis}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadFile(`longview-projection-${scenario}-${basis}.csv`, csv, "text/csv");
   };
 
   const applySettings = (next: PlanSettings) => {
@@ -345,13 +363,6 @@ export default function App() {
   };
 
   const handleReset = () => applySettings(defaultSettings);
-
-  const scrollTo = (id: string) => {
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const place = document.getElementById(id);
-    place?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-    return place;
-  };
 
   const summary = describeOutlook(planRun.successRate, years, age, scenario);
   const duration = describeDuration(planLasts.most, { years, shown, age });

@@ -660,6 +660,7 @@ svg { flex-shrink: 0; }
 .plan-meta { grid-column: 1 / -1; color: var(--ink-3); font-size: .8125rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .plan-check { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 0 12px 9px; color: var(--ink-3); font-size: .8125rem; line-height: 1.35; }
 .plan-check .link-btn { font-size: .875rem; }
+.plan-links { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .plans-due { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
 .plan-tag { display: inline-flex; grid-column: 2; grid-row: 1; align-items: center; gap: 4px; color: var(--brand-ink); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
 .plan-compare { flex: none; }
@@ -675,6 +676,11 @@ svg { flex-shrink: 0; }
 .plans-compare { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--ink-3); font-size: .875rem; line-height: 1.45; }
 .plans-compare p svg { display: inline; vertical-align: -2px; }
 .plans-compare .btn { flex: none; }
+
+.plans-backup { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.plans-backup h3 { color: var(--ink); font-size: .875rem; font-weight: 600; }
+.plans-backup p { margin-top: 1px; color: var(--ink-3); font-size: .875rem; line-height: 1.4; }
+.plans-backup-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 
 .plans-remember { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .plans-remember input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--brand); cursor: pointer; }

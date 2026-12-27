@@ -1,10 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
-import { Bookmark, Check, Columns2, Trash2, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type RefObject } from "react";
+import { Bookmark, Check, Columns2, Download, Trash2, Upload, X } from "lucide-react";
+import { backupName, backupText, describeRestore, MAX_BACKUP_BYTES, readBackup, restoreBackup } from "../lib/backup";
+import { downloadFile } from "../lib/download";
 import { describeExtras } from "../lib/extras";
 import { uncapitalize } from "../lib/format";
 import { modelDefinition, RECOMMENDED_MODEL } from "../lib/models";
 import { MAX_COMPARED } from "../lib/outcome";
 import { compactMoney, currency, scenarios } from "../lib/projection";
+import { nextCheck, reminderFile, reminderName } from "../lib/reminder";
 import {
   cleanName,
   findByName,
@@ -65,10 +68,13 @@ function describePlan({ values, scenario, flexible, extras, ages, model }: PlanS
   return parts.join(" · ");
 }
 
+/** "Dec 25, 2025" */
+const formatDay = (day: Date) => day.toLocaleDateString("en-US", { dateStyle: "medium" });
+
 /** "Saved Dec 25, 2025", and how long ago once it's been a year. */
 function savedWhen(savedAt: number, now: number): string {
   const years = yearsSince(savedAt, now);
-  const date = new Date(savedAt).toLocaleDateString("en-US", { dateStyle: "medium" });
+  const date = formatDay(new Date(savedAt));
   return `Saved ${date}${years > 0 ? `, ${years === 1 ? "a year" : `${years} years`} ago` : ""}`;
 }
 
@@ -97,6 +103,8 @@ export function SavedPlans({
   const wrapRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const id = useId();
 
   // Another tab can save or delete plans, or stop remembering: keep this tab's list and checkbox in step.
@@ -139,6 +147,13 @@ export function SavedPlans({
     nameRef.current?.focus();
     nameRef.current?.select();
   }, [open]);
+
+  // What an action did is told near the top, which can be scrolled out of sight by a button further down.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const place = statusRef.current;
+    if (status && panel && place && place.offsetTop < panel.scrollTop) panel.scrollTop = place.offsetTop;
+  }, [status]);
 
   const show = () => {
     // Read afresh: another tab may have changed things while this panel was closed.
@@ -229,6 +244,49 @@ export function SavedPlans({
     panelRef.current?.focus();
   };
 
+  const remind = (plan: SavedPlan) => {
+    const at = Date.now();
+    downloadFile(reminderName(plan), reminderFile(plan, window.location.origin + window.location.pathname, at), "text/calendar");
+    setStatus({
+      text: `Open the downloaded file to add “${plan.name}” to your calendar, every year from ${formatDay(nextCheck(plan, at))}. Its link holds the plan’s numbers, so keep it off shared calendars.`
+    });
+  };
+
+  const downloadBackup = () => {
+    if (!storage) return;
+    // Read afresh, so plans another tab has just saved are in it.
+    const latest = loadSavedPlans(storage);
+    downloadFile(backupName(Date.now()), backupText(latest), "application/json");
+    setStatus({ text: `Downloaded a backup of ${latest.length === 1 ? "your plan" : `all ${latest.length} plans`}. It’s only as new as today, so download another after you save changes.` });
+  };
+
+  const restoreFrom = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!storage || !file) return;
+    const text = file.size > MAX_BACKUP_BYTES ? "" : await file.text().catch(() => null);
+    // Cleared, so picking the same file again counts as a change.
+    input.value = "";
+    if (text === null) {
+      setStatus({ text: "Couldn’t open that file. Nothing was changed.", error: true });
+      return;
+    }
+    const backup = readBackup(text);
+    if ("problem" in backup) {
+      setStatus({ text: backup.problem, error: true });
+      return;
+    }
+    const restored = restoreBackup(loadSavedPlans(storage), backup.plans);
+    if (restored.added.length > 0 && !commit(restored.plans)) return;
+    const added = new Set(restored.added.map(plan => plan.id));
+    setStatus({
+      text: describeRestore(restored, backup),
+      undo: added.size === 0 ? undefined : () => {
+        if (commit(loadSavedPlans(storage).filter(plan => !added.has(plan.id)))) setStatus({ text: "Took the restored plans out again." });
+      }
+    });
+  };
+
   const changeRemember = (on: boolean) => {
     if (!storage) return;
     if (setRemembersLatest(storage, on, current)) setRemember(on);
@@ -313,7 +371,7 @@ export function SavedPlans({
                 )}
               </form>
 
-              <div role="status">
+              <div role="status" ref={statusRef}>
                 {status && (
                   <p className={status.error ? "plans-status is-error" : "plans-status"}>
                     <span>{status.text}</span>
@@ -385,17 +443,28 @@ export function SavedPlans({
                         </button>
                         <p className="plan-check">
                           <span>{plan.savedAt > 0 && savedWhen(plan.savedAt, now)}</span>
-                          <button
-                            type="button"
-                            className="link-btn"
-                            aria-label={`Check if “${plan.name}” is on track`}
-                            onClick={() => {
-                              hide(false);
-                              onCheck(plan.id);
-                            }}
-                          >
-                            Am I on track?
-                          </button>
+                          <span className="plan-links">
+                            <button
+                              type="button"
+                              className="link-btn"
+                              aria-label={`Remind me every year to check “${plan.name}”`}
+                              title="Get a yearly calendar event with a link to this plan"
+                              onClick={() => remind(plan)}
+                            >
+                              Remind me
+                            </button>
+                            <button
+                              type="button"
+                              className="link-btn"
+                              aria-label={`Check if “${plan.name}” is on track`}
+                              onClick={() => {
+                                hide(false);
+                                onCheck(plan.id);
+                              }}
+                            >
+                              Am I on track?
+                            </button>
+                          </span>
                         </p>
                       </li>
                     );
@@ -430,6 +499,22 @@ export function SavedPlans({
                   )}
                 </div>
               )}
+
+              <div className="plans-backup">
+                <h3>Keep a copy</h3>
+                <p>Browsers can clear saved plans. Safari does if you use it for 7 days without coming back here.</p>
+                <div className="plans-backup-row">
+                  {plans.length > 0 && (
+                    <button type="button" className="btn btn-outline btn-sm" aria-label="Download a backup" onClick={downloadBackup}>
+                      <Download size={15} aria-hidden="true" />Download
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => fileRef.current?.click()}>
+                    <Upload size={15} aria-hidden="true" />Restore a backup
+                  </button>
+                  <input ref={fileRef} type="file" accept=".json,application/json" hidden aria-label="Backup file" onChange={restoreFrom} />
+                </div>
+              </div>
 
               <div className="plans-remember">
                 <input
