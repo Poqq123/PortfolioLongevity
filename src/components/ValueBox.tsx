@@ -36,6 +36,8 @@ interface Props {
 
 /** A box that shows a formatted amount and takes a typed one: "$1.5M", "7.5%", "30 years". */
 export function ValueBox({ value, format, kind, min, max, low, high, clamp, onChange, onClear, onNotice, label, placeholder, describedBy, id }: Props) {
+  const [focused, setFocused] = useState(false);
+  // What's been typed since the box was entered, or null if nothing has: only passing through it changes nothing.
   const [draft, setDraft] = useState<string | null>(null);
   const cancelEdit = useRef(false);
   const focusingClick = useRef(false);
@@ -56,6 +58,7 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
     }
     cancelEdit.current = false;
     setDraft(null);
+    setFocused(false);
   };
 
   return (
@@ -70,12 +73,12 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       aria-describedby={describedBy}
       title={`Type an exact value between ${low} and ${high}`}
       placeholder={placeholder}
-      value={draft ?? (value === null ? "" : format(value))}
+      value={draft ?? (value === null ? "" : focused ? String(value) : format(value))}
       onFocus={event => {
         // Swap the formatted text for the raw number, then select it so typing replaces it.
         const field = event.currentTarget;
         onNotice(null);
-        flushSync(() => setDraft(value === null ? "" : String(value)));
+        flushSync(() => setFocused(true));
         field.select();
       }}
       onMouseDown={event => {
