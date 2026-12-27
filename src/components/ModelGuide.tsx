@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BookOpen, Calculator, CircleQuestionMark, X } from "lucide-react";
 import { formatTargetRate } from "../lib/format";
+import { MIXES } from "../lib/mix";
 import { SIMULATION_PATHS, SUCCESS_TARGET } from "../lib/simulation";
 
 export type GuideTab = "glossary" | "math";
@@ -14,6 +15,10 @@ const count = (simulations: number) => simulations.toLocaleString("en-US");
 const paths = count(SIMULATION_PATHS);
 /** How many of them the spending target takes. */
 const TARGET_PATHS = Math.ceil(SUCCESS_TARGET * SIMULATION_PATHS);
+
+const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
+/** What's forecast for each mix. */
+const forecasts = allOf.format(MIXES.map(({ stocks, forecast }) => `${forecast.toFixed(1)}% for ${stocks}% stocks`));
 
 interface Props {
   onClose: () => void;
@@ -99,7 +104,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>If markets earn less</dt>
               <dd>
-                Your market return is a guess, and the answer leans on it more than on almost anything else. So the page also shows how your plan does if markets earn <b>1 point a year less</b> than you assume. If that chance is a lot lower, leave yourself some room: spend a little less, or plan on a lower return.
+                Your market return is a guess, and the answer leans on it more than on almost anything else. So the page also shows how your plan does if markets earn <b>1 point a year less</b> than you assume. If that chance is a lot lower, leave yourself some room: spend a little less, or plan on a lower return. When the forecast is exactly 1 point below yours, it shows the same thing, so this is left out.
+              </dd>
+              <dt>At the forecast</dt>
+              <dd>
+                The next decades may not pay what the last ones did. Under <b>How long could savings last?</b>, your plan’s result has a second one beside it, at the return J.P. Morgan forecast in October 2026: <b>7.0%</b> a year for 60% stocks and 40% bonds, which earned 8.3% from 1928 to 2025. On the chart it’s the dashed line. It uses the forecast for the mix whose volatility is closest to yours, and leaves your inflation as it is. Nobody can predict markets, so treat it as a second opinion, not the truth.
               </dd>
               <dt>Your age and how long you’ll live</dt>
               <dd>
@@ -235,6 +244,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dt>If markets earn less</dt>
               <dd>
                 The plan runs again through the same {paths} paths with <code>r</code> one point lower and the same volatility. A stress scenario’s fixed years stay as they are. Guardrails go on valuing future income at the return you entered, since you wouldn’t know in advance that markets will fall short.
+              </dd>
+              <dt>At the forecast</dt>
+              <dd>
+                The same as <b>If markets earn less</b>, with <code>r</code> at the forecast for the stock and bond mix whose volatility is closest to yours: {forecasts}. They’re compound returns before inflation, from J.P. Morgan’s 2027 Long-Term Capital Market Assumptions. The ones for 60% and 100% stocks are as published, for a 60/40 portfolio and for large US companies. The others are worked out from the yearly returns since 1928, with stocks moved to the published 7.5% and bonds to 4.6%, and rebalanced every year. That gives 6.9% for 60% stocks, close to what’s published. The forecast is for 10 to 15 years, and it’s used here for every year of the plan. Your number for inflation stays, though a forecaster may expect a different one.
               </dd>
               <dt>Inflation that varies</dt>
               <dd>

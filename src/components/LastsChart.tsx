@@ -4,6 +4,8 @@ import { axisLabel, axisYears, crisp, pointName, tooltipLeft, usePlotWidth, useY
 interface Props {
   /** The chance savings last to the end of each year, from year 0 and on past the plan's end. */
   odds: readonly number[];
+  /** The same at a lower forecast return, for a second line. */
+  forecast?: readonly number[] | null;
   /** The plan's last year. */
   horizon: number;
   /** How long savings last in about 9 in 10 simulations, in months. */
@@ -19,7 +21,7 @@ const CHANCES = [0, 0.25, 0.5, 0.75, 1];
 const labelWidth = (text: string) => text.length * 6.8;
 
 /** The chance savings still last at each age, during the plan and past its end. */
-export function LastsChart({ odds, horizon, lasts, age, partner }: Props) {
+export function LastsChart({ odds, forecast = null, horizon, lasts, age, partner }: Props) {
   const [wrap, width] = usePlotWidth();
   const last = odds.length - 1;
 
@@ -32,8 +34,8 @@ export function LastsChart({ odds, horizon, lasts, age, partner }: Props) {
   const plot = { left, right, width, last };
   const x = (year: number) => yearX(plot, year);
   const y = (chance: number) => bottom - chance * (bottom - top);
-  const line = (from: number, to: number) =>
-    odds.slice(from, to + 1).map((chance, i) => `${i ? "L" : "M"}${x(from + i).toFixed(2)},${y(chance).toFixed(2)}`).join(" ");
+  const line = (from: number, to: number, chances = odds) =>
+    chances.slice(from, to + 1).map((chance, i) => `${i ? "L" : "M"}${x(from + i).toFixed(2)},${y(chance).toFixed(2)}`).join(" ");
   const area = (from: number, to: number) => `${line(from, to)} L${x(to).toFixed(2)},${bottom} L${x(from).toFixed(2)},${bottom} Z`;
 
   const { picked, spoken, slider } = useYearPicker(plot, Math.min(last, Math.floor(lasts / 12)));
@@ -48,7 +50,8 @@ export function LastsChart({ odds, horizon, lasts, age, partner }: Props) {
     // no room for all of it on either side.
     const fitsAfter = (label: string) => markX + 10 + labelWidth(label) <= width;
     const whole = `9 in 10 last ${lastsUntil(lasts, last, age)}`;
-    const label = fitsAfter(whole) || markX - 10 - labelWidth(whole) >= left ? whole : "9 in 10";
+    // Below it to the left is where a forecast's line runs, so then the short label goes above, and the age is said over the chart.
+    const label = fitsAfter(whole) || (!(forecast && fitsAfter("9 in 10")) && markX - 10 - labelWidth(whole) >= left) ? whole : "9 in 10";
     // Below the line it's over the area, whose shade its outline has to match.
     const middle = markX - 10 - labelWidth(label) / 2;
     mark = { x: markX, y: y(chance), label, over: fitsAfter(label) ? null : middle < x(horizon) ? "plan" : "past" };
@@ -72,7 +75,7 @@ export function LastsChart({ odds, horizon, lasts, age, partner }: Props) {
           viewBox={`0 0 ${width} ${height}`}
           {...slider}
           aria-label={`Chance your savings still last, by ${age === null ? "year" : "age"}. Use the arrow keys to move between years.`}
-          aria-valuetext={`${name(spoken)}: savings last this long in ${formatTargetRate(odds[spoken])} of simulations${spoken > horizon ? `, ${beside(spoken)}` : ""}`}
+          aria-valuetext={`${name(spoken)}: savings last this long in ${formatTargetRate(odds[spoken])} of simulations${forecast ? `, or ${formatTargetRate(forecast[spoken])} at the forecast return` : ""}${spoken > horizon ? `, ${beside(spoken)}` : ""}`}
         >
           {CHANCES.map(chance => (
             <g key={chance}>
@@ -95,11 +98,13 @@ export function LastsChart({ odds, horizon, lasts, age, partner }: Props) {
               {mark.label}
             </text>
           )}
+          {forecast && <path className="forecast-line" d={line(0, last, forecast)} />}
           <path className="series-line" d={line(0, last)} />
           {mark && <circle className="series-dot" cx={mark.x} cy={mark.y} r={4.5} />}
           {picked !== null && (
             <g>
               <line className="crosshair" x1={crisp(x(picked))} x2={crisp(x(picked))} y1={top} y2={bottom} />
+              {forecast && <circle className="forecast-dot" cx={x(picked)} cy={y(forecast[picked])} r={4.5} />}
               <circle className="series-dot" cx={x(picked)} cy={y(odds[picked])} r={4.5} />
             </g>
           )}
@@ -110,6 +115,7 @@ export function LastsChart({ odds, horizon, lasts, age, partner }: Props) {
             style={{ left: tooltipLeft(plot, picked, high ? "before" : "after"), ...(high ? { bottom: height - bottom + 8 } : { top }) }}>
             <div className="tooltip-title">{name(picked)}</div>
             <div className="tooltip-row"><span>Savings still last</span><b>{formatTargetRate(odds[picked])}</b></div>
+            {forecast && <div className="tooltip-row"><span>At the forecast</span><b>{formatTargetRate(forecast[picked])}</b></div>}
             {picked >= horizon && <div className="tooltip-foot">{beside(picked)}</div>}
           </div>
         )}

@@ -1,6 +1,7 @@
 import { lifetimeOdds, lifetimeYears } from "./ages";
 import { describeBill, describeChange, describeCost, describePay, type MonthlyFlow } from "./extras";
 import { capitalize, outlastsAll } from "./format";
+import { closestMix } from "./mix";
 import { MODELS, modelDefinition, type MarketModel } from "./models";
 import { currency, formatInput, scenarios, type Assumptions, type Basis, type Guardrails } from "./projection";
 import {
@@ -8,6 +9,7 @@ import {
   lastsOn,
   MAX_YEARS,
   medianLeft,
+  oddsByYear,
   runSimulation,
   searchSpendForSuccess,
   simulateGrowth,
@@ -56,25 +58,38 @@ export interface LowerReturns extends Pick<LowerMarkets, "points" | "rate"> {
   successRate: number;
   /** The longest the money lasts in at least 9 in 10 simulated markets, in months, past the plan's end too. */
   lasts: number;
+  /** The chance the money lasts to the end of each year, from year 0 and on past the plan's end. */
+  odds: number[];
 }
 
+type Usual = Pick<Assumptions, "rate" | "volatility">;
+type Setup = Pick<OddsPlan, "scenario" | "extras" | "model">;
+
 /**
- * A plan's simulated markets with a point off the market return every year, except in a stress scenario's fixed
- * years. Everything else stays the same, and so does what guardrails expect, since nobody is told beforehand.
- * Null at a 0% return.
+ * A plan's simulated markets with a lower market return every year, except in a stress scenario's fixed years.
+ * Everything else stays the same, and so does what guardrails expect, since nobody is told beforehand. Null when the
+ * return isn't lower.
  */
-export function marketsEarningLess(
+function marketsEarning(
+  rate: number,
   markets: SimulatedMarkets,
-  { rate: usual, volatility }: Pick<Assumptions, "rate" | "volatility">,
-  { scenario, extras, model }: Pick<OddsPlan, "scenario" | "extras" | "model">,
+  { rate: usual, volatility }: Usual,
+  { scenario, extras, model }: Setup,
   draws: NormalDraws
 ): LowerMarkets | null {
-  // Rounded to the slider's step, so 8.3 − 1 doesn't come out as 7.300000000000001.
-  const rate = Math.max(0, Math.round((usual - SHORTFALL) * 10) / 10);
   if (rate >= usual) return null;
   const growth = simulateGrowth(draws, { rate, volatility }, markets.years, scenario, extras, model);
   return { points: Math.round((usual - rate) * 10) / 10, rate, markets: { ...markets, growth } };
 }
+
+/** A plan's simulated markets with a point off the market return. Null at a 0% return. */
+export const marketsEarningLess = (markets: SimulatedMarkets, usual: Usual, setup: Setup, draws: NormalDraws): LowerMarkets | null =>
+  // Rounded to the slider's step, so 8.3 − 1 doesn't come out as 7.300000000000001.
+  marketsEarning(Math.max(0, Math.round((usual.rate - SHORTFALL) * 10) / 10), markets, usual, setup, draws);
+
+/** A plan's simulated markets at the forecast for a mix like its own. Null when the plan already expects no more. */
+export const marketsAsForecast = (markets: SimulatedMarkets, usual: Usual, setup: Setup, draws: NormalDraws): LowerMarkets | null =>
+  marketsEarning(closestMix(usual.volatility).forecast, markets, usual, setup, draws);
 
 /** How a plan comes out when its markets earn less. */
 export function withLowerReturns(
@@ -83,7 +98,7 @@ export function withLowerReturns(
   guardrails: Guardrails | null
 ): LowerReturns {
   const run = runSimulation(markets, portfolio, spend, { guardrails });
-  return { points, rate, successRate: run.successRate, lasts: lastsOn(run, 0.9) };
+  return { points, rate, successRate: run.successRate, lasts: lastsOn(run, 0.9), odds: oddsByYear(run) };
 }
 
 /** How long a plan lasts in each market model, from the same random draws. */

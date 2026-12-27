@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { flushSync } from "react-dom";
 import { BookOpen, CalendarDays, Check, Columns2, Download, LayoutDashboard, Link2 } from "lucide-react";
 import { editPlan } from "./lib/editor";
-import { describeDuration, describeOutlook, firstChartEvent } from "./lib/outlook";
+import { describeOutlook, firstChartEvent } from "./lib/outlook";
 import { StressTests } from "./components/StressTests";
 import { Fold } from "./components/Fold";
 import { Inputs } from "./components/Inputs";
 import { useNotices } from "./components/notices";
 import { Outlook } from "./components/Outlook";
 import { BalanceChart } from "./components/BalanceChart";
+import { Forecast } from "./components/Forecast";
 import { LastsChart } from "./components/LastsChart";
 import { YearlyTable } from "./components/YearlyTable";
 import { Comparison, type StrategyRow } from "./components/Comparison";
@@ -61,7 +62,7 @@ import {
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
 import { formatRate, formatSuccess, formatTargetRate, lastsUntil } from "./lib/format";
-import { incomeAfterSavings, marketsEarningLess, MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
+import { incomeAfterSavings, marketsAsForecast, marketsEarningLess, MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
 import {
   browserStorage,
   defaultSettings,
@@ -248,6 +249,14 @@ export default function App() {
     () => lowerMarkets && withLowerReturns(lowerMarkets, { portfolio, spend }, guardrails),
     [lowerMarkets, portfolio, spend, guardrails]
   );
+  const forecastMarkets = useMemo(
+    () => marketsAsForecast(markets, { rate, volatility }, { scenario, extras, model }, draws),
+    [markets, rate, volatility, scenario, extras, model, draws]
+  );
+  const forecast = useMemo(
+    () => forecastMarkets && withLowerReturns(forecastMarkets, { portfolio, spend }, guardrails),
+    [forecastMarkets, portfolio, spend, guardrails]
+  );
   const lifetime = useMemo(() => ages && lifetimeOdds(planRun, ages), [ages, planRun]);
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
   // Only Compare shows how the 4% and 3% rules come out, so they wait until it's open.
@@ -365,7 +374,6 @@ export default function App() {
   const handleReset = () => applySettings(defaultSettings);
 
   const summary = describeOutlook(planRun.successRate, years, age, scenario);
-  const duration = describeDuration(planLasts.most, { years, shown, age });
   const selectView = (next: View, focusId?: string) => {
     flushSync(() => setView(next));
     if (focusId) scrollTo(focusId)?.focus({ preventScroll: true });
@@ -500,8 +508,8 @@ export default function App() {
 
               <section className="card coverage">
                 <h2>How long could savings last?</h2>
-                <p>In about 9 out of 10 simulations, savings last <b>{duration.lasts}</b>, {duration.beside}.</p>
-                <LastsChart odds={planOdds.slice(0, shown + 1)} horizon={years} lasts={planLasts.most} age={age} partner={ages?.partner ?? null} />
+                <Forecast values={values} shown={shown} age={age} lasts={planLasts.most} successRate={planRun.successRate} forecast={forecast} />
+                <LastsChart odds={planOdds.slice(0, shown + 1)} forecast={forecast && forecast.odds.slice(0, shown + 1)} horizon={years} lasts={planLasts.most} age={age} partner={ages?.partner ?? null} />
                 {cuts && <p>Guardrails trim spending in {formatSuccess(cuts.trimmed)} of simulations, with cuts limited to {maxCut}%.</p>}
               </section>
 
@@ -526,7 +534,8 @@ export default function App() {
                     age={age}
                   />
                 </Fold>
-                {lower && (
+                {/* A forecast a point below the plan's return has said the same already. */}
+                {lower && lower.rate !== forecast?.rate && (
                   <Fold title="If markets earn less" summary={`${formatTargetRate(lower.successRate)} success`}>
                     <p className="more-text">
                       At {lower.rate.toFixed(1)}% a year instead of {(lower.rate + lower.points).toFixed(1)}%, the chance your money lasts{" "}

@@ -7,6 +7,7 @@ import { scenarios } from "../lib/projection";
 import { drawNormals, runSimulation, simulateMarkets } from "../lib/simulation";
 import { defaultSettings, type PlanSettings } from "../lib/storage";
 import { BalanceChart } from "./BalanceChart";
+import { Forecast } from "./Forecast";
 import { LastsChart } from "./LastsChart";
 import { ModelGuide } from "./ModelGuide";
 import { Outlook } from "./Outlook";
@@ -183,6 +184,33 @@ describe("the guide", () => {
   });
 });
 
+describe("the forecast beside the plan", () => {
+  const read = (rate: number, volatility: number, age: number | null = 65, forecast: number | null = 7) =>
+    renderToStaticMarkup(
+      <Forecast values={{ rate, volatility, years: 30 }} shown={55} age={age} lasts={423} successRate={0.94}
+        forecast={forecast === null ? null : { points: rate - forecast, rate: forecast, successRate: 0.8, lasts: 300, odds: [] }} />
+    ).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+  it("puts how long savings last at both returns side by side", () => {
+    const text = read(8, 12);
+    expect(text).toContain("Your 8.0% return to age 100 5 years past the end of your plan 94% chance of lasting to age 95");
+    expect(text).toContain("7.0%, the forecast to age 90 5 years short of your plan 80% chance of lasting to age 95");
+    expect(text).toContain("comes to 7.0% a year for 60% stocks, the mix closest to your 12% volatility. From 1928 to 2025 that mix earned 8.3%.");
+    expect(read(8, 12, null)).toContain("7.0%, the forecast 25 yrs 5 yrs short of your plan 80% chance of lasting 30 years");
+  });
+
+  it("calls a mix's own return what it earned", () => {
+    const text = read(8.3, 12.1);
+    expect(text).toContain("8.3%, earned since 1928");
+    expect(text).toContain("for 60% stocks. From 1928");
+  });
+
+  it("says so when the plan already expects no more", () => {
+    expect(read(6, 12, 65, null)).toContain("Your 6.0% return is already below J.P. Morgan’s 2027 forecast of 7.0% a year for 60% stocks");
+    expect(read(7, 12, 65, null)).toContain("already the same as J.P. Morgan’s");
+  });
+});
+
 describe("the chance savings last, by age", () => {
   const odds = [1, 1, 0.95, 0.8, 0.5, 0.2];
   const chart = (props: Partial<Parameters<typeof LastsChart>[0]> = {}) =>
@@ -198,6 +226,14 @@ describe("the chance savings last, by age", () => {
     const y = (chance: number) => Number(html.match(new RegExp(`<text class="tick"[^>]* y="([\\d.]+)"[^>]*>${chance}%`))?.[1]) - 4;
     const [, dot] = html.match(/<circle class="series-dot"[^>]* cy="([\d.]+)"/) ?? [];
     expect(Number(dot)).toBeCloseTo(y(0) + 0.9 * (y(100) - y(0)), 6);
+  });
+
+  it("adds a forecast's lower chances to the line, to what's read out and not to the axis", () => {
+    const html = chart({ forecast: [1, 1, 0.85, 0.6, 0.3, 0.1] });
+    expect(html.match(/<path class="forecast-line"/g)).toHaveLength(1);
+    expect(html).toContain('aria-valuetext="Age 67: savings last this long in 95% of simulations, or 85% at the forecast return"');
+    expect(texts(html)).toEqual(texts(chart()));
+    expect(chart()).not.toContain("forecast");
   });
 
   it("goes by years without an age, and asks for one", () => {

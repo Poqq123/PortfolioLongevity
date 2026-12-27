@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { noExtras, type Extras, type Income } from "./extras";
 import { MODELS } from "./models";
-import { differences, incomeAfterSavings, marketsEarningLess, marketsFor, modelOutcomes, outcomeOf, withLowerReturns, yearsCovered, yearsShown } from "./outcome";
+import { differences, incomeAfterSavings, marketsAsForecast, marketsEarningLess, marketsFor, modelOutcomes, outcomeOf, withLowerReturns, yearsCovered, yearsShown } from "./outcome";
 import { calculateBenchmarks, project, type ScenarioKey } from "./projection";
-import { drawNormals, lastsOn, runSimulation, simulateMarkets } from "./simulation";
+import { drawNormals, lastsOn, oddsByYear, runSimulation, simulateMarkets } from "./simulation";
 import { defaultSettings, type OddsPlan } from "./storage";
 
 const draws = drawNormals(1);
@@ -61,6 +61,33 @@ describe("lower returns", () => {
     const { successRate } = lowerFor(change({}, { ...flexible, extras: withIncome(pension) })) ?? {};
     // Knowing about the lower return would value the pension higher, and cut spending less.
     expect(successRate).toBeGreaterThanOrEqual(successOf(change({ rate: 7 }, { ...flexible, extras: withIncome(pension) })));
+  });
+});
+
+describe("the forecast", () => {
+  const forecastFor = (from: OddsPlan) => {
+    const markets = marketsAsForecast(marketsFor(from, draws), from.values, from, draws);
+    return markets && withLowerReturns(markets, from.values, from.flexible ? { maxCut: from.maxCut } : null);
+  };
+
+  it("is the same plan at the return forecast for the closest mix", () => {
+    expect(forecastFor(plan)).toMatchObject({ points: 1, rate: 7, successRate: successOf(change({ rate: 7 })) });
+    const stocks = change({ rate: 10, volatility: 19.4 });
+    expect(forecastFor(stocks)).toMatchObject({ points: 2.5, rate: 7.5, successRate: successOf(change({ rate: 7.5, volatility: 19.4 })) });
+  });
+
+  it("gives the chance the money lasts to each age, which agrees with the rest", () => {
+    const forecast = forecastFor(plan);
+    const { portfolio, spend } = plan.values;
+    const at7 = change({ rate: 7 });
+    expect(forecast?.odds).toEqual(oddsByYear(runSimulation(marketsFor(at7, draws), portfolio, spend)));
+    expect(forecast?.odds[30]).toBe(forecast?.successRate);
+  });
+
+  it("is left out of plans that already expect no more", () => {
+    expect(forecastFor(change({ rate: 7 }))).toBeNull();
+    expect(forecastFor(change({ rate: 5 }))).toBeNull();
+    expect(forecastFor(change({ rate: 7.1 }))).toMatchObject({ points: 0.1, rate: 7 });
   });
 });
 
