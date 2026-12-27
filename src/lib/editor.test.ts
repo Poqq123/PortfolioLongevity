@@ -8,7 +8,7 @@ const settings = {
   values: { ...defaultSettings.values, spend: 5600 },
   ages: { you: 65, partner: 63 }
 };
-const initial: Editor = { settings, trial: null };
+const initial: Editor = { settings, trial: null, replaced: null };
 
 describe("reversible spending trials", () => {
   it.each([100, 4718, 5934, 50000])("tries $%i exactly and restores the entire previous plan", amount => {
@@ -56,5 +56,45 @@ describe("reversible spending trials", () => {
     });
     expect(savings.settings.flexible).toBe(false);
     expect(editPlan(savings, { type: "undo" })).toEqual(initial);
+  });
+});
+
+describe("undoing a reset", () => {
+  const reset = editPlan(initial, { type: "reset" });
+
+  it("brings the whole plan back, with a trial that was going on", () => {
+    expect(reset).toEqual({ settings: defaultSettings, trial: null, replaced: { settings, trial: null } });
+    expect(editPlan(reset, { type: "undoReset" })).toEqual(initial);
+    const trial = editPlan(initial, { type: "spend", amount: 5934 });
+    const restored = editPlan(editPlan(trial, { type: "reset" }), { type: "undoReset" });
+    expect(restored).toEqual(trial);
+    expect(editPlan(restored, { type: "undo" })).toEqual(initial);
+  });
+
+  it("is over once the plan is changed or another is opened", () => {
+    for (const state of [
+      editPlan(reset, { type: "edit", patch: { seed: 713 } }),
+      editPlan(reset, { type: "spend", amount: 5934 }),
+      editPlan(reset, { type: "way", way: "cuts", plan: { ...defaultSettings, flexible: true } }),
+      editPlan(reset, { type: "open", settings })
+    ]) {
+      expect(state.replaced).toBeNull();
+      expect(editPlan(state, { type: "undoReset" })).toBe(state);
+    }
+  });
+
+  it("stays through changes that change nothing, and keeps the dollars chosen since", () => {
+    expect(editPlan(reset, { type: "edit", patch: { seed: defaultSettings.seed } })).toBe(reset);
+    expect(editPlan(reset, { type: "reset" })).toBe(reset);
+    const trial = editPlan(initial, { type: "spend", amount: 5934 });
+    const future = editPlan(editPlan(trial, { type: "reset" }), { type: "basis", basis: "nominal" });
+    const restored = editPlan(future, { type: "undoReset" });
+    expect(restored.settings).toEqual({ ...trial.settings, basis: "nominal" });
+    expect(editPlan(restored, { type: "undo" }).settings).toEqual({ ...settings, basis: "nominal" });
+  });
+
+  it("isn't offered when there was nothing to reset", () => {
+    const untouched: Editor = { settings: defaultSettings, trial: null, replaced: null };
+    expect(editPlan(untouched, { type: "reset" })).toBe(untouched);
   });
 });

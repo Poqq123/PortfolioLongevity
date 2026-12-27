@@ -79,6 +79,9 @@ export function settingsFromUrl(search: string): PlanSettings {
 export const settingsToUrl = ({ values, basis, scenario, seed, flexible, maxCut, extras, ages, model }: PlanSettings): string =>
   buildUrlSearch(values, basis, scenario, seed, flexible ? { maxCut } : null, extras, ages, model);
 
+/** The same link with the plan after "#", which browsers never send to the web host. The address and Share use this one. */
+export const settingsToPrivateUrl = (settings: PlanSettings): string => settingsToUrl(settings).replace("?", "#");
+
 /** Whether two plans set up exactly the same page. */
 export const samePlan = (a: PlanSettings, b: PlanSettings): boolean =>
   sameOdds(a, b) && a.basis === b.basis && a.seed === b.seed;

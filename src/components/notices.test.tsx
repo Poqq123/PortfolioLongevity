@@ -85,6 +85,7 @@ function Plan({ start }: { start?: Partial<PlanSettings> }) {
       onMaxCutChange={maxCut => patch({ maxCut })}
       onChange={(key, value) => setPlan(now => ({ ...now, values: { ...now.values, [key]: value } }))}
       onReset={() => setPlan(defaultSettings)}
+      onUndoReset={null}
       models={null}
       shortcuts={null}
     />

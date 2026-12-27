@@ -3,7 +3,8 @@ import { defaultSettings, settingsToUrl } from "../lib/storage";
 
 /**
  * Opens the default plan. A link's plan comes before the one kept in this browser, so this gets past a plan that stops
- * the page. Made ahead of time, so it's there whatever goes wrong later.
+ * the page. It goes in the query, unlike other links, because a change after "#" wouldn't load the page again, and it says
+ * nothing about anyone. Made ahead of time, so it's there whatever goes wrong later.
  */
 const newPlan = settingsToUrl(defaultSettings);
 

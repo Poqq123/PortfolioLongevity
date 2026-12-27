@@ -1,5 +1,5 @@
 import type { PlanLink } from "./handoff";
-import { cleanName, settingsFromUrl, settingsToUrl, type SavedPlan } from "./storage";
+import { cleanName, settingsFromUrl, settingsToPrivateUrl, type SavedPlan } from "./storage";
 
 /**
  * A yearly calendar event that brings someone back to check a plan. Its link carries the whole plan, with its name and
@@ -29,7 +29,7 @@ const startOf = ({ savedAt }: SavedPlan, now: number) => (savedAt > 0 ? Math.min
 
 /** The part of a reminder's link after the page's address. */
 export function reminderLink(plan: SavedPlan, now: number): string {
-  const params = new URLSearchParams(settingsToUrl(plan.settings));
+  const params = new URLSearchParams(settingsToPrivateUrl(plan.settings).slice(1));
   params.set(LINK_KEYS.saved, dayStamp(startOf(plan, now)));
   params.set(LINK_KEYS.name, plan.name);
   params.set(LINK_KEYS.id, plan.id);

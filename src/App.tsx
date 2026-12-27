@@ -71,7 +71,7 @@ import {
   remembersLatest,
   samePlan,
   saveLatestPlan,
-  settingsToUrl,
+  settingsToPrivateUrl,
   type PlanSettings,
   type SavedPlan
 } from "./lib/storage";
@@ -124,7 +124,7 @@ export default function App() {
 
   const [view, setView] = useState<View>("Overview");
   const plansButton = useRef<HTMLButtonElement>(null);
-  const [{ settings, trial }, dispatch] = useReducer(editPlan, { settings: opening, trial: null });
+  const [{ settings, trial, replaced }, dispatch] = useReducer(editPlan, { settings: opening, trial: null, replaced: null });
   const { values, scenario, basis, seed, flexible, maxCut, extras, ages, model } = settings;
   const setBasis = (basis: Basis) => dispatch({ type: "basis", basis });
   const trySpending = (amount: number) => dispatch({ type: "spend", amount });
@@ -169,12 +169,12 @@ export default function App() {
   // A reminder's link goes straight to the check.
   useEffect(() => (reminded ? arrive(() => goToCheck(true)) : undefined), [reminded]);
 
-  // The plan's own link, for the address and for sharing. A plan that arrived after "#" stays there, out of
-  // what the browser sends to the web host, and a hand-off keeps its own link until it's changed, so
+  // The plan's own link, for the address and for sharing. The plan goes after "#", out of what the browser sends to the
+  // web host, also when it arrived in an older link that didn't. A hand-off keeps its own link until it's changed, so
   // reloading the page brings its note back.
   const planLink = handoff && samePlan(settings, opening)
     ? "#" + link.query
-    : settingsToUrl(settings).replace("?", link.isPrivate ? "#" : "?");
+    : settingsToPrivateUrl(settings);
 
   // A reminder's link stays in the address until its check is closed or the plan is changed, so reloading the page brings
   // the check back. Share leaves the check out.
@@ -186,14 +186,14 @@ export default function App() {
     showPlan();
 
     // Going to a new "#" doesn't reload the page by itself: open the plan if it carries one. A jump to
-    // a place on the page replaces a private plan in the address, so put that back.
+    // a place on the page replaces the plan in the address, so put that back.
     const handleHashChange = () => {
       if (hasPrivatePlan(window.location.hash)) window.location.reload();
-      else if (link.isPrivate) showPlan();
+      else showPlan();
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [address, link]);
+  }, [address]);
 
   // Keep the latest plan in this browser, starting from the first change: just opening a link shouldn't
   // replace the plan kept from last time.
@@ -371,7 +371,22 @@ export default function App() {
     setMoved({ before, after: { age: next.you, extras: shifted }, over, end });
   };
 
-  const handleReset = () => applySettings(defaultSettings);
+  // A reset puts away what else belongs to the plan, so undoing it brings that back too.
+  const [putAway, setPutAway] = useState<{ handoff: typeof handoff; moved: typeof moved } | null>(null);
+  const handleReset = () => {
+    setPutAway({ handoff, moved });
+    setHandoff(null);
+    setMoved(null);
+    notices.clearNotices();
+    dispatch({ type: "reset" });
+  };
+  const undoReset = () => {
+    setHandoff(putAway?.handoff ?? null);
+    setMoved(putAway?.moved ?? null);
+    setPutAway(null);
+    notices.clearNotices();
+    dispatch({ type: "undoReset" });
+  };
 
   const summary = describeOutlook(planRun.successRate, years, age, scenario);
   const selectView = (next: View, focusId?: string) => {
@@ -466,6 +481,7 @@ export default function App() {
               onMaxCutChange={maxCut => dispatch({ type: "edit", patch: { maxCut } })}
               onChange={(key, value) => dispatch({ type: "edit", patch: { values: { [key]: value } } })}
               onReset={handleReset}
+              onUndoReset={replaced ? undoReset : null}
               models={<MarketModels plan={settings} draws={draws} onChange={model => dispatch({ type: "edit", patch: { model } })} />}
               shortcuts={
                 <SpendingShortcuts

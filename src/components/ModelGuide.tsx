@@ -158,6 +158,10 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 Saved plans live only in this browser, which can clear them: Safari does after 7 days of use without a visit here. Under <b>Saved plans</b>, <b>Download</b> puts them all in one file, and <b>Restore a backup</b> adds them back here or in another browser, leaving the plans already there as they are. <b>Remind me</b> makes a yearly calendar event for one plan. Its link opens the check with that plan, even if this browser has cleared it. Anyone with the file or the link can see the plans in it.
               </dd>
+              <dt>Sharing a plan</dt>
+              <dd>
+                <b>Share</b> copies a link that opens this plan. The plan’s numbers are in the link itself, after the <b>#</b>, a part browsers never send to the web host. Anyone you give the link to can see them. Links from before still open, but they carry the plan where the host does get it, so share a new one instead. <b>Reset</b> starts over from the page’s own numbers, and <b>Undo reset</b> brings your plan back until you change something.
+              </dd>
               <dt>Comparing saved plans</dt>
               <dd>
                 Open <b>Saved plans</b> to save the current settings in this browser. In <b>Compare</b>, select up to three names to see them alongside the current plan. All columns use the same draws, so a saved plan’s numbers may differ slightly from its original draw. The table below compares the current plan with the 3% and 4% rules.

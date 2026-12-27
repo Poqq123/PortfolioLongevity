@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Undo2 } from "lucide-react";
 import {
   clampInput,
   currency,
@@ -37,6 +37,8 @@ interface Props {
   onMaxCutChange: (percent: number) => void;
   onChange: (key: InputKey, value: number) => void;
   onReset: () => void;
+  /** Brings back the plan from before a reset, or null when there's none to bring back. */
+  onUndoReset: (() => void) | null;
   /** The choice of market model. */
   models: ReactNode;
   /** Monthly amounts to pick from, under the spending rule. */
@@ -70,6 +72,7 @@ export function Inputs({
   onMaxCutChange,
   onChange,
   onReset,
+  onUndoReset,
   models,
   shortcuts
 }: Props) {
@@ -207,10 +210,20 @@ export function Inputs({
     <section className={`card inputs-card${expanded ? " expanded" : ""}`} aria-labelledby="inputs-title">
       <div className="inputs-head">
         <h2 id="inputs-title">Your plan</h2>
-        <button type="button" className="btn btn-ghost btn-sm reset-plan" onClick={onReset} title="Restore the default inputs">
-          <RotateCcw size={14} aria-hidden="true" />
-          Reset
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm reset-plan"
+          title={onUndoReset ? "Bring back the plan from before the reset" : "Restore the default inputs"}
+          onClick={event => {
+            // The second click of a double click would undo what the first one did.
+            if (event.detail > 1) return;
+            (onUndoReset ?? onReset)();
+          }}
+        >
+          {onUndoReset ? <Undo2 size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
+          {onUndoReset ? "Undo reset" : "Reset"}
         </button>
+        <span className="sr-only" role="status">{onUndoReset ? "Your plan was reset. You can undo it." : ""}</span>
         <button type="button" className="expand-plan" aria-expanded={expanded} aria-controls="plan-details" onClick={() => setExpanded(!expanded)}>
           {expanded ? "Done" : "Edit plan"}
         </button>

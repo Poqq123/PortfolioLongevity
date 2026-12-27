@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noExtras } from "./extras";
 import { MODELS, RECOMMENDED_MODEL, type MarketModel } from "./models";
+import { readPlanLink } from "./handoff";
 import { buildUrlSearch, defaults } from "./projection";
 import { DEFAULT_SEED } from "./simulation";
 import {
@@ -20,6 +21,7 @@ import {
   saveLatestPlan,
   setRemembersLatest,
   settingsFromUrl,
+  settingsToPrivateUrl,
   settingsToUrl,
   STORAGE_KEYS,
   suggestName,
@@ -136,7 +138,14 @@ describe("the latest plan", () => {
       ages: { you: 64, partner: 62 },
       model: "history"
     };
-    for (const settings of [defaultSettings, plan, full]) expect(settingsFromUrl(settingsToUrl(settings))).toEqual(settings);
+    for (const settings of [defaultSettings, plan, full]) {
+      expect(settingsFromUrl(settingsToUrl(settings))).toEqual(settings);
+      // The page's own links have it all after "#", so none of it reaches the web host.
+      const page = new URL(settingsToPrivateUrl(settings), "https://example.com/");
+      expect(page.search).toBe("");
+      expect(readPlanLink(page.search, page.hash).isPrivate).toBe(true);
+      expect(settingsFromUrl(readPlanLink(page.search, page.hash).query)).toEqual(settings);
+    }
   });
 });
 

@@ -10,7 +10,8 @@ import {
 } from "./projection";
 
 /**
- * Plans carried in the part of a link after "#", which browsers never send to the web host.
+ * Plans carried in the part of a link after "#", which browsers never send to the web host. This page's own links do the
+ * same. Older ones have the plan in the query instead. Those still open, and the address moves the plan after "#".
  *
  * BracketWise hands a plan over this way:
  *
@@ -63,7 +64,7 @@ export interface Handoff {
 export interface PlanLink {
   /** The plan's parameters, without a leading "?" or "#". Empty when the address carries no plan. */
   query: string;
-  /** Whether they came after "#", so the page keeps them there instead of moving them into the query. */
+  /** Whether they came after "#", as they do in every link but the oldest ones. */
   isPrivate: boolean;
 }
 
