@@ -3,11 +3,11 @@ import { feeKeeps, noExtras, type Extras } from "./extras";
 import { INFLATION_GAPS, surprisesAt, YEARS } from "./history";
 import { HISTORY_RUN, INFLATION_DRIFT, ORIGINAL_MODEL, type MarketModel } from "./models";
 import {
-  highestSpend,
   inputs,
   priceLevels,
   runWithdrawals,
   scenarioReturn,
+  yearlyAmounts,
   type Assumptions,
   type Basis,
   type Guardrails,
@@ -15,8 +15,11 @@ import {
   type ScenarioKey
 } from "./projection";
 
-/** How many market paths each simulation runs. */
-export const SIMULATION_PATHS = 1_000;
+/**
+ * How many market paths each simulation runs. The more there are, the less the results depend on which ones were drawn:
+ * with 5,000, two sets mostly agree within a year on how long the money lasts. With 1,000 they could be 3 or more apart.
+ */
+export const SIMULATION_PATHS = 5_000;
 
 /** The success rate the odds-based spend shortcut aims for. */
 export const SUCCESS_TARGET = 0.9;
@@ -152,29 +155,43 @@ export function simulateMarkets(
   horizon: number = years,
   model: MarketModel = ORIGINAL_MODEL
 ): SimulatedMarkets {
-  const { paths, yearsPerPath, z, history } = draws;
+  const { paths, yearsPerPath } = draws;
   if (years > yearsPerPath) throw new RangeError(`The draws cover ${yearsPerPath} years, not ${years}.`);
-  const median = 1 + rate / 100;
-  const sigma = logVolatility(rate, volatility);
-  const keeps = feeKeeps(extras.fee);
-  const growth = new Float64Array(paths * years);
-  const surprises = model === "history" ? surprisesAt(volatility) : null;
-
-  for (let year = 1; year <= years; year++) {
-    const fixed = scenarioReturn(scenario, year);
-    // Same expression as the steady projection, so zero volatility reproduces it exactly.
-    const fixedGrowth = fixed === null ? 0 : ((1 + fixed / 100) * keeps) ** (1 / 12);
-    for (let path = 0; path < paths; path++) {
-      const draw = path * yearsPerPath + year - 1;
-      growth[path * years + year - 1] = fixed === null
-        ? (median * Math.exp(sigma * (surprises ? surprises[history[draw]] : z[draw])) * keeps) ** (1 / 12)
-        : fixedGrowth;
-    }
-  }
-
+  const growth = simulateGrowth(draws, { rate, volatility }, years, scenario, extras, model);
   const priceLevel = priceLevels(inflation, years, scenario);
   const drift = model === "steady" ? null : driftPrices(draws, years, scenario, model);
   return { paths, years, horizon, growth, priceLevel, drift, flow: buildCashFlow(extras, rate, priceLevel, years, horizon) };
+}
+
+/** The growth in `simulateMarkets`, which nothing about prices, income or costs changes. */
+export function simulateGrowth(
+  { paths, yearsPerPath, z, history }: NormalDraws,
+  { rate, volatility }: Pick<Assumptions, "rate" | "volatility">,
+  years: number,
+  scenario: ScenarioKey,
+  { fee }: Extras,
+  model: MarketModel
+): Float64Array {
+  const keeps = feeKeeps(fee);
+  // The same expression as the steady projection, so zero volatility reproduces it exactly.
+  const monthly = (percent: number) => ((1 + percent / 100) * keeps) ** (1 / 12);
+  const median = monthly(rate);
+  const sigma = logVolatility(rate, volatility) / 12;
+  const surprises = model === "history" ? surprisesAt(volatility) : null;
+  // A stress scenario's fixed years, and 0 for the ones drawn at random.
+  const fixed = Float64Array.from({ length: years }, (_, index) => {
+    const percent = scenarioReturn(scenario, index + 1);
+    return percent === null ? 0 : monthly(percent);
+  });
+
+  const growth = new Float64Array(paths * years);
+  for (let path = 0; path < paths; path++) {
+    for (let year = 1; year <= years; year++) {
+      const draw = path * yearsPerPath + year - 1;
+      growth[path * years + year - 1] = fixed[year - 1] || median * Math.exp(sigma * (surprises ? surprises[history[draw]] : z[draw]));
+    }
+  }
+  return growth;
 }
 
 /** Where inflation that isn't the planned one takes prices, for `SimulatedMarkets.drift`. */
@@ -187,6 +204,7 @@ function driftPrices(
   const { spread, carry } = INFLATION_DRIFT;
   // What's new each year is this much, so that with what carries over the gaps settle at `spread`.
   const fresh = spread * Math.sqrt(1 - carry * carry);
+  const planned = Array.from({ length: years }, (_, index) => scenarioReturn(scenario, index + 1) !== null);
   const drift = new Float64Array(paths * (years + 1));
   for (let path = 0; path < paths; path++) {
     const start = path * (years + 1);
@@ -195,7 +213,7 @@ function driftPrices(
     let total = 0;
     for (let year = 1; year <= years; year++) {
       const draw = path * yearsPerPath + year - 1;
-      if (scenarioReturn(scenario, year) !== null) gap = 0;
+      if (planned[year - 1]) gap = 0;
       else gap = model === "history" ? INFLATION_GAPS[history[draw]] : carry * gap + fresh * inflation[draw];
       total += gap;
       drift[start + year] = Math.exp(total);
@@ -222,26 +240,28 @@ export interface SimulationRun {
   lowestSpend: Float64Array | null;
 }
 
-/** Whether the money lasts the whole horizon on one path. */
+/** Tells whether the money lasts the whole horizon on a path. */
 export function pathLasts(
   markets: SimulatedMarkets,
-  path: number,
   portfolio: number,
   spend: number,
   guardrails: Guardrails | null
-): boolean {
+): (path: number) => boolean {
   const { horizon } = markets;
-  return runWithdrawals({ portfolio, spend, years: horizon, guardrails }, marketPath(markets, path)).fundedMonths === horizon * 12;
+  const plan = { portfolio, spend, years: horizon, guardrails };
+  const amounts = yearlyAmounts(plan, markets);
+  return path => runWithdrawals(plan, marketPath(markets, path), {}, amounts).fundedMonths === horizon * 12;
 }
 
 /** The share of paths on which the money lasts the whole horizon, from 0 to 1, when nothing else about the run matters. */
 export function successRateOf(markets: SimulatedMarkets, portfolio: number, spend: number, guardrails: Guardrails | null): number {
+  const lasts = pathLasts(markets, portfolio, spend, guardrails);
   let successes = 0;
-  for (let path = 0; path < markets.paths; path++) if (pathLasts(markets, path, portfolio, spend, guardrails)) successes++;
+  for (let path = 0; path < markets.paths; path++) if (lasts(path)) successes++;
   return successes / markets.paths;
 }
 
-/** Runs one spending plan through every simulated path, using the same monthly loop as `project()`. */
+/** Runs one spending plan through every simulated path, with the same cash flow as `project()`. */
 export function runSimulation(
   markets: SimulatedMarkets,
   portfolio: number,
@@ -250,17 +270,15 @@ export function runSimulation(
 ): SimulationRun {
   const { paths, years, horizon, priceLevel, drift } = markets;
   const plan = { portfolio, spend, years, horizon, guardrails };
+  const amounts = yearlyAmounts(plan, markets);
   const fundedMonths = new Int32Array(paths);
   const balances = recordBalances ? new Float64Array(paths * (years + 1)) : null;
   const lowestSpend = guardrails ? new Float64Array(paths) : null;
   let successes = 0;
 
   for (let path = 0; path < paths; path++) {
-    const outcome = runWithdrawals(
-      plan,
-      marketPath(markets, path),
-      balances ? { balances, balancesStart: path * (years + 1) } : undefined
-    );
+    const record = balances ? { balances, balancesStart: path * (years + 1) } : {};
+    const outcome = runWithdrawals(plan, marketPath(markets, path), record, amounts);
     fundedMonths[path] = outcome.fundedMonths;
     if (lowestSpend) lowestSpend[path] = outcome.lowestSpend;
     if (outcome.fundedMonths >= horizon * 12) successes++;
@@ -276,18 +294,28 @@ function pathsNeeded(paths: number, target: number): number {
   return Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
 }
 
-/** Whether at least `target` (0 to 1) of the paths last, running no more of them than it takes to be sure. */
-export function reachesTarget(paths: number, target: number, lasts: (path: number) => boolean): boolean {
+/**
+ * Tells whether at least `target` (0 to 1) of the paths last, for one plan after another, running no more of them than it
+ * takes to be sure. The paths that ran out in the last plan go first: when the next one falls short too, enough of those
+ * settle it early.
+ */
+export function targetCheck(
+  paths: number,
+  target: number,
+  order: number[] = Array.from({ length: paths }, (_, path) => path)
+): (lasts: (path: number) => boolean) => boolean {
   const needed = pathsNeeded(paths, target);
-  let funded = 0;
-  for (let path = 0; path < paths; path++) {
-    if (lasts(path)) {
-      if (++funded >= needed) return true;
-    } else if (path + 1 - funded > paths - needed) {
-      return false;
+  return lasts => {
+    const lasting: number[] = [];
+    const runOut: number[] = [];
+    let next = 0;
+    while (lasting.length < needed && runOut.length <= paths - needed) {
+      const path = order[next++];
+      (lasts(path) ? lasting : runOut).push(path);
     }
-  }
-  return false;
+    order = runOut.concat(order.slice(next), lasting);
+    return lasting.length >= needed;
+  };
 }
 
 /**
@@ -295,44 +323,71 @@ export function reachesTarget(paths: number, target: number, lasts: (path: numbe
  * A higher number has to make it harder for a path to last. The answer always reaches the target and one more
  * doesn't, checked against full runs, so the rare path that breaks that rule can't make it wrong.
  */
-function highestLasting(paths: number, target: number, lasts: (path: number, amount: number) => boolean, ceiling: number): number {
+function highestLasting(paths: number, target: number, lastsAt: (amount: number) => (path: number) => boolean, ceiling: number): number {
   const needed = pathsNeeded(paths, target);
   // Bisection that only reruns the paths still in doubt. A path that lasts at some number should last at
   // any lower one, so a path that lasts at the top of the range lasts across all of it (`sure`), and one
-  // that runs out at the bottom runs out across all of it (dropped).
+  // that runs out at the bottom runs out across all of it (`gone`).
   let low = 0; // taken to reach the target, and `high` not to: both are checked below
   let high = ceiling;
-  let sure = 0;
+  let sure: number[] = [];
+  let gone: number[] = [];
   let open = Array.from({ length: paths }, (_, path) => path);
   while (high - low > 1) {
     const mid = Math.floor((low + high) / 2);
+    const lasts = lastsAt(mid);
     const lastsAtMid: number[] = [];
     const runsOutAtMid: number[] = [];
     let next = 0;
     // Stop once the answer at `mid` is certain; the paths not run yet stay in doubt.
     while (
       next < open.length &&
-      sure + lastsAtMid.length < needed &&
-      sure + lastsAtMid.length + open.length - next >= needed
+      sure.length + lastsAtMid.length < needed &&
+      sure.length + lastsAtMid.length + open.length - next >= needed
     ) {
       const path = open[next++];
-      (lasts(path, mid) ? lastsAtMid : runsOutAtMid).push(path);
+      (lasts(path) ? lastsAtMid : runsOutAtMid).push(path);
     }
     const notRun = open.slice(next);
-    if (sure + lastsAtMid.length >= needed) {
+    if (sure.length + lastsAtMid.length >= needed) {
       low = mid;
+      gone = gone.concat(runsOutAtMid);
       open = lastsAtMid.concat(notRun);
     } else {
       high = mid;
-      sure += lastsAtMid.length;
+      sure = sure.concat(lastsAtMid);
       open = runsOutAtMid.concat(notRun);
     }
   }
 
-  // Check the answer with every path, and fall back to a plain search over full runs if it's wrong.
-  const reaches = (amount: number) => reachesTarget(paths, target, path => lasts(path, amount));
-  if (reaches(low) && !reaches(low + 1)) return low;
-  return highestSpend(reaches, ceiling);
+  // Check the answer with every path, starting with the likeliest to run out. If it's wrong it's close, so look around it
+  // in steps that double, and then between the last two.
+  const check = targetCheck(paths, target, gone.concat(open, sure));
+  const reaches = (amount: number) => check(lastsAt(amount));
+  if (reaches(low)) {
+    high = ceiling + 1;
+    for (let step = 1; low < ceiling; step *= 2) {
+      const next = Math.min(ceiling, low + step);
+      if (!reaches(next)) {
+        high = next;
+        break;
+      }
+      low = next;
+    }
+  } else {
+    high = low;
+    for (let step = 1; high > 0; step *= 2) {
+      low = Math.max(0, high - step);
+      if (reaches(low)) break;
+      high = low;
+    }
+  }
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (reaches(mid)) low = mid;
+    else high = mid;
+  }
+  return low;
 }
 
 /**
@@ -350,7 +405,7 @@ export function searchSpendForSuccess(
 ): number {
   // Spending the whole portfolio in a month, on top of any income, runs out in the second.
   const ceiling = Math.min(tooMuch, Math.ceil(portfolio + (markets.flow ? markets.flow.income[0] : 0)));
-  return highestLasting(markets.paths, target, (path, spend) => pathLasts(markets, path, portfolio, spend, guardrails), ceiling);
+  return highestLasting(markets.paths, target, spend => pathLasts(markets, portfolio, spend, guardrails), ceiling);
 }
 
 /**
@@ -366,10 +421,22 @@ export function searchPortfolioForSuccess(
 ): number | null {
   const least = (Math.floor(above / step) + 1) * step;
   if (least > most) return null;
-  // Counted down from the most, so that a higher number makes it harder to last.
-  const lasts = (path: number, stepsLess: number) => pathLasts(markets, path, most - stepsLess * step, spend, guardrails);
-  if (!reachesTarget(markets.paths, target, path => lasts(path, 0))) return null;
-  return most - highestLasting(markets.paths, target, lasts, (most - least) / step) * step;
+  const check = targetCheck(markets.paths, target);
+  const reaches = (portfolio: number) => check(pathLasts(markets, portfolio, spend, guardrails));
+  // It's rarely far above, so go up from the least in steps that double, and then look between the last two.
+  let tooLittle = least;
+  let enough = least;
+  for (let more = step; !reaches(enough); more *= 2) {
+    if (enough === most) return null;
+    tooLittle = enough;
+    enough = Math.min(most, enough + more);
+  }
+  while (enough - tooLittle > step) {
+    const between = tooLittle + Math.floor((enough - tooLittle) / step / 2) * step;
+    if (reaches(between)) enough = between;
+    else tooLittle = between;
+  }
+  return enough;
 }
 
 /** With guardrails, the share of paths whose spending was ever trimmed, and the share cut all the way to the floor. */
@@ -403,7 +470,8 @@ export function hasPathFormula({ flow, horizon }: SimulatedMarkets): boolean {
  *
  * Income adds its own present value to the portfolio and costs take theirs away, so the balance can
  * rise again. Then every month has to be covered by what has arrived so far: the limit is the lowest of the
- * ones each month sets, and it's below zero when the costs alone run the money out.
+ * ones each month sets, and it's below zero when the costs alone run the money out. Within a year the limit
+ * only goes one way, so that's the one at the end of a year, or right after a one-off cost.
  */
 export function sustainableSpends(markets: SimulatedMarkets, portfolio: number): Float64Array {
   if (!hasPathFormula(markets)) throw new Error("With both income and tax, search for the spend instead.");
@@ -416,21 +484,29 @@ export function sustainableSpends(markets: SimulatedMarkets, portfolio: number):
     let otherValue = 0;
     let lowest = Infinity;
     for (let year = 1; year <= horizon; year++) {
-      // The same order as the monthly loop: a month's growth, then that month's withdrawal.
       const shrink = 1 / growth[path * years + year - 1];
       const ratio = drift ? drift[path * (years + 1) + year - 1] : 1;
       const withdrawal = priceLevel[(year - 1) * 12] * ratio * (flow ? flow.share[year - 1] / keeps : 1);
       const bill = flow ? flow.bill[year - 1] + (ratio - 1) * flow.rising.bill[year - 1] : 0;
       const income = flow ? flow.income[year - 1] + (ratio - 1) * flow.rising.income[year - 1] : 0;
-      for (let month = 1; month <= 12; month++) {
-        discount *= shrink;
-        presentValue += withdrawal * discount;
-        if (flow) {
-          const costs = bill + (month === 1 ? flow.cost[year - 1] * ratio : 0);
-          otherValue += (income - costs / keeps) * discount;
-          lowest = Math.min(lowest, (portfolio + otherValue) / presentValue);
+      // What a dollar at the end of the first month is worth, after that month's growth, and one at the end of every month.
+      const two = shrink * shrink;
+      const four = two * two;
+      const eight = four * four;
+      const first = discount * shrink;
+      const all = first * ((1 + shrink) * (1 + two) * (1 + four + eight));
+      if (flow) {
+        const extra = income - bill / keeps;
+        const cost = flow.cost[year - 1] * ratio;
+        if (cost > 0) {
+          otherValue -= (cost / keeps) * first;
+          lowest = Math.min(lowest, (portfolio + otherValue + extra * first) / (presentValue + withdrawal * first));
         }
+        otherValue += extra * all;
       }
+      presentValue += withdrawal * all;
+      if (flow) lowest = Math.min(lowest, (portfolio + otherValue) / presentValue);
+      discount *= eight * four;
     }
     spends[path] = flow ? lowest : portfolio / presentValue;
   }
@@ -458,7 +534,7 @@ export function spendForSuccess(sorted: Float64Array, target: number): number {
   return Math.max(0, Math.floor(sorted[sorted.length - pathsNeeded(sorted.length, target)]));
 }
 
-/** Linear interpolation between the closest ranks of an ascending array. */
+/** Linear interpolation between the closest ranks of an ascending array, or of one with just those in their places. */
 export function percentile(sorted: ArrayLike<number>, p: number): number {
   const position = (sorted.length - 1) * p;
   const lower = Math.floor(position);
@@ -466,52 +542,95 @@ export function percentile(sorted: ArrayLike<number>, p: number): number {
   return sorted[lower] + (position - lower) * (sorted[upper] - sorted[lower]);
 }
 
-/** Every path's balance after this many years, in future dollars. */
-export function balancesAt({ paths, years, balances }: SimulationRun, year: number): Float64Array {
-  if (!balances) throw new Error("This run didn't record its balances.");
-  return Float64Array.from({ length: paths }, (_, path) => balances[path * (years + 1) + year]);
+/** A rank to put in its place, and the stretch of the array its value is in by then. */
+interface Placing {
+  rank: number;
+  first: number;
+  last: number;
 }
 
-const PERCENTILES = [["p10", 0.1], ["p50", 0.5], ["p90", 0.9]] as const;
+/** What it takes for `percentile` to read these (ascending) from this many values: the ranks it needs, from the middle one out. */
+function placingsFor(length: number, percentiles: readonly number[]): Placing[] {
+  const ranks = [...new Set(percentiles.map(p => Math.floor((length - 1) * p)).flatMap(lower => [lower, Math.min(length - 1, lower + 1)]))];
+  // Everything before a rank in its place is smaller and everything after it larger, so the next ones have less to go through.
+  const order = (from: number, to: number, first: number, last: number): Placing[] => {
+    if (from > to) return [];
+    const middle = Math.ceil((from + to) / 2);
+    const rank = ranks[middle];
+    return [{ rank, first, last }, ...order(from, middle - 1, first, rank - 1), ...order(middle + 1, to, rank + 1, last)];
+  };
+  return order(0, ranks.length - 1, 0, length - 1);
+}
+
+/** Puts the values that belong at these ranks where sorting would, in a fraction of the time that sorting everything takes. */
+function placeAll(values: Float64Array, placings: readonly Placing[]): void {
+  for (const { rank, first, last } of placings) place(values, rank, first, last);
+}
+
+/** Hoare's quickselect: with this rank's value in its place, none before it is larger and none after it is smaller. */
+function place(values: Float64Array, rank: number, first: number, last: number): void {
+  while (first < last) {
+    const pivot = values[rank];
+    let low = first;
+    let high = last;
+    do {
+      let larger = values[low];
+      while (larger < pivot) larger = values[++low];
+      let smaller = values[high];
+      while (smaller > pivot) smaller = values[--high];
+      if (low <= high) {
+        values[low++] = smaller;
+        values[high--] = larger;
+      }
+    } while (low <= high);
+    if (high < rank) first = low;
+    if (low > rank) last = high;
+  }
+}
+
+/** Every path's balance after this many years: in future dollars, or in today's at the path's own prices. */
+export function balancesAt({ paths, years, balances, priceLevel, drift }: SimulationRun, year: number, basis: Basis = "nominal"): Float64Array {
+  if (!balances) throw new Error("This run didn't record its balances.");
+  const price = basis === "real" ? priceLevel[year * 12] : 1;
+  const own = basis === "real" ? drift : null;
+  const column = new Float64Array(paths);
+  for (let path = 0; path < paths; path++) {
+    const at = path * (years + 1) + year;
+    column[path] = balances[at] / (own ? price * own[at] : price);
+  }
+  return column;
+}
+
+const PERCENTILES = { p10: 0.1, p50: 0.5, p90: 0.9 } as const;
 
 /** The 10th, 50th and 90th percentile balance across paths, for each year from the start. */
-export interface BalanceBand {
-  p10: number[];
-  p50: number[];
-  p90: number[];
+export type BalanceBand = Record<keyof typeof PERCENTILES, number[]>;
+
+/** Percentile balances for every year of the plan. */
+export function balanceBand(run: SimulationRun, basis: Basis): BalanceBand {
+  const { p10, p50, p90 } = PERCENTILES;
+  const placings = placingsFor(run.paths, [p10, p50, p90]);
+  const band: BalanceBand = { p10: [], p50: [], p90: [] };
+  for (let year = 0; year <= run.horizon; year++) {
+    const balances = balancesAt(run, year, basis);
+    placeAll(balances, placings);
+    band.p10.push(percentile(balances, p10));
+    band.p50.push(percentile(balances, p50));
+    band.p90.push(percentile(balances, p90));
+  }
+  return band;
 }
 
-/**
- * Percentile balances for every year of the plan in both bases. When every path shares one price path, today's-dollar
- * percentiles are the future-dollar ones divided by that year's price level. Otherwise each path has its own, and
- * they're ranked again.
- */
-export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
-  const { paths, years, horizon, balances, priceLevel, drift } = run;
-  if (!balances) throw new Error("balanceBands needs a run made with recordBalances.");
-  const nominal: BalanceBand = { p10: [], p50: [], p90: [] };
-  const real: BalanceBand = { p10: [], p50: [], p90: [] };
-  const column = new Float64Array(paths);
-
-  for (let year = 0; year <= horizon; year++) {
-    for (let path = 0; path < paths; path++) column[path] = balances[path * (years + 1) + year];
-    column.sort();
-    const price = priceLevel[year * 12];
-    for (const [key, p] of PERCENTILES) {
-      const value = percentile(column, p);
-      nominal[key].push(value);
-      if (!drift) real[key].push(value / price);
-    }
-    if (!drift) continue;
-    for (let path = 0; path < paths; path++) {
-      const at = path * (years + 1) + year;
-      column[path] = balances[at] / (price * drift[at]);
-    }
-    column.sort();
-    for (const [key, p] of PERCENTILES) real[key].push(percentile(column, p));
-  }
-
-  return { nominal, real };
+/** What's left at the plan's end in the median market: the last of the band's middle. */
+export function medianLeft(run: SimulationRun): Record<Basis, number> {
+  const { p50 } = PERCENTILES;
+  const placings = placingsFor(run.paths, [p50]);
+  const left = (basis: Basis) => {
+    const balances = balancesAt(run, run.horizon, basis);
+    placeAll(balances, placings);
+    return percentile(balances, p50);
+  };
+  return { nominal: left("nominal"), real: left("real") };
 }
 
 /**
@@ -519,8 +638,14 @@ export function balanceBands(run: SimulationRun): Record<Basis, BalanceBand> {
  * is judged on the whole percentage it rounds to, as the risk verdict is, so at 0.9 the answer covers the horizon
  * exactly when the success rate reads 90% or more.
  */
-export function lastsOn({ paths, fundedMonths }: SimulationRun, share: number): number {
-  return Int32Array.from(fundedMonths).sort()[paths - pathsNeeded(paths, share - 0.005)];
+export function lastsOn({ paths, years, fundedMonths }: SimulationRun, share: number): number {
+  const needed = pathsNeeded(paths, share - 0.005);
+  const lasting = new Int32Array(years * 12 + 1);
+  for (const months of fundedMonths) lasting[months]++;
+  // From the longest down, until there are enough.
+  let months = years * 12;
+  for (let count = lasting[months]; count < needed; count += lasting[months]) months--;
+  return months;
 }
 
 /**
@@ -528,9 +653,14 @@ export function lastsOn({ paths, fundedMonths }: SimulationRun, share: number): 
  * success rate at the horizon, and goes on falling after that.
  */
 export function oddsByYear({ paths, years, fundedMonths }: SimulationRun): number[] {
-  return Array.from({ length: years + 1 }, (_, year) => {
-    let lasting = 0;
-    for (const months of fundedMonths) if (months >= year * 12) lasting++;
-    return lasting / paths;
-  });
+  const runOut = new Int32Array(years + 1);
+  for (const months of fundedMonths) runOut[Math.floor(months / 12)]++;
+  const odds: number[] = [];
+  let lasting = paths;
+  for (let year = 0; year <= years; year++) {
+    odds.push(lasting / paths);
+    // These are gone before the next year ends.
+    lasting -= runOut[year];
+  }
+  return odds;
 }

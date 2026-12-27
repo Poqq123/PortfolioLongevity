@@ -4,13 +4,13 @@ import { describeDuration, describeOutlook, firstChartEvent, spendLimitNote } fr
 
 describe("retirement outlook", () => {
   it.each([
-    [894, "89%", false],
-    [895, "89.5%", false],
-    [899, "89.9%", false],
-    [900, "90%", true],
-    [901, "90%", true]
+    [4_474, "89%", false],
+    [4_475, "89.5%", false],
+    [4_499, "89.9%", false],
+    [4_500, "90%", true],
+    [4_501, "90%", true]
   ] as const)("distinguishes the spending target from the rounded duration at %i successes", (count, percent, reached) => {
-    const summary = describeOutlook(count / 1000, 30, 65, "steady");
+    const summary = describeOutlook(count / 5_000, 30, 65, "steady");
     expect(summary).toMatchObject({ percent, reached, horizon: "to age 95", endAge: 95, tone: reached ? "good" : "warn" });
     expect(summary.status === "Below").toBe(!reached);
   });

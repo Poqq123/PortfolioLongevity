@@ -2,14 +2,15 @@ import { lifetimeOdds, lifetimeYears } from "./ages";
 import { describeBill, describeChange, describeCost, describePay, type MonthlyFlow } from "./extras";
 import { capitalize } from "./format";
 import { MODELS, modelDefinition, type MarketModel } from "./models";
-import { currency, formatInput, scenarios, type Basis } from "./projection";
+import { currency, formatInput, scenarios, type Assumptions, type Basis, type Guardrails } from "./projection";
 import {
-  balanceBands,
   hasPathFormula,
   lastsOn,
   MAX_YEARS,
+  medianLeft,
   runSimulation,
   searchSpendForSuccess,
+  simulateGrowth,
   simulateMarkets,
   spendForSuccess,
   SUCCESS_TARGET,
@@ -36,35 +37,53 @@ export const yearsShown = ({ values, ages }: Pick<OddsPlan, "values" | "ages">):
   yearsCovered({ values, ages: ages && { ...ages, partner: null } });
 
 /** The markets a plan is run through, past its end. */
-const marketsFor = ({ values, ages, scenario, extras, model }: OddsPlan, draws: NormalDraws): SimulatedMarkets =>
+export const marketsFor = ({ values, ages, scenario, extras, model }: OddsPlan, draws: NormalDraws): SimulatedMarkets =>
   simulateMarkets(draws, { ...values, years: yearsCovered({ values, ages }) }, scenario, extras, values.years, model);
 
 /** How far below the market return to test a plan, in percentage points a year. */
 const SHORTFALL = 1;
 
-/** How a plan does when markets earn less than it assumes. */
-export interface LowerReturns {
+/** A plan's simulated markets when they earn less than it assumes. */
+export interface LowerMarkets {
   /** How much less, in percentage points, and the market return that leaves, in percent. */
   points: number;
   rate: number;
+  markets: SimulatedMarkets;
+}
+
+/** How a plan does in them. */
+export interface LowerReturns extends Pick<LowerMarkets, "points" | "rate"> {
   successRate: number;
   /** The longest the money lasts in at least 9 in 10 simulated markets, in months, past the plan's end too. */
   lasts: number;
 }
 
 /**
- * The same simulated markets with a point off the market return every year, except in a stress scenario's fixed
- * years. Guardrails go on expecting what the plan does, since nobody is told beforehand. Null at a 0% return.
+ * A plan's simulated markets with a point off the market return every year, except in a stress scenario's fixed
+ * years. Everything else stays the same, and so does what guardrails expect, since nobody is told beforehand.
+ * Null at a 0% return.
  */
-export function withLowerReturns(plan: OddsPlan, draws: NormalDraws): LowerReturns | null {
-  const { values } = plan;
+export function marketsEarningLess(
+  markets: SimulatedMarkets,
+  { rate: usual, volatility }: Pick<Assumptions, "rate" | "volatility">,
+  { scenario, extras, model }: Pick<OddsPlan, "scenario" | "extras" | "model">,
+  draws: NormalDraws
+): LowerMarkets | null {
   // Rounded to the slider's step, so 8.3 − 1 doesn't come out as 7.300000000000001.
-  const rate = Math.max(0, Math.round((values.rate - SHORTFALL) * 10) / 10);
-  if (rate >= values.rate) return null;
-  const lower = marketsFor({ ...plan, values: { ...values, rate } }, draws);
-  const { flow } = marketsFor(plan, { ...draws, paths: 0 });
-  const run = runSimulation({ ...lower, flow }, values.portfolio, values.spend, { guardrails: guardrailsOf(plan) });
-  return { points: Math.round((values.rate - rate) * 10) / 10, rate, successRate: run.successRate, lasts: lastsOn(run, 0.9) };
+  const rate = Math.max(0, Math.round((usual - SHORTFALL) * 10) / 10);
+  if (rate >= usual) return null;
+  const growth = simulateGrowth(draws, { rate, volatility }, markets.years, scenario, extras, model);
+  return { points: Math.round((usual - rate) * 10) / 10, rate, markets: { ...markets, growth } };
+}
+
+/** How a plan comes out when its markets earn less. */
+export function withLowerReturns(
+  { points, rate, markets }: LowerMarkets,
+  { portfolio, spend }: Pick<Assumptions, "portfolio" | "spend">,
+  guardrails: Guardrails | null
+): LowerReturns {
+  const run = runSimulation(markets, portfolio, spend, { guardrails });
+  return { points, rate, successRate: run.successRate, lasts: lastsOn(run, 0.9) };
 }
 
 /** How long a plan lasts in each market model, from the same random draws. */
@@ -96,11 +115,10 @@ export interface Outcome {
 
 /** How a plan comes out in these markets, worked out as the page does for the plan on screen. */
 export function outcomeOf(plan: OddsPlan, draws: NormalDraws): Outcome {
-  const { values: { portfolio, spend, years }, ages } = plan;
+  const { values: { portfolio, spend }, ages } = plan;
   const guardrails = guardrailsOf(plan);
   const markets = marketsFor(plan, draws);
   const run = runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails });
-  const bands = balanceBands(run);
   return {
     lasts: lastsOn(run, 0.9),
     successRate: run.successRate,
@@ -108,7 +126,7 @@ export function outcomeOf(plan: OddsPlan, draws: NormalDraws): Outcome {
     successSpend: guardrails || !hasPathFormula(markets)
       ? searchSpendForSuccess(markets, portfolio, SUCCESS_TARGET, guardrails)
       : spendForSuccess(sustainableSpends(markets, portfolio).sort(), SUCCESS_TARGET),
-    left: { nominal: bands.nominal.p50[years], real: bands.real.p50[years] }
+    left: medianLeft(run)
   };
 }
 

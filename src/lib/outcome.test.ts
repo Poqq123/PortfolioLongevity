@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noExtras, type Extras, type Income } from "./extras";
 import { MODELS } from "./models";
-import { differences, modelOutcomes, outcomeOf, withLowerReturns, yearsCovered, yearsShown } from "./outcome";
+import { differences, marketsEarningLess, marketsFor, modelOutcomes, outcomeOf, withLowerReturns, yearsCovered, yearsShown } from "./outcome";
 import { calculateBenchmarks, project, type ScenarioKey } from "./projection";
 import { drawNormals, lastsOn, runSimulation, simulateMarkets } from "./simulation";
 import { defaultSettings, type OddsPlan } from "./storage";
@@ -20,9 +20,15 @@ const change = (values: Partial<OddsPlan["values"]>, rest: Partial<OddsPlan> = {
 const successOf = ({ values, scenario, extras, flexible, maxCut, model }: OddsPlan) =>
   runSimulation(simulateMarkets(draws, values, scenario, extras, values.years, model), values.portfolio, values.spend, { guardrails: flexible ? { maxCut } : null }).successRate;
 
+/** How a plan does with lower returns, as the page works it out. */
+const lowerFor = (from: OddsPlan) => {
+  const markets = marketsEarningLess(marketsFor(from, draws), from.values, from, draws);
+  return markets && withLowerReturns(markets, from.values, from.flexible ? { maxCut: from.maxCut } : null);
+};
+
 describe("lower returns", () => {
   it("are the same markets with a point less a year", () => {
-    const lower = withLowerReturns(plan, draws);
+    const lower = lowerFor(plan);
     expect(lower).toMatchObject({ points: 1, rate: 7, successRate: successOf(change({ rate: 7 })) });
     expect(lower?.successRate).toBeLessThan(successOf(plan));
     expect(lower?.lasts).toBeLessThan(30 * 12);
@@ -33,26 +39,26 @@ describe("lower returns", () => {
     for (const scenario of scenarios) {
       for (const extras of [noExtras, withIncome(pension), { ...withIncome(pension), tax: 15, fee: 0.5 }]) {
         const from = change({}, { scenario, extras });
-        expect(withLowerReturns(from, draws)?.successRate).toBeLessThanOrEqual(successOf(from));
+        expect(lowerFor(from)?.successRate).toBeLessThanOrEqual(successOf(from));
       }
     }
   });
 
   it("match the steady projection at 0% volatility", () => {
     const from = change({ volatility: 0, spend: 5_500 });
-    expect(withLowerReturns(from, draws)?.lasts).toBe(project({ ...from.values, rate: 7 }).fundedMonths);
+    expect(lowerFor(from)?.lasts).toBe(project({ ...from.values, rate: 7 }).fundedMonths);
   });
 
   it("keep to the slider's steps, and stop at 0%", () => {
-    expect(withLowerReturns(change({ rate: 8.3 }), draws)).toMatchObject({ points: 1, rate: 7.3 });
-    expect(withLowerReturns(change({ rate: 0.4 }), draws)).toMatchObject({ points: 0.4, rate: 0 });
-    expect(withLowerReturns(change({ rate: 0 }), draws)).toBeNull();
+    expect(lowerFor(change({ rate: 8.3 }))).toMatchObject({ points: 1, rate: 7.3 });
+    expect(lowerFor(change({ rate: 0.4 }))).toMatchObject({ points: 0.4, rate: 0 });
+    expect(lowerFor(change({ rate: 0 }))).toBeNull();
   });
 
   it("come as a surprise to guardrails, which only matters when they value income ahead", () => {
     const flexible = { flexible: true, maxCut: 20 };
-    expect(withLowerReturns(change({}, flexible), draws)?.successRate).toBe(successOf(change({ rate: 7 }, flexible)));
-    const { successRate } = withLowerReturns(change({}, { ...flexible, extras: withIncome(pension) }), draws) ?? {};
+    expect(lowerFor(change({}, flexible))?.successRate).toBe(successOf(change({ rate: 7 }, flexible)));
+    const { successRate } = lowerFor(change({}, { ...flexible, extras: withIncome(pension) })) ?? {};
     // Knowing about the lower return would value the pension higher, and cut spending less.
     expect(successRate).toBeGreaterThanOrEqual(successOf(change({ rate: 7 }, { ...flexible, extras: withIncome(pension) })));
   });
@@ -143,7 +149,7 @@ describe("each market model's outcome", () => {
     for (const { key } of MODELS) {
       const { lasts, successRate } = outcomeOf(change({}, { model: key }), draws);
       expect(outcomes[key]).toEqual({ lasts, successRate });
-      expect(withLowerReturns(change({}, { model: key }), draws)?.successRate).toBeLessThan(successRate);
+      expect(lowerFor(change({}, { model: key }))?.successRate).toBeLessThan(successRate);
     }
   });
 

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BookOpen, Calculator, CircleQuestionMark, X } from "lucide-react";
+import { formatTargetRate } from "../lib/format";
+import { SIMULATION_PATHS, SUCCESS_TARGET } from "../lib/simulation";
 
 export type GuideTab = "glossary" | "math";
 
@@ -7,6 +9,11 @@ const TABS: readonly { key: GuideTab; label: string; short: string; Icon: typeof
   { key: "glossary", label: "Plain-English glossary", short: "Glossary", Icon: CircleQuestionMark },
   { key: "math", label: "How the math works", short: "The math", Icon: Calculator }
 ];
+
+const count = (simulations: number) => simulations.toLocaleString("en-US");
+const paths = count(SIMULATION_PATHS);
+/** How many of them the spending target takes. */
+const TARGET_PATHS = Math.ceil(SUCCESS_TARGET * SIMULATION_PATHS);
 
 interface Props {
   onClose: () => void;
@@ -88,7 +95,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
             <dl className="guide-list">
               <dt>How long your money lasts</dt>
               <dd>
-                The percentage at the top shows how often savings cover every month of the plan. The line underneath gives the exact count out of 1,000 simulations. The end age is your age at the end of the last year. Without an age, the result shows years. Below that is how long savings last in about 9 of 10 simulations. It can be longer than your plan, because the simulations go on past its end, to age 120 or for 80 years at most. In <b>Overview</b>, the chart under <b>How long could savings last?</b> shows the chance your savings still last at each age. Open <b>The odds in detail</b> for the duration in 3 of 4 and in half of the simulations.
+                The percentage at the top shows how often savings cover every month of the plan. The line underneath gives the exact count out of {paths} simulations. The end age is your age at the end of the last year. Without an age, the result shows years. Below that is how long savings last in about 9 of 10 simulations. It can be longer than your plan, because the simulations go on past its end, to age 120 or for 80 years at most. A <b>New draw</b> of markets mostly moves it by a year or less. In <b>Overview</b>, the chart under <b>How long could savings last?</b> shows the chance your savings still last at each age. Open <b>The odds in detail</b> for the duration in 3 of 4 and in half of the simulations.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
@@ -120,7 +127,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Spending at 90% success</dt>
               <dd>
-                The target is the highest starting monthly amount the model finds that covers the full plan in at least 900 of 1,000 simulations. Use <b>Try</b> to test the change and <b>Undo</b> to go back. Editing the plan, changing tests or drawing new markets clears the trial. A saved plan only changes when you explicitly replace it.
+                The target is the highest starting monthly amount the model finds that covers the full plan in at least {count(TARGET_PATHS)} of {paths} simulations. Use <b>Try</b> to test the change and <b>Undo</b> to go back. Editing the plan, changing tests or drawing new markets clears the trial. A saved plan only changes when you explicitly replace it.
               </dd>
               <dt>Ways to reach 90%</dt>
               <dd>
@@ -211,7 +218,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Counting longevity</dt>
               <dd>
-                The success rate counts paths that fund every month of the plan. A plan with 899 of 1,000 successful paths shows 89.9%, just below the 90% spending target. The same paths then run on past the plan’s end, to age 120 or for 80 years at most, with the same income and costs. After the end, guardrails make no more changes and spending keeps its buying power. The duration in <b>about 9 of 10</b> simulations counts every fully funded month, using the rounded percentage, so it can reach the plan’s end even just below the target. The <b>Chance it lasts</b> column and the chart of how long savings could last show how many paths still cover all spending through each year.
+                The success rate counts paths that fund every month of the plan. A plan with {count(TARGET_PATHS - 1)} of {paths} successful paths shows {formatTargetRate((TARGET_PATHS - 1) / SIMULATION_PATHS)}, just below the 90% spending target. The same paths then run on past the plan’s end, to age 120 or for 80 years at most, with the same income and costs. After the end, guardrails make no more changes and spending keeps its buying power. The duration in <b>about 9 of 10</b> simulations counts every fully funded month, using the rounded percentage, so it can reach the plan’s end even just below the target. The <b>Chance it lasts</b> column and the chart of how long savings could last show how many paths still cover all spending through each year.
               </dd>
               <dt>Simulated markets: Market return is the compound (geometric) average</dt>
               <dd>
@@ -219,11 +226,11 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Success rate and percentile band</dt>
               <dd>
-                Each of the 1,000 paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The chart’s shaded area runs from the 10th to the 90th percentile balance in each year, and the line is the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least 900 of the 1,000 paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+                Each of the {paths} paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The chart’s shaded area runs from the 10th to the 90th percentile balance in each year, and the line is the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least {count(TARGET_PATHS)} of the {paths} paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
-                The plan runs again through the same 1,000 paths with <code>r</code> one point lower and the same volatility. A stress scenario’s fixed years stay as they are. Guardrails go on valuing future income at the return you entered, since you wouldn’t know in advance that markets will fall short.
+                The plan runs again through the same {paths} paths with <code>r</code> one point lower and the same volatility. A stress scenario’s fixed years stay as they are. Guardrails go on valuing future income at the return you entered, since you wouldn’t know in advance that markets will fall short.
               </dd>
               <dt>Inflation that varies</dt>
               <dd>
@@ -239,7 +246,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Ways to reach 90%</dt>
               <dd>
-                Each is the smallest change with which at least 900 of the same 1,000 paths last: to the dollar for spending, $1,000 for savings, a whole year for work and 5 points for the deepest cut. Spending and savings are found by bisection, checked against every path. Work and cuts are tried a step at a time, up to age 75 (20 more years if you haven’t given an age) and a 50% cut. The pay that carries on is the largest income that stops before your horizon, with any others that stop in the same year. New pay is what the portfolio would have to pay, before tax, in the first year that income doesn’t cover, and it rises with inflation.
+                Each is the smallest change with which at least {count(TARGET_PATHS)} of the same {paths} paths last: to the dollar for spending, $1,000 for savings, a whole year for work and 5 points for the deepest cut. Spending and savings are found by bisection, checked against every path. Work and cuts are tried a step at a time, up to age 75 (20 more years if you haven’t given an age) and a 50% cut. The pay that carries on is the largest income that stops before your horizon, with any others that stop in the same year. New pay is what the portfolio would have to pay, before tax, in the first year that income doesn’t cover, and it rises with inflation.
               </dd>
               <dt>Chance it lasts as long as you live</dt>
               <dd>

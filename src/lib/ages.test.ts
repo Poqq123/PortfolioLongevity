@@ -135,7 +135,7 @@ describe("how long people live", () => {
 });
 
 describe("the chance the money lasts as long as you live", () => {
-  const draws = drawNormals(1);
+  const draws = drawNormals(1, 1_000);
   const odds = (values: Assumptions, extras: Extras, ages: Ages) => {
     const years = Math.max(values.years, lifetimeYears(ages, MAX_YEARS));
     const markets = simulateMarkets(draws, { ...values, years }, "steady", extras, values.years);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatRate, formatSuccess, spendGuidance, successVerdict } from "./format";
+import { formatRate, formatSuccess, formatTargetRate, spendGuidance, successVerdict, targetVerdict } from "./format";
+import { SIMULATION_PATHS } from "./simulation";
 
 describe("success verdict", () => {
   it("reads 90% or more as low risk, 75–89% as some risk and below 75% as high risk", () => {
@@ -12,14 +13,26 @@ describe("success verdict", () => {
   });
 
   it("always agrees with the percentage on screen", () => {
-    // Every rate 1,000 simulations can produce, including the ones that sit on a rounding edge.
-    for (let successes = 0; successes <= 1_000; successes++) {
-      const rate = successes / 1_000;
+    // Every rate the simulations can produce, including the ones that sit on a rounding edge.
+    for (let successes = 0; successes <= SIMULATION_PATHS; successes++) {
+      const rate = successes / SIMULATION_PATHS;
       const shown = formatSuccess(rate);
       const percent = shown === ">99%" ? 100 : shown === "<1%" ? 0 : Number(shown.replace("%", ""));
       const expected = percent >= 90 ? "good" : percent >= 75 ? "warn" : "crit";
       expect(successVerdict(rate).tone, `${rate} shows as ${shown}`).toBe(expected);
     }
+  });
+
+  it("never shows odds that miss the 90% spending target as 90%", () => {
+    for (const paths of [1_000, SIMULATION_PATHS]) {
+      for (let successes = 0.895 * paths; successes < 0.9 * paths; successes++) {
+        const rate = successes / paths;
+        // Tenths of a percent, rounded down without any fractions.
+        expect(formatTargetRate(rate)).toBe(`89.${Math.floor((successes * 1_000) / paths) - 890}%`);
+        expect(targetVerdict(rate)).toEqual({ tone: "warn", label: "Below target" });
+      }
+    }
+    expect([4_474, 4_475, 4_499, 4_500].map(successes => formatTargetRate(successes / 5_000))).toEqual(["89%", "89.5%", "89.9%", "90%"]);
   });
 });
 

@@ -5,7 +5,7 @@ import { drawNormals, runSimulation, searchPortfolioForSuccess, searchSpendForSu
 import type { OddsPlan } from "./storage";
 import { findWays, type Way } from "./ways";
 
-const draws = drawNormals(1);
+const draws = drawNormals(1, 1_000);
 const flow = (name: string, monthly: number, from: number, to: number | null = null, rises = true): Income => ({ name, monthly, from, to, rises });
 const security = flow("Social Security", 3_000, 8);
 const withIncome = (...incomes: Income[]): Extras => ({ ...noExtras, incomes });

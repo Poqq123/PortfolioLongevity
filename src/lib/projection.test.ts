@@ -190,7 +190,7 @@ describe("portfolio projection", () => {
     const odds = comparison.custom.rows.map(row => 1 - row.year / 100);
     const cells = rowsToCsv(comparison.custom.rows, "real", undefined, undefined, odds).split("\n").map(line => line.split(","));
     const column = cells[0].findIndex(name => name.includes("Chance It Lasts (% of simulated markets)"));
-    expect([cells[1], cells[11], cells[46]].map(line => line[column])).toEqual(["100.0", "90.0", "55.0"]);
+    expect([cells[1], cells[11], cells[46]].map(line => line[column])).toEqual(["100.00", "90.00", "55.00"]);
   });
 
   it("reads links made before volatility and the seed existed, and ignores seeds that aren't 32-bit whole numbers", () => {

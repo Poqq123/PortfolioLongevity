@@ -289,7 +289,7 @@ export interface Benchmarks {
  * The highest whole-dollar monthly spend from 0 to `upper` for which `works` holds, or 0 if none
  * does. `works` must hold up to some spend and fail above it: spending more never helps.
  */
-export function highestSpend(works: (monthlySpend: number) => boolean, upper: number): number {
+function highestSpend(works: (monthlySpend: number) => boolean, upper: number): number {
   if (!works(0)) return 0;
   let low = 0;
   let high = Math.ceil(upper);
@@ -535,7 +535,7 @@ export interface WithdrawalOutcome {
   lowestSpend: number;
 }
 
-/** What `runWithdrawals` writes down as it goes. Both are optional, so the simulations only pay for what they read. */
+/** What a run writes down as it goes. Both are optional, so the simulations only pay for what they read. */
 export interface WithdrawalRecord {
   /** Gets one full row per year, year 1 onward. */
   rows?: YearPoint[];
@@ -544,8 +544,124 @@ export interface WithdrawalRecord {
   balancesStart?: number;
 }
 
+/** A plan's cash flow in each of its years at the planned prices, which is the same on every path. */
+interface YearlyAmounts {
+  /** Each month's spending. */
+  spending: Float64Array;
+  /**
+   * What's due each month besides it, less the income left after tax: the part that follows prices and the part that
+   * doesn't. A path where prices run higher only has more of the first.
+   */
+  rising: Float64Array;
+  steady: Float64Array;
+  /** One-off costs, which follow prices. */
+  costs: Float64Array;
+  /** What guardrails weigh against each other: the year's spending, and what's still to come, in the same two parts. */
+  watched: Float64Array;
+  risingAhead: Float64Array;
+  steadyAhead: Float64Array;
+}
+
+export function yearlyAmounts({ spend, years }: SpendingPlan, { priceLevel, flow }: Pick<MarketPath, "priceLevel" | "flow">): YearlyAmounts {
+  const [spending, rising, steady, costs, watched, risingAhead, steadyAhead] = Array.from({ length: 7 }, () => new Float64Array(years));
+  for (let index = 0; index < years; index++) {
+    const atPrice = spend * priceLevel[index * 12];
+    spending[index] = atPrice * (flow ? flow.share[index] : 1);
+    watched[index] = 12 * atPrice * (flow ? flow.shareAhead[index] : 1);
+    if (!flow) continue;
+    rising[index] = flow.rising.bill[index] - flow.rising.income[index] * flow.keeps;
+    steady[index] = flow.bill[index] - flow.income[index] * flow.keeps - rising[index];
+    costs[index] = flow.cost[index];
+    risingAhead[index] = flow.rising.ahead[index];
+    steadyAhead[index] = flow.ahead[index] - risingAhead[index];
+  }
+  return { spending, rising, steady, costs, watched, risingAhead, steadyAhead };
+}
+
+/** The balance after twelve months of growth with the same draw at the end of each, in one step. */
+function yearEnd(balance: number, growth: number, draw: number): number {
+  const two = growth * growth;
+  const four = two * two;
+  const eight = four * four;
+  // By then every dollar drawn would have grown to 1 + growth + growth² + … + growth¹¹.
+  return balance * (eight * four) - draw * ((1 + growth) * (1 + two) * (1 + four + eight));
+}
+
+/** Below this many dollars at the end of a year, it's gone through month by month to see whether the money runs out in it. */
+const CLOSE_CALL = 1;
+
+/** A year month by month: how many months the money covers in full, and what's left. The first it can't takes all there is. */
+function monthByMonth(balance: number, growth: number, firstDraw: number, draw: number): { funded: number; left: number } {
+  for (let month = 1; month <= 12; month++) {
+    const grown = balance * growth;
+    const wanted = month === 1 ? firstDraw : draw;
+    if (grown + 0.000001 < wanted) return { funded: month - 1, left: 0 };
+    balance = Math.max(0, grown - wanted);
+  }
+  return { funded: 12, left: balance };
+}
+
+/** How a year of a plan went. */
+interface YearRun {
+  year: number;
+  /** The spending in today's dollars, as a share of the starting one before any planned change. */
+  level: number;
+  /** The monthly growth factor. */
+  growth: number;
+  start: number;
+  end: number;
+  firstDraw: number;
+  draw: number;
+  /** How many months were funded, and the one the money ran out in, if it did. */
+  funded: number;
+  depletedMonth: number | null;
+}
+
+/** A year's row in the yearly table. Those are only made at the planned prices. */
+function yearRow({ spend }: SpendingPlan, { priceLevel, flow }: MarketPath, run: YearRun): YearPoint {
+  const { year, level, growth, start, end, firstDraw, draw, funded, depletedMonth } = run;
+  const startPrice = priceLevel[(year - 1) * 12];
+  const planned = spend * level * (flow ? flow.share[year - 1] : 1);
+  const [income, bill, cost] = flow ? [flow.income[year - 1], flow.bill[year - 1], flow.cost[year - 1]] : [0, 0, 0];
+  const taxed = flow ? 1 - flow.keeps : 0;
+  const total = { growth: 0, withdrawn: 0, withdrawnReal: 0, incomeReal: 0, tax: 0, taxReal: 0 };
+  let balance = start;
+  for (let month = 1; month <= 12; month++) {
+    const price = priceLevel[(year - 1) * 12 + month];
+    const grown = balance * growth;
+    // The month the money runs out in still takes what's left, and later ones nothing.
+    const payment = month <= funded || month === depletedMonth ? Math.min(month === 1 ? firstDraw : draw, grown) : 0;
+    const tax = (income + Math.max(0, payment)) * taxed;
+    total.growth += grown - balance;
+    total.withdrawn += payment;
+    total.withdrawnReal += payment / price;
+    total.incomeReal += income / price;
+    total.tax += tax;
+    total.taxReal += tax / price;
+    balance = grown - payment;
+  }
+
+  const startReal = start / startPrice;
+  const endReal = end / priceLevel[year * 12];
+  return {
+    year,
+    startBalance: { nominal: start, real: startReal },
+    // Spending keeps pace with the price level, so its buying power stays at the starting amount
+    // unless guardrails or a planned change move it.
+    monthlySpend: { nominal: planned * startPrice, real: planned },
+    growth: { nominal: total.growth, real: endReal - startReal + total.withdrawnReal },
+    withdrawn: { nominal: total.withdrawn, real: total.withdrawnReal },
+    income: { nominal: income * 12, real: total.incomeReal },
+    bills: { nominal: bill * 12, real: (bill * 12) / startPrice },
+    cost: { nominal: cost, real: cost / startPrice },
+    tax: { nominal: total.tax, real: total.taxReal },
+    balance: { nominal: end, real: endReal },
+    depletedMonth
+  };
+}
+
 /**
- * The monthly cash-flow loop behind every projection and every simulated path. The balance compounds
+ * The monthly cash flow behind every projection and every simulated path. The balance compounds
  * monthly and the withdrawal comes out at the end of each month. Spending steps up with inflation at the
  * start of each year, and guardrails, if any, adjust it then too. A month counts as funded only if the full
  * withdrawal is covered; the first month that isn't pays out whatever is left and marks when the money ran out.
@@ -555,12 +671,24 @@ export interface WithdrawalRecord {
  * year. Tax comes on top of what the portfolio pays out, and out of income before it's spent. Income pays for
  * spending and costs before the portfolio does, and what's left over is invested. Once the money has run out
  * the plan has failed: income still arrives, but no later month counts as funded.
+ *
+ * To run a plan through thousands of paths, work out its yearly `amounts` once and pass them along.
  */
 export function runWithdrawals(
-  { portfolio, spend, years, horizon = years, guardrails = null }: SpendingPlan,
-  { growth, growthStart = 0, priceLevel, drift = null, driftStart = 0, flow = null }: MarketPath,
-  { rows, balances, balancesStart = 0 }: WithdrawalRecord = {}
+  plan: SpendingPlan,
+  market: MarketPath,
+  { rows, balances, balancesStart = 0 }: WithdrawalRecord = {},
+  amounts: YearlyAmounts = yearlyAmounts(plan, market)
 ): WithdrawalOutcome {
+  const { portfolio, years, horizon = years, guardrails = null } = plan;
+  const { growth, growthStart = 0, priceLevel, drift = null, driftStart = 0, flow = null } = market;
+  const { spending, rising, steady, costs, watched, risingAhead, steadyAhead } = amounts;
+  const keeps = flow ? flow.keeps : 1;
+  const floor = guardrails ? 1 - guardrails.maxCut / 100 : 1;
+  // The withdrawal rate guardrails watch is a year's spending over what's left. When future costs outweigh what's
+  // left there's nothing to spend from, so it's endless.
+  const resources = portfolio + steadyAhead[0] + risingAhead[0];
+  const startRate = resources > 0 ? watched[0] / resources : Infinity;
   let balance = portfolio;
   let fundedMonths = 0;
   let depletionYear: number | null = null;
@@ -568,110 +696,67 @@ export function runWithdrawals(
   // Spending in today's dollars as a share of the starting spend: 1 unless guardrails move it.
   let level = 1;
   let lowestSpend = 1;
-  const floor = guardrails ? 1 - guardrails.maxCut / 100 : 1;
-  // The withdrawal rate guardrails watch: a year's spending over what's left. When future costs outweigh what's
-  // left there's nothing to spend from, so no rate is too high. What's ahead is expected to follow the planned
-  // inflation from wherever prices are by then.
-  const rateOf = (yearlySpend: number, left: number, year: number, ratio: number) => {
-    if (!flow) return yearlySpend / left;
-    const resources = left + flow.ahead[year - 1] + (ratio - 1) * flow.rising.ahead[year - 1];
-    return resources > 0 ? (yearlySpend * flow.shareAhead[year - 1]) / resources : Infinity;
-  };
-  const startRate = rateOf(spend * 12, portfolio, 1, 1);
   if (balances) balances[balancesStart] = portfolio;
 
   for (let year = 1; year <= years; year++) {
-    const monthsBefore = (year - 1) * 12;
     const monthlyGrowth = growth[growthStart + year - 1];
     // How prices compare with the planned ones, which is 1 unless inflation varies.
     const ratio = drift ? drift[driftStart + year - 1] : 1;
-    const startPrice = priceLevel[monthsBefore] * ratio;
 
     if (guardrails && year > 1 && year <= horizon) {
-      // This year's spending at the starting level, in future dollars, so the withdrawal rate is that
-      // times the level over what's left.
-      const yearlySpend = 12 * spend * startPrice;
+      // The rate is above another one when the year's spending is more than that takes of what's left. What's ahead
+      // is expected to follow the planned inflation from wherever prices are by now.
+      const yearly = watched[year - 1] * ratio;
+      const left = Math.max(0, balance + steadyAhead[year - 1] + risingAhead[year - 1] * ratio);
       // 1. After a year the market lost money, skip the inflation raise if the withdrawal rate is above
       //    where it started: spending stays the same in future dollars.
-      const lastReturn = growth[growthStart + year - 2] ** 12 - 1;
-      if (lastReturn < 0 && rateOf(yearlySpend * level, balance, year, ratio) > startRate) {
-        level *= (priceLevel[monthsBefore - 12] * (drift ? drift[driftStart + year - 2] : 1)) / startPrice;
+      if (growth[growthStart + year - 2] < 1 && yearly * level > startRate * left) {
+        const lastPrice = priceLevel[(year - 2) * 12] * (drift ? drift[driftStart + year - 2] : 1);
+        level *= lastPrice / (priceLevel[(year - 1) * 12] * ratio);
       }
       // 2. The guardrails: cut spending when the withdrawal rate has climbed too far above where it
       //    started (except near the end of the horizon), raise it when the rate has fallen too far below.
-      const rate = rateOf(yearlySpend * level, balance, year, ratio);
-      if (rate > startRate * GUARDRAILS.upper) {
+      if (yearly * level > startRate * GUARDRAILS.upper * left) {
         if (horizon - year + 1 > GUARDRAILS.noCutYears) level *= 1 - GUARDRAILS.step;
-      } else if (rate < startRate * GUARDRAILS.lower && startRate < Infinity) {
+      } else if (yearly * level < startRate * GUARDRAILS.lower * left && startRate < Infinity) {
         level *= 1 + GUARDRAILS.step;
       }
       // 3. Never below the floor.
       level = Math.max(level, floor);
       if (depletionYear === null) lowestSpend = Math.min(lowestSpend, level);
     }
-    const share = flow ? flow.share[year - 1] : 1;
-    const target = spend * startPrice * level * share;
-    const income = flow ? flow.income[year - 1] + (ratio - 1) * flow.rising.income[year - 1] : 0;
-    const bill = flow ? flow.bill[year - 1] + (ratio - 1) * flow.rising.bill[year - 1] : 0;
-    const cost = flow ? flow.cost[year - 1] * ratio : 0;
-    const due = target + bill;
-    const keeps = flow ? flow.keeps : 1;
-    const startNominal = balance;
-    let growthNominal = 0;
-    let withdrawnNominal = 0;
-    let withdrawnReal = 0;
-    let incomeReal = 0;
-    let taxNominal = 0;
-    let taxReal = 0;
-    let depletedMonth: number | null = null;
 
-    for (let month = 1; month <= 12; month++) {
-      const beforeGrowth = balance;
-      balance *= monthlyGrowth;
-      growthNominal += balance - beforeGrowth;
-
-      // What the portfolio has to pay this month; below zero, the month adds to it.
-      const draw = drawFor(month === 1 ? due + cost : due, income, keeps);
-      const payment = depletionYear === null ? Math.min(draw, balance) : 0;
-      if (depletionYear !== null) {
-        // Already run out: nothing is left to draw on.
-      } else if (payment + 0.000001 >= draw) {
-        fundedMonths++;
+    // What the portfolio has to pay each month; below zero, the month adds to it.
+    const due = spending[year - 1] * ratio * level + steady[year - 1] + rising[year - 1] * ratio;
+    const cost = costs[year - 1] * ratio;
+    const draw = drawFor(due, 0, keeps);
+    const firstDraw = cost === 0 ? draw : drawFor(due + cost, 0, keeps);
+    const startBalance = balance;
+    let funded = 0;
+    if (depletionYear === null) {
+      // Growth and draws stay the same all year, so if there's money left at the end of it there was enough every month.
+      const end = cost === 0 ? yearEnd(balance, monthlyGrowth, draw) : 0;
+      if (end > CLOSE_CALL) {
+        funded = 12;
+        balance = end;
       } else {
-        depletionYear = year;
-        depletionMonthInYear = month;
-        depletedMonth = month;
+        ({ funded, left: balance } = monthByMonth(balance, monthlyGrowth, firstDraw, draw));
       }
-      balance -= payment;
-      withdrawnNominal += payment;
-      if (rows) {
-        withdrawnReal += payment / priceLevel[monthsBefore + month];
-        incomeReal += income / priceLevel[monthsBefore + month];
-        const tax = (income + Math.max(0, payment)) * (1 - keeps);
-        taxNominal += tax;
-        taxReal += tax / priceLevel[monthsBefore + month];
+      fundedMonths += funded;
+      if (funded < 12) {
+        depletionYear = year;
+        depletionMonthInYear = funded + 1;
       }
     }
-
     if (balances) balances[balancesStart + year] = balance;
+
     if (rows) {
-      const startReal = startNominal / startPrice;
-      const endReal = balance / priceLevel[monthsBefore + 12];
-      rows.push({
-        year,
-        startBalance: { nominal: startNominal, real: startReal },
-        // Spending keeps pace with the price level, so its buying power stays at the starting amount
-        // unless guardrails or a planned change move it.
-        monthlySpend: { nominal: target, real: spend * level * share },
-        growth: { nominal: growthNominal, real: endReal - startReal + withdrawnReal },
-        withdrawn: { nominal: withdrawnNominal, real: withdrawnReal },
-        income: { nominal: income * 12, real: incomeReal },
-        bills: { nominal: bill * 12, real: (bill * 12) / startPrice },
-        cost: { nominal: cost, real: cost / startPrice },
-        tax: { nominal: taxNominal, real: taxReal },
-        balance: { nominal: balance, real: endReal },
-        depletedMonth
-      });
+      const depletedMonth = depletionYear === year ? depletionMonthInYear : null;
+      rows.push(yearRow(plan, market, { year, level, growth: monthlyGrowth, start: startBalance, end: balance, firstDraw, draw, funded, depletedMonth }));
+    } else if (depletionYear !== null) {
+      // Nothing changes any more once the money is gone.
+      balances?.fill(0, balancesStart + year + 1, balancesStart + years + 1);
+      break;
     }
   }
 
@@ -907,7 +992,7 @@ export function rowsToCsv(
       Math.round(row.growth[basis]),
       Math.round(row.withdrawn[basis]),
       Math.round(row.balance[basis]),
-      ...(odds ? [((odds[row.year] ?? 0) * 100).toFixed(1)] : [])
+      ...(odds ? [((odds[row.year] ?? 0) * 100).toFixed(2)] : [])
     ];
     if (rule4Rows && rule3Rows) {
       line.push(Math.round(rule4Rows[index]?.balance[basis] ?? 0));

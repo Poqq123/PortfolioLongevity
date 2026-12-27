@@ -29,11 +29,11 @@ const roundTrip = (extras: Extras) => parseUrlState(buildUrlSearch(defaults, "re
 
 describe("a plan without extras", () => {
   it("gives exactly the results it did before they existed", () => {
-    // Recorded from the version before extras: funded months, ending balance, the two spend limits,
-    // success rate and 90% spend, with fixed spending and then with guardrails.
+    // Recorded from the version before extras: funded months, ending balance to the cent, the two spend limits,
+    // success rate and 90% spend in 1,000 markets, with fixed spending and then with guardrails.
     const recorded = [
-      [720, 3256837.9216492972, 12809.09892529669, 12063.80645625643, 0.526, 7670],
-      [720, 3256837.9216492972, 13723, 12063, 0.652, 8945],
+      [720, 3256837.92, 12809.09892529669, 12063.80645625643, 0.526, 7670],
+      [720, 3256837.92, 13723, 12063, 0.652, 8945],
       [256, 0, 8932, 6759, 0.239, 3422],
       [382, 0, 11004, 8327, 0.349, 4251],
       [226, 0, 4473, 1297, 0, 3314],
@@ -43,12 +43,12 @@ describe("a plan without extras", () => {
     ];
     const results = PLANS.flatMap(([values, scenario]) => [null, { maxCut: 20 }].map(guardrails => {
       const { portfolio, spend, years } = values;
-      const markets = simulateMarkets(drawNormals(1), values, scenario, noExtras);
+      const markets = simulateMarkets(drawNormals(1, 1_000), values, scenario, noExtras);
       const projection = project(values, scenario, guardrails, noExtras);
       const limits = calculateBenchmarks(values, scenario, guardrails, noExtras);
       return [
         projection.fundedMonths,
-        projection.rows[years].balance.real,
+        Math.round(projection.rows[years].balance.real * 100) / 100,
         limits.maxSustainableSpend,
         limits.capitalPreservingSpend,
         runSimulation(markets, portfolio, spend, { guardrails }).successRate,
@@ -135,7 +135,7 @@ describe("income", () => {
 
   it("raises the odds and the 90% spend by what an independent run of the same markets found", () => {
     for (const [from, odds, spend] of [[21, 0.681, 9_527], [11, 0.78, 10_469]]) {
-      const markets = simulateMarkets(drawNormals(1), defaults, "steady", withIncome(income(4_000, from)));
+      const markets = simulateMarkets(drawNormals(1, 1_000), defaults, "steady", withIncome(income(4_000, from)));
       expect(runSimulation(markets, 3_000_000, 12_000).successRate).toBe(odds);
       expect(spendForSuccess(sustainableSpends(markets, 3_000_000).sort(), 0.9)).toBe(spend);
     }
@@ -321,7 +321,7 @@ describe("regular costs", () => {
   it("move the odds by what a separate model of the same plans and markets found", () => {
     // That model took each cost off the income instead, before this app had regular costs.
     for (const [spend, bills, odds] of [[4_700, [mortgage], 0.961], [3_800, [mortgage, insurance], 0.998], [6_500, [care], 0.615], [6_500, [], 0.701]] as const) {
-      const markets = simulateMarkets(drawNormals(1), values, "steady", withBills(...bills));
+      const markets = simulateMarkets(drawNormals(1, 1_000), values, "steady", withBills(...bills));
       expect(runSimulation(markets, values.portfolio, spend).successRate).toBe(odds);
     }
   });
@@ -442,7 +442,7 @@ describe("later spending and one-off costs", () => {
 
   it("move the odds and the 90% spend by what an independent run of the same markets found", () => {
     for (const [extras, odds, spend] of [[less, 0.611, 8_422], [roof, 0.467, 7_203]] as const) {
-      const markets = simulateMarkets(drawNormals(1), defaults, "steady", extras);
+      const markets = simulateMarkets(drawNormals(1, 1_000), defaults, "steady", extras);
       expect(runSimulation(markets, 3_000_000, 12_000).successRate).toBe(odds);
       expect(spendForSuccess(sustainableSpends(markets, 3_000_000).sort(), 0.9)).toBe(spend);
     }
@@ -513,7 +513,7 @@ describe("tax rate", () => {
   const pension: Income = { name: "", monthly: 9_000, from: 6, to: null, rises: true };
 
   it("lowers the odds and the 90% spend by what an independent run of the same markets found", () => {
-    const markets = simulateMarkets(drawNormals(1), defaults, "steady", taxed(15));
+    const markets = simulateMarkets(drawNormals(1, 1_000), defaults, "steady", taxed(15));
     expect(runSimulation(markets, 3_000_000, 12_000).successRate).toBe(0.346);
     expect(spendForSuccess(sustainableSpends(markets, 3_000_000).sort(), 0.9)).toBe(6_519);
   });

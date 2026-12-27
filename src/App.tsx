@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BookOpen, CalendarDays, Check, Columns2, Download, LayoutDashboard, Link2 } from "lucide-react";
 import { editPlan } from "./lib/editor";
@@ -33,15 +33,15 @@ import {
   projectRuleComparison,
   rowsToCsv,
   scenarios,
-  shortcutSpends,
   type Basis,
   type Guardrails
 } from "./lib/projection";
 import {
-  balanceBands,
+  balanceBand,
   drawNormals,
   hasPathFormula,
   lastsOn,
+  medianLeft,
   oddsByYear,
   randomSeed,
   runSimulation,
@@ -57,7 +57,7 @@ import {
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
 import { formatRate, formatSuccess, formatTargetRate, lastsUntil } from "./lib/format";
-import { MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
+import { marketsEarningLess, MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
 import {
   browserStorage,
   defaultSettings,
@@ -206,26 +206,33 @@ export default function App() {
     () => runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails }),
     [markets, portfolio, spend, guardrails]
   );
-  const planBands = useMemo(() => balanceBands(planRun), [planRun]);
+  const planBand = useMemo(() => balanceBand(planRun, basis), [planRun, basis]);
+  const planLeft = useMemo(() => medianLeft(planRun), [planRun]);
   const planLasts = useMemo(
     () => ({ most: lastsOn(planRun, 0.9), many: lastsOn(planRun, 0.75), half: lastsOn(planRun, 0.5) }),
     [planRun]
   );
   const planOdds = useMemo(() => oddsByYear(planRun), [planRun]);
+  const lowerMarkets = useMemo(
+    () => marketsEarningLess(markets, { rate, volatility }, { scenario, extras, model }, draws),
+    [markets, rate, volatility, scenario, extras, model, draws]
+  );
   const lower = useMemo(
-    () => withLowerReturns({ values, scenario, extras, flexible, maxCut, model, ages }, draws),
-    [values, scenario, extras, flexible, maxCut, model, ages, draws]
+    () => lowerMarkets && withLowerReturns(lowerMarkets, { portfolio, spend }, guardrails),
+    [lowerMarkets, portfolio, spend, guardrails]
   );
   const lifetime = useMemo(() => ages && lifetimeOdds(planRun, ages), [ages, planRun]);
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
+  // Only Compare shows how the 4% and 3% rules come out, so they wait until it's open.
+  const comparing = view === "Compare";
   const ruleRuns = useMemo(() => {
+    if (!comparing) return null;
     const outcome = (monthlySpend: number) => {
       const run = runSimulation(markets, portfolio, monthlySpend, { recordBalances: true, guardrails });
-      const { nominal, real } = balanceBands(run);
-      return { successRate: run.successRate, lasts: lastsOn(run, 0.9), left: { nominal: nominal.p50[years], real: real.p50[years] } };
+      return { successRate: run.successRate, lasts: lastsOn(run, 0.9), left: medianLeft(run) };
     };
     return { rule4: outcome(rule4MonthlySpend), rule3: outcome(rule3MonthlySpend) };
-  }, [markets, portfolio, years, rule4MonthlySpend, rule3MonthlySpend, guardrails]);
+  }, [comparing, markets, portfolio, rule4MonthlySpend, rule3MonthlySpend, guardrails]);
 
   // With fixed spending, each path's highest sustainable spend (ascending) gives any spend's odds at once.
   // Guardrails make every path's spending depend on its own balance, and tax on top of income breaks the
@@ -241,14 +248,11 @@ export default function App() {
         : searchSpendForSuccess(markets, portfolio, SUCCESS_TARGET, guardrails),
     [sustainable, markets, portfolio, guardrails]
   );
-  // The odds beside each spend shortcut, worked out only when a shortcut's amount changes.
-  const { rule3: rule3Shortcut, rule4: rule4Shortcut, preserve: preserveShortcut, max: maxShortcut } = shortcutSpends(benchmarks);
-  const shortcutOdds = useMemo(() => {
-    const odds = (amount: number) =>
-      sustainable ? successAt(sustainable, amount) : successRateOf(markets, portfolio, amount, guardrails);
-    const amounts = [successSpend, rule3Shortcut, rule4Shortcut, preserveShortcut, maxShortcut];
-    return new Map(amounts.map(amount => [amount, odds(amount)]));
-  }, [sustainable, markets, portfolio, guardrails, successSpend, rule3Shortcut, rule4Shortcut, preserveShortcut, maxShortcut]);
+  /** The success rate at any other spend, for the shortcuts to show beside theirs. */
+  const oddsAt = useCallback(
+    (amount: number) => (sustainable ? successAt(sustainable, amount) : successRateOf(markets, portfolio, amount, guardrails)),
+    [sustainable, markets, portfolio, guardrails]
+  );
 
   const { rows } = projection;
   const activeScenario = scenarios.find(item => item.key === scenario) ?? scenarios[0];
@@ -271,10 +275,10 @@ export default function App() {
     successRate: planRun.successRate,
     lifetime,
     successSpend,
-    left: { nominal: planBands.nominal.p50[years], real: planBands.real.p50[years] }
+    left: planLeft
   };
 
-  const strategies: StrategyRow[] = [
+  const strategies: StrategyRow[] = ruleRuns === null ? [] : [
     {
       key: "custom",
       name: "Your plan",
@@ -455,7 +459,7 @@ export default function App() {
                   values={values}
                   benchmarks={benchmarks}
                   successSpend={successSpend}
-                  odds={shortcutOdds}
+                  oddsAt={oddsAt}
                   paths={SIMULATION_PATHS}
                   scenario={activeScenario}
                   flexible={flexible}
@@ -476,7 +480,7 @@ export default function App() {
                   <span><i className="median-key" />Median balance</span>
                   <span><i className="range-key" />Middle 80% of simulations</span>
                 </div>
-                <BalanceChart band={planBands[basis]} odds={planOdds} basis={basis} age={age} event={firstChartEvent(extras, years)} />
+                <BalanceChart band={planBand} odds={planOdds} basis={basis} age={age} event={firstChartEvent(extras, years)} />
                 <StressTests
                   plan={settings}
                   draws={draws}

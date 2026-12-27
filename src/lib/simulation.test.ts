@@ -13,13 +13,16 @@ import {
   type ScenarioKey
 } from "./projection";
 import {
-  balanceBands,
+  balanceBand,
+  balancesAt,
   drawNormals,
   hasPathFormula,
   lastsOn,
   logVolatility,
+  medianLeft,
   mulberry32,
   oddsByYear,
+  percentile,
   runSimulation,
   searchSpendForSuccess,
   simulateMarkets,
@@ -42,7 +45,7 @@ const SPEND_CASES: [Assumptions, ScenarioKey][] = [
 function simulatePlan(values: Assumptions, seed: number, scenario: ScenarioKey = "steady", paths = SIMULATION_PATHS) {
   const markets = simulateMarkets(drawNormals(seed, paths), values, scenario);
   const run = runSimulation(markets, values.portfolio, values.spend, { recordBalances: true });
-  return { markets, run, bands: balanceBands(run) };
+  return { markets, run, bands: { nominal: balanceBand(run, "nominal"), real: balanceBand(run, "real") } };
 }
 
 describe("seeded random numbers", () => {
@@ -71,15 +74,22 @@ describe("seeded random numbers", () => {
 
 describe("Monte Carlo simulation", () => {
   it("gives identical results for the same seed, and different markets for another seed", () => {
-    const first = simulatePlan(defaults, 7);
-    const second = simulatePlan(defaults, 7);
+    const [first, second] = [7, 7].map(seed => simulatePlan(defaults, seed, "steady", 1_000));
     expect(second.markets.growth).toEqual(first.markets.growth);
     expect(second.run.fundedMonths).toEqual(first.run.fundedMonths);
     expect(second.run.successRate).toBe(first.run.successRate);
     expect(second.bands).toEqual(first.bands);
 
-    const other = simulatePlan(defaults, 8);
+    const other = simulatePlan(defaults, 8, "steady", 1_000);
     expect(other.bands.real.p50).not.toEqual(first.bands.real.p50);
+  });
+
+  it("keeps the paths it has when it draws more of them", () => {
+    const [some, all] = [1_000, SIMULATION_PATHS].map(paths => drawNormals(8, paths));
+    for (const draws of ["z", "inflation", "history"] as const) {
+      expect(all[draws]).toHaveLength(SIMULATION_PATHS * all.yearsPerPath);
+      expect(all[draws].subarray(0, some[draws].length)).toEqual(some[draws]);
+    }
   });
 
   it("reproduces project() exactly at 0% volatility, in every scenario", () => {
@@ -114,7 +124,7 @@ describe("Monte Carlo simulation", () => {
       [{ ...defaults, rate: 5, volatility: 6, inflation: 4 }, "stagflation"]
     ];
     for (const [values, scenario] of cases) {
-      const markets = simulateMarkets(drawNormals(11), values, scenario);
+      const markets = simulateMarkets(drawNormals(11, 1_000), values, scenario);
       const rates: number[] = [];
       for (let spend = 1_000; spend <= 35_000; spend += 250) {
         rates.push(runSimulation(markets, values.portfolio, spend).successRate);
@@ -179,6 +189,61 @@ describe("Monte Carlo simulation", () => {
     }
   });
 
+  it("reads off the percentiles that sorting every balance gives, whatever the number of paths", () => {
+    // Enough spending for the money to run out on some paths, which leaves many balances the same.
+    const values = { ...defaults, spend: 16_000, years: 45 };
+    for (const paths of [1, 2, 3, 20, 999, 1_000, SIMULATION_PATHS]) {
+      const markets = simulateMarkets(drawNormals(17, paths), values, "steady", noExtras, values.years, "varying");
+      const run = runSimulation(markets, values.portfolio, values.spend, { recordBalances: true });
+      for (const basis of ["nominal", "real"] as const) {
+        const sorted = Array.from({ length: values.years + 1 }, (_, year) => balancesAt(run, year, basis).sort());
+        const at = (p: number) => sorted.map(balances => percentile(balances, p));
+        expect(balanceBand(run, basis)).toEqual({ p10: at(0.1), p50: at(0.5), p90: at(0.9) });
+        expect(medianLeft(run)[basis]).toBe(at(0.5)[values.years]);
+      }
+    }
+  });
+
+  it("comes to the same months and balances as a separate loop that takes every month in turn", () => {
+    const random = mulberry32(31);
+    const between = (low: number, high: number) => Math.round(low + random() * (high - low));
+    let shortLived = 0;
+    for (let i = 0; i < 45; i++) {
+      const years = between(10, 60);
+      const values: Assumptions = {
+        portfolio: between(200_000, 4_000_000), spend: between(1_000, 15_000), rate: between(0, 12), volatility: between(0, 25), inflation: between(0, 8), years
+      };
+      const flow = () => ({ name: "", monthly: between(0, 6_000), from: between(1, years), to: random() < 0.5 ? null : years - 2, rises: random() < 0.5 });
+      const extras: Extras = {
+        ...noExtras, tax: random() < 0.5 ? between(5, 40) : 0, incomes: [flow()], bills: [flow()], costs: [{ name: "", amount: between(0, 300_000), year: between(1, years) }]
+      };
+      const markets = simulateMarkets(drawNormals(i, 20), values, "steady", extras, years, MODELS[i % MODELS.length].key);
+      const run = runSimulation(markets, values.portfolio, values.spend, { recordBalances: true });
+      const keeps = 1 - extras.tax / 100;
+      for (let path = 0; path < run.paths; path++) {
+        let balance = values.portfolio;
+        let funded = 0;
+        for (let month = 0; month < years * 12 && funded === month; month++) {
+          const year = Math.floor(month / 12) + 1;
+          const price = (1 + values.inflation / 100) ** (year - 1) * (markets.drift?.[path * (years + 1) + year - 1] ?? 1);
+          const monthly = (items: Extras["bills"]) => items
+            .filter(({ from, to }) => from <= year && (to === null || year <= to))
+            .reduce((sum, item) => sum + item.monthly * (item.rises ? price : 1), 0);
+          const cost = month % 12 === 0 && extras.costs[0].year === year ? extras.costs[0].amount * price : 0;
+          const due = values.spend * price + monthly(extras.bills) + cost - monthly(extras.incomes) * keeps;
+          balance = balance * markets.growth[path * years + year - 1] - (due > 0 ? due / keeps : due);
+          if (balance >= -1e-6) funded++;
+          if (month % 12 === 11) expect(run.balances?.[path * (years + 1) + year]).toBeCloseTo(Math.max(0, balance), 2);
+        }
+        expect(run.fundedMonths[path]).toBe(funded);
+        if (funded < years * 12) shortLived++;
+      }
+    }
+    // Both kinds of path have to be in there for this to be worth checking.
+    expect(shortLived).toBeGreaterThan(200);
+    expect(shortLived).toBeLessThan(700);
+  });
+
   it("returns ordered, finite, nonnegative bands for every combination of slider endpoints", () => {
     for (let mask = 0; mask < 2 ** inputs.length; mask++) {
       const values = { ...defaults };
@@ -221,22 +286,23 @@ describe("how long the money lasts in the simulations", () => {
   });
 
   it("covers the whole horizon in 9 of 10 exactly when the plan reads as low risk, and in 3 of 4 when it isn't high risk", () => {
-    // Every success rate 1,000 paths can give: the first ones run out after a year, the rest last all ten.
-    for (let successes = 0; successes <= 1_000; successes++) {
+    // Every success rate the simulations can give: the first paths run out after a year, the rest last all ten.
+    const paths = SIMULATION_PATHS;
+    for (let successes = 0; successes <= paths; successes++) {
       const run = {
-        paths: 1_000,
+        paths,
         years: 10,
         horizon: 10,
-        successRate: successes / 1_000,
-        fundedMonths: Int32Array.from({ length: 1_000 }, (_, path) => (path < 1_000 - successes ? 12 : 120)),
+        successRate: successes / paths,
+        fundedMonths: new Int32Array(paths).fill(12, 0, paths - successes).fill(120, paths - successes),
         balances: null,
         priceLevel: new Float64Array(1),
         drift: null,
         lowestSpend: null
       };
       const { tone } = successVerdict(run.successRate);
-      expect(lastsOn(run, 0.9) === 120, `${successes} of 1,000`).toBe(tone === "good");
-      expect(lastsOn(run, 0.75) === 120, `${successes} of 1,000`).toBe(tone !== "crit");
+      expect(lastsOn(run, 0.9) === 120, `${successes} of ${paths}`).toBe(tone === "good");
+      expect(lastsOn(run, 0.75) === 120, `${successes} of ${paths}`).toBe(tone !== "crit");
     }
   });
 
@@ -279,7 +345,8 @@ describe("markets that run past the plan's end", () => {
             const [short, long] = [plan, on].map(markets => runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails }));
             expect(long.successRate).toBe(short.successRate);
             expect(successRateOf(on, portfolio, spend, guardrails)).toBe(short.successRate);
-            expect(balanceBands(long)).toEqual(balanceBands(short));
+            for (const basis of ["nominal", "real"] as const) expect(balanceBand(long, basis)).toEqual(balanceBand(short, basis));
+            expect(medianLeft(long)).toEqual(medianLeft(short));
             expect(oddsByYear(long).slice(0, years + 1)).toEqual(oddsByYear(short));
             expect(Array.from(long.fundedMonths, months => Math.min(months, years * 12))).toEqual(Array.from(short.fundedMonths));
             if (guardrails) expect(spendingCuts(long, guardrails)).toEqual(spendingCuts(short, guardrails));
@@ -310,7 +377,7 @@ describe("spend for a target success rate", () => {
 
   it("gives the same success rate as running every path, at any spend", () => {
     for (const [values, scenario] of SPEND_CASES) {
-      const markets = simulateMarkets(drawNormals(11), values, scenario);
+      const markets = simulateMarkets(drawNormals(11, 1_000), values, scenario);
       const sorted = sustainableSpends(markets, values.portfolio).sort();
       for (let spend = 500; spend <= 35_000; spend += 250) {
         expect(successAt(sorted, spend)).toBe(runSimulation(markets, values.portfolio, spend).successRate);
@@ -365,7 +432,7 @@ describe("guardrails in the simulations", () => {
         const markets = simulateMarkets(drawNormals(3, 20), plan, key);
         const run = runSimulation(markets, plan.portfolio, plan.spend, { recordBalances: true, guardrails });
         expect(Array.from(run.fundedMonths)).toEqual(Array(20).fill(expected.fundedMonths));
-        expect(balanceBands(run).real.p50).toEqual(expected.rows.map(row => row.balance.real));
+        expect(balanceBand(run, "real").p50).toEqual(expected.rows.map(row => row.balance.real));
       }
     }
   });
@@ -382,7 +449,7 @@ describe("guardrails in the simulations", () => {
 
   it("find the spend for a target success rate: it reaches the target and a dollar more doesn't", () => {
     for (const [values, scenario] of SPEND_CASES) {
-      const markets = simulateMarkets(drawNormals(13), values, scenario);
+      const markets = simulateMarkets(drawNormals(13, 1_000), values, scenario);
       for (const maxCut of [10, 25, 50]) {
         const guardrails = { maxCut };
         for (const target of [0.5, 0.9]) {
@@ -392,6 +459,21 @@ describe("guardrails in the simulations", () => {
           expect(runSimulation(markets, values.portfolio, spend + 1, { guardrails }).successRate).toBeLessThan(target);
         }
       }
+    }
+  });
+
+  it("find it even when a path that lasts at one spend runs out at a lower one", () => {
+    // Guardrails do that to a path now and then. With these draws it stops the quick search a few dollars too low in the
+    // first three, and too high in the others.
+    const values = { ...defaults, years: 40 };
+    for (const [seed, maxCut, target] of [[1, 50, 0.9], [9, 50, 0.9], [11, 25, 0.9], [2, 50, 0.9], [4, 50, 0.9], [7, 50, 0.5]]) {
+      const markets = simulateMarkets(drawNormals(seed, 300), values);
+      const rate = (spend: number) => successRateOf(markets, values.portfolio, spend, { maxCut });
+      const spend = searchSpendForSuccess(markets, values.portfolio, target, { maxCut });
+      expect(rate(spend)).toBeGreaterThanOrEqual(target);
+      expect(rate(spend + 1)).toBeLessThan(target);
+      const nearby = Array.from({ length: 200 }, (_, index) => rate(spend - 100 + index));
+      expect(nearby.some((share, index) => index > 0 && share > nearby[index - 1])).toBe(true);
     }
   });
 
@@ -429,7 +511,8 @@ describe("guardrails in the simulations", () => {
     const markets = simulateMarkets(drawNormals(1), defaults);
     const fixed = spendForSuccess(sustainableSpends(markets, defaults.portfolio).sort(), 0.9);
     const flexible = searchSpendForSuccess(markets, defaults.portfolio, 0.9, { maxCut: 20 });
-    expect(fixed).toBe(7_670);
-    expect(flexible).toBe(8_945);
+    // A separate month-by-month model of the same markets comes to these too, to the dollar.
+    expect(fixed).toBe(7_801);
+    expect(flexible).toBe(9_095);
   });
 });

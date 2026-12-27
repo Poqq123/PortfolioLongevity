@@ -3,12 +3,12 @@ import { describeYears, MAX_INCOMES, monthlyInput, type Extras, type Income } fr
 import { currency, inputConfig, maxCutInput, type Guardrails } from "./projection";
 import {
   pathLasts,
-  reachesTarget,
   runSimulation,
   searchPortfolioForSuccess,
   searchSpendForSuccess,
   simulateMarkets,
   SUCCESS_TARGET,
+  targetCheck,
   type NormalDraws,
   type SimulatedMarkets
 } from "./simulation";
@@ -144,6 +144,7 @@ function newPay({ values: { spend, years }, extras, ages }: OddsPlan, { flow, pr
 function workLonger(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guardrails | null): Way | null {
   const { values: { portfolio, spend, rate, years }, extras, ages } = plan;
   const way = { key: "work", name: "Work longer" } as const;
+  const reaches = targetCheck(markets.paths, SUCCESS_TARGET);
   let furthest = "";
   for (const pay of [payCarriesOn(plan), newPay(plan, markets)]) {
     if (!pay) continue;
@@ -153,7 +154,7 @@ function workLonger(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guard
     for (let to = first; to <= last; to++) {
       const longer: Extras = { ...extras, incomes: pay.incomes(to) };
       const working = { ...markets, flow: buildCashFlow(longer, rate, markets.priceLevel, years) };
-      if (!reachesTarget(markets.paths, SUCCESS_TARGET, path => pathLasts(working, path, portfolio, spend, guardrails))) continue;
+      if (!reaches(pathLasts(working, portfolio, spend, guardrails))) continue;
       const changed = { ...plan, extras: longer };
       return {
         ...way,
@@ -173,9 +174,10 @@ function cutBack(plan: OddsPlan, markets: SimulatedMarkets): Way | null {
   const from = flexible ? maxCut + step : min;
   if (from > max) return null;
   const way = { key: "cuts", name: flexible ? "Cut back further" : "Cut back after bad markets" } as const;
+  const reaches = targetCheck(markets.paths, SUCCESS_TARGET);
   for (let cut = from; cut <= max; cut += step) {
     const guardrails = { maxCut: cut };
-    if (!reachesTarget(markets.paths, SUCCESS_TARGET, path => pathLasts(markets, path, portfolio, spend, guardrails))) continue;
+    if (!reaches(pathLasts(markets, portfolio, spend, guardrails))) continue;
     const changed = { ...plan, flexible: true, maxCut: cut };
     return {
       ...way,

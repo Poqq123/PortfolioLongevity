@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { currency, shortcutSpends, type Assumptions, type Benchmarks, type FirstWithdrawal, type ScenarioDefinition } from "../lib/projection";
 import { hasCashFlow, type Extras } from "../lib/extras";
@@ -10,8 +11,8 @@ interface Props {
   benchmarks: Benchmarks;
   /** The 90% success shortcut's spend (`SUCCESS_TARGET`), in the same simulated markets and spending rule as the results. */
   successSpend: number;
-  /** Each shortcut's success rate in those markets, keyed by the spend it sets. */
-  odds: ReadonlyMap<number, number>;
+  /** The success rate at any monthly spend in those markets. */
+  oddsAt: (monthlySpend: number) => number;
   /** How many simulated markets the odds come from. */
   paths: number;
   scenario: ScenarioDefinition;
@@ -24,14 +25,19 @@ interface Props {
 }
 
 /** Monthly amounts to pick from: the most that's 90% sure, the usual rules, and the steady-return limits. */
-export function SpendingShortcuts({ values, benchmarks, successSpend, odds, paths: pathCount, scenario, flexible, extras, age, onChange }: Props) {
+export function SpendingShortcuts({ values, benchmarks, successSpend, oddsAt, paths: pathCount, scenario, flexible, extras, age, onChange }: Props) {
   const { capitalPreservingSpend } = benchmarks;
   const hasIncome = extras.incomes.some(income => income.monthly > 0);
   const moving = hasCashFlow(extras);
   const stress = scenario.key !== "steady";
 
-  // `value` is exactly what a shortcut sets, and the key its odds are stored under.
-  const shortcuts = shortcutSpends(benchmarks);
+  // Exactly what the shortcuts set. Their odds are only worked out again when an amount or the markets change, and not at
+  // all while the fold around them is closed.
+  const { rule3, rule4, preserve, max } = shortcutSpends(benchmarks);
+  const odds = useMemo(
+    () => new Map([successSpend, rule3, rule4, preserve, max].map(amount => [amount, oddsAt(amount)])),
+    [oddsAt, successSpend, rule3, rule4, preserve, max]
+  );
   const paths = pathCount.toLocaleString("en-US");
   const budget = flexible ? "starting monthly budget" : "monthly budget";
   const withGuardrails = flexible ? ", with guardrails adjusting it each year" : "";
@@ -57,7 +63,7 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, odds, path
       id: "rule3",
       name: "3% rule",
       note: "Conservative, built for 40+ years",
-      value: shortcuts.rule3,
+      value: rule3,
       unavailable: null,
       title: ruleTitle(3, benchmarks.rule3Withdrawal)
     },
@@ -65,7 +71,7 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, odds, path
       id: "rule4",
       name: "4% rule",
       note: "The classic 30-year guideline",
-      value: shortcuts.rule4,
+      value: rule4,
       unavailable: null,
       title: ruleTitle(4, benchmarks.rule4Withdrawal)
     },
@@ -73,7 +79,7 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, odds, path
       id: "preserve",
       name: "Keep buying power",
       note: stress ? `Ends with today’s buying power (${scenario.shortLabel})` : moving ? "Ends with today’s buying power, with steady returns" : "After-inflation gains only, with steady returns",
-      value: shortcuts.preserve,
+      value: preserve,
       unavailable: capitalPreservingSpend < 1
         ? (stress ? "Out of reach in this scenario" : "Out of reach with these returns")
         : null,
@@ -87,7 +93,7 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, odds, path
       id: "max",
       name: "Max sustainable",
       note: stress ? `Lasts exactly ${values.years} years (${scenario.shortLabel})` : `Lasts exactly ${values.years} years with steady returns`,
-      value: shortcuts.max,
+      value: max,
       unavailable: null,
       title: stress
         ? `The highest ${budget} that lasts all ${values.years} years if markets follow the ${scenario.shortLabel} scenario${withGuardrails}.`

@@ -6,7 +6,7 @@ import { MIXES } from "./mix";
 import { INFLATION_DRIFT, MODELS } from "./models";
 import { defaults, priceLevels, runWithdrawals } from "./projection";
 import {
-  balanceBands,
+  balanceBand,
   drawNormals,
   marketPath,
   runSimulation,
@@ -18,7 +18,7 @@ import {
   type SimulatedMarkets
 } from "./simulation";
 
-const draws = drawNormals(1);
+const draws = drawNormals(1, 1_000);
 const values = { ...defaults, portfolio: 1_000_000, spend: 3_500, years: 30 };
 const flow = (monthly: number, rises: boolean, from = 1, to: number | null = null): MonthlyFlow => ({ name: "", monthly, from, to, rises });
 const simulate = (model: "varying" | "history" | "steady", extras: Extras = noExtras, scenario: "steady" | "early_bear" | "stagflation" = "steady", from = values) =>
@@ -124,7 +124,7 @@ describe("every market model", () => {
   it("replays the same markets from the same seed, whatever the horizon", () => {
     for (const { key } of MODELS) {
       const [short, long] = [30, 80].map(years => simulateMarkets(draws, { ...values, years }, "steady", noExtras, years, key));
-      const again = simulateMarkets(drawNormals(1), values, "steady", noExtras, 30, key);
+      const again = simulateMarkets(drawNormals(1, 1_000), values, "steady", noExtras, 30, key);
       expect(again.growth).toEqual(short.growth);
       expect(again.drift).toEqual(short.drift);
       for (const path of [0, 7, 999]) {
@@ -196,7 +196,7 @@ describe("every market model", () => {
   it("shows balances in today's dollars at each path's own prices", () => {
     const markets = simulate("varying");
     const run = runSimulation(markets, 3_000_000, 3_500, { recordBalances: true });
-    const { nominal, real } = balanceBands(run);
+    const [nominal, real] = [balanceBand(run, "nominal"), balanceBand(run, "real")];
     const own = Array.from({ length: 1_000 }, (_, path) => {
       const at = path * 31 + 30;
       return (run.balances?.[at] ?? 0) / (markets.priceLevel[360] * drifts(markets)[at]);

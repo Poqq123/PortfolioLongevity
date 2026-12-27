@@ -69,12 +69,13 @@ export function successVerdict(rate: number): { tone: Tone; label: string } {
   return { tone: "crit", label: "High risk" };
 }
 
-// Duration uses rounded odds. The spending target requires a full 900 successes per 1,000.
+// Duration uses rounded odds. The spending target takes a full 90% of the simulations, so odds just short of it get a
+// decimal, rounded down: 4,499 of 5,000 show as 89.9%, not 90.0%.
 const roundsUpToTarget = (rate: number) => rate < 0.9 && Math.round(rate * 100) === 90;
 
 export function formatTargetRate(rate: number): string {
   return roundsUpToTarget(rate)
-    ? `${(rate * 100).toFixed(1)}%`
+    ? `${(Math.floor(rate * 1000) / 10).toFixed(1)}%`
     : formatSuccess(rate);
 }
 
