@@ -108,6 +108,8 @@ export function logVolatility(rate: number, volatility: number): number {
 
 /** Monthly growth factors for every simulated path, plus the planned prices, income and costs they all share. */
 export interface SimulatedMarkets {
+  reserve?: number;
+  target?: number;
   paths: number;
   /** How many years the markets cover. */
   years: number;
@@ -160,7 +162,7 @@ export function simulateMarkets(
   const growth = simulateGrowth(draws, { rate, volatility }, years, scenario, extras, model);
   const priceLevel = priceLevels(inflation, years, scenario);
   const drift = model === "steady" ? null : driftPrices(draws, years, scenario, model);
-  return { paths, years, horizon, growth, priceLevel, drift, flow: buildCashFlow(extras, rate, priceLevel, years, horizon) };
+  return { paths, years, horizon, growth, priceLevel, drift, reserve:extras.reserve,target:(extras.target??90)/100, flow: buildCashFlow(extras, rate, priceLevel, years, horizon) };
 }
 
 /** The growth in `simulateMarkets`, which nothing about prices, income or costs changes. */
@@ -227,7 +229,9 @@ export interface SimulationRun {
   /** As in `SimulatedMarkets`: the years the run covers, and the plan's last one. */
   years: number;
   horizon: number;
-  /** Share of paths that fund every month of the horizon, from 0 to 1. */
+  /** Spending alone, without any ending reserve. */
+  fundingRate?: number;
+  /** Share of paths that fund every month and any requested reserve. */
   successRate: number;
   /** Fully funded months on each path, past the horizon too. */
   fundedMonths: Int32Array;
@@ -240,7 +244,16 @@ export interface SimulationRun {
   lowestSpend: Float64Array | null;
 }
 
-/** Tells whether the money lasts the whole horizon on a path. */
+/** Compare in the price level of this path at the horizon, even when simulations continue. */
+function goalMet(markets: SimulatedMarkets, path:number, result:ReturnType<typeof runWithdrawals>) {
+  const {years,horizon,reserve,drift,priceLevel}=markets;
+  if(result.fundedMonths<horizon*12) return false;
+  if(!reserve) return true;
+  const prices=priceLevel[horizon*12]*(drift?.[path*(years+1)+horizon]??1);
+  return result.horizonBalance / prices + 1e-6 >= reserve;
+}
+
+/** Test the full goal for one path. */
 export function pathLasts(
   markets: SimulatedMarkets,
   portfolio: number,
@@ -250,7 +263,7 @@ export function pathLasts(
   const { horizon } = markets;
   const plan = { portfolio, spend, years: horizon, guardrails };
   const amounts = yearlyAmounts(plan, markets);
-  return path => runWithdrawals(plan, marketPath(markets, path), {}, amounts).fundedMonths === horizon * 12;
+  return path => goalMet(markets,path,runWithdrawals(plan, marketPath(markets, path), {}, amounts));
 }
 
 /** The share of paths on which the money lasts the whole horizon, from 0 to 1, when nothing else about the run matters. */
@@ -275,20 +288,22 @@ export function runSimulation(
   const balances = recordBalances ? new Float64Array(paths * (years + 1)) : null;
   const lowestSpend = guardrails ? new Float64Array(paths) : null;
   let successes = 0;
+  let funded = 0;
 
   for (let path = 0; path < paths; path++) {
     const record = balances ? { balances, balancesStart: path * (years + 1) } : {};
     const outcome = runWithdrawals(plan, marketPath(markets, path), record, amounts);
     fundedMonths[path] = outcome.fundedMonths;
     if (lowestSpend) lowestSpend[path] = outcome.lowestSpend;
-    if (outcome.fundedMonths >= horizon * 12) successes++;
+    if (outcome.fundedMonths >= horizon * 12) funded++;
+    if (goalMet(markets,path,outcome)) successes++;
   }
 
-  return { paths, years, horizon, successRate: successes / paths, fundedMonths, balances, priceLevel, drift, lowestSpend };
+  return { paths, years, horizon, fundingRate:funded/paths, successRate: successes / paths, fundedMonths, balances, priceLevel, drift, lowestSpend };
 }
 
 /** How many paths have to last for a success rate of at least `target` (0 to 1). */
-function pathsNeeded(paths: number, target: number): number {
+export function pathsNeeded(paths: number, target: number): number {
   // The small allowance stops float noise in target × paths, such as 0.9 × 1,000 coming out a hair over 900,
   // from asking for one path too many.
   return Math.min(paths, Math.max(1, Math.ceil(target * paths - 1e-9)));
@@ -457,7 +472,8 @@ export function spendingCuts(run: SimulationRun, guardrails: Guardrails): { trim
  * and with both income and tax it doesn't: income is taxed at once when it's invested, but tax on a withdrawal
  * depends on how much of the spending income already pays for.
  */
-export function hasPathFormula({ flow, horizon }: SimulatedMarkets): boolean {
+export function hasPathFormula({ flow, horizon, reserve }: SimulatedMarkets): boolean {
+  if (flow?.accounts || reserve) return false;
   return !flow || flow.keeps === 1 || flow.income.every((amount, index) => amount === 0 || index >= horizon);
 }
 
@@ -635,11 +651,10 @@ export function medianLeft(run: SimulationRun): Record<Basis, number> {
 
 /**
  * The longest the money lasts on at least this share of the paths, in months, for as long as the run goes. The share
- * is judged on the whole percentage it rounds to, as the risk verdict is, so at 0.9 the answer covers the horizon
- * exactly when the success rate reads 90% or more.
+ * uses the exact required count. Duration is about funding alone, independent of the ending reserve.
  */
 export function lastsOn({ paths, years, fundedMonths }: SimulationRun, share: number): number {
-  const needed = pathsNeeded(paths, share - 0.005);
+  const needed = pathsNeeded(paths, share);
   const lasting = new Int32Array(years * 12 + 1);
   for (const months of fundedMonths) lasting[months]++;
   // From the longest down, until there are enough.

@@ -1,3 +1,4 @@
+import {names} from "../lib/accounts";
 import { formatTargetRate } from "../lib/format";
 import { currency, otherCosts, type Basis, type YearPoint } from "../lib/projection";
 
@@ -46,6 +47,7 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis, age }: Pr
             <th scope="col">
               3% rule
             </th>
+            {rows[0]?.accounts&&names.flatMap(n=>[<th key={n}>{n} draw less deposits</th>,<th key={n+"end"}>{n} balance</th>])}
           </tr>
         </thead>
         <tbody>
@@ -73,6 +75,10 @@ export function YearlyTable({ rows, rule4Rows, rule3Rows, odds, basis, age }: Pr
                 <td>{row.year === 0 ? "—" : formatTargetRate(odds[row.year] ?? 0)}</td>
                 <td>{currency(rule4Rows[index]?.balance[basis] ?? 0)}</td>
                 <td>{currency(rule3Rows[index]?.balance[basis] ?? 0)}</td>
+                {rows[0]?.accounts&&names.flatMap((n,i)=>{
+                  const scale=basis==="real"&&row.balance.nominal?row.balance.real/row.balance.nominal:1;
+                  return [<td key={n}>{currency((basis==="real"?row.accounts?.realDraws:row.accounts?.draws)?.[i]??0)}</td>,<td key={n+"end"}>{currency((row.accounts?.end[i]??0)*scale)}</td>];
+                })}
               </tr>
             );
           })}

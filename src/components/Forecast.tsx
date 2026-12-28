@@ -5,6 +5,7 @@ import { describeDuration } from "../lib/outlook";
 import type { Assumptions } from "../lib/projection";
 
 interface Props {
+  target?:number;
   values: Pick<Assumptions, "rate" | "volatility" | "years">;
   /** The years durations are told over, past the horizon. */
   shown: number;
@@ -17,7 +18,7 @@ interface Props {
 }
 
 /** How long savings last at the plan's own return, and beside it at the lower one that's forecast. */
-export function Forecast({ values, shown, age, lasts, successRate, forecast }: Props) {
+export function Forecast({ target=90, values, shown, age, lasts, successRate, forecast }: Props) {
   const { rate, volatility, years } = values;
   const mix = closestMix(volatility);
   // A plan can take its return from a mix, or have it set some other way. Then the forecast is for the closest mix.
@@ -28,7 +29,7 @@ export function Forecast({ values, shown, age, lasts, successRate, forecast }: P
   if (!forecast) {
     return (
       <>
-        <p>In about 9 out of 10 simulations, savings last <b>{planned.lasts}</b>, {planned.beside}.</p>
+        <p>In at least {target}% simulations, savings last <b>{planned.lasts}</b>, {planned.beside}.</p>
         <p>
           Your {rate.toFixed(1)}% return is already {rate < mix.forecast ? "below" : "the same as"} J.P. Morgan’s 2027 forecast of{" "}
           {mix.forecast.toFixed(1)}% a year for {like}.
@@ -43,12 +44,12 @@ export function Forecast({ values, shown, age, lasts, successRate, forecast }: P
       key: "forecast",
       name: `${forecast.rate.toFixed(1)}%, the forecast`,
       ...describeDuration(forecast.lasts, { years, shown, age }),
-      successRate: forecast.successRate
+      successRate: forecast.fundingRate??forecast.successRate
     }
   ];
   return (
     <>
-      <p>In about 9 out of 10 simulations, savings last:</p>
+      <p>In at least {target}% simulations, savings last:</p>
       <dl className="returns">
         {results.map(({ key, name, lasts, beside, successRate }) => (
           <div key={key}>

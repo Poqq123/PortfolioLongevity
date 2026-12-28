@@ -1,5 +1,5 @@
 import { dayStamp } from "./reminder";
-import { cleanName, findByName, MAX_NAME_LENGTH, newId, readPlans, samePlan, type SavedPlan } from "./storage";
+import { SETTINGS_VERSION,cleanName, findByName, MAX_NAME_LENGTH, newId, readPlans, samePlan, type SavedPlan } from "./storage";
 
 /** Says whose file it is, so another app's file isn't taken for a backup. */
 const APP = "longview";
@@ -9,7 +9,7 @@ const FORMAT = 1;
 export const MAX_BACKUP_BYTES = 2_000_000;
 
 /** Every saved plan as the text of a backup file, with the dates the yearly checks count from. */
-export const backupText = (plans: readonly SavedPlan[]): string => JSON.stringify({ app: APP, format: FORMAT, plans }, null, 2);
+export const backupText = (plans: readonly SavedPlan[]): string => JSON.stringify({ app: APP, format: FORMAT, settingsVersion: SETTINGS_VERSION, plans }, null, 2);
 
 export const backupName = (now: number): string => `longview-plans-${dayStamp(now)}.json`;
 
@@ -25,7 +25,7 @@ export function readBackup(text: string): Backup {
   }
   const file = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   if (file.app !== APP || !Array.isArray(file.plans)) return { problem: "That file isn’t a Longview backup. Nothing was changed." };
-  if (file.format !== FORMAT) return { problem: "That backup is from a newer Longview. Reload this page and try again." };
+  if (file.format !== FORMAT || ![undefined,1,SETTINGS_VERSION].includes(file.settingsVersion as number)) return { problem: "That backup is from a newer Longview. Reload this page and try again." };
   const read = readPlans(file.plans);
   return read.plans.length > 0 ? read : { problem: "There are no plans to restore in that file." };
 }

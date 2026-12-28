@@ -72,9 +72,9 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Lasts in about 9 of 10 markets</th>
+              <th scope="row">Duration at target</th>
               {columns.map(({ id, plan, outcome: { lasts, successRate } }) => {
-                const { tone } = targetVerdict(successRate);
+                const { tone } = targetVerdict(successRate,(plan.extras.target??90)/100);
                 const Icon = toneIcon[tone];
                 return (
                   <td key={id ?? "current"}>
@@ -85,6 +85,13 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
                   </td>
                 );
               })}
+            </tr>
+            <tr>
+              <th scope="row">Target · Reserve today</th>
+              {columns.map(({id,plan})=><td key={id??"current"}>{plan.extras.target??90}% · {currency(plan.extras.reserve??0)}</td>)}
+            </tr>
+            <tr><th scope="row">Funds spending</th>
+              {columns.map(({id,outcome})=><td key={id??"current"}>{formatTargetRate(outcome.fundingRate??outcome.successRate)}</td>)}
             </tr>
             <tr>
               <th scope="row">Success rate</th>
@@ -99,7 +106,7 @@ export function PlanComparison({ current, outcome, saved, draws, basis, paths, o
               </tr>
             )}
             <tr>
-              <th scope="row">Most to spend for 90% success</th>
+              <th scope="row">Monthly spending at target</th>
               {columns.map(({ id, outcome: { successSpend } }) => (
                 <td key={id ?? "current"} className="num">{currency(successSpend)}<span className="unit">/mo</span></td>
               ))}

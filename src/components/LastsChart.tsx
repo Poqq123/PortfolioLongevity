@@ -2,6 +2,7 @@ import { capitalize, countYears, formatTargetRate, lastsUntil, outlastsAll } fro
 import { axisLabel, axisYears, crisp, pointName, tooltipLeft, usePlotWidth, useYearPicker, yearX } from "./yearChart";
 
 interface Props {
+  target?:number;
   /** The chance savings last to the end of each year, from year 0 and on past the plan's end. */
   odds: readonly number[];
   /** The same at a lower forecast return, for a second line. */
@@ -21,7 +22,7 @@ const CHANCES = [0, 0.25, 0.5, 0.75, 1];
 const labelWidth = (text: string) => text.length * 6.8;
 
 /** The chance savings still last at each age, during the plan and past its end. */
-export function LastsChart({ odds, forecast = null, horizon, lasts, age, partner }: Props) {
+export function LastsChart({ target=90, odds, forecast = null, horizon, lasts, age, partner }: Props) {
   const [wrap, width] = usePlotWidth();
   const last = odds.length - 1;
 
@@ -49,9 +50,10 @@ export function LastsChart({ odds, forecast = null, horizon, lasts, age, partner
     // The line only falls, so its label goes above it to the right, or else below it to the left. A narrow chart has
     // no room for all of it on either side.
     const fitsAfter = (label: string) => markX + 10 + labelWidth(label) <= width;
-    const whole = `9 in 10 last ${lastsUntil(lasts, last, age)}`;
+    const portion=target===90?"9 in 10":target+"%";
+    const whole = `${portion} last ${lastsUntil(lasts, last, age)}`;
     // Below it to the left is where a forecast's line runs, so then the short label goes above, and the age is said over the chart.
-    const label = fitsAfter(whole) || (!(forecast && fitsAfter("9 in 10")) && markX - 10 - labelWidth(whole) >= left) ? whole : "9 in 10";
+    const label = fitsAfter(whole) || (!(forecast && fitsAfter(portion)) && markX - 10 - labelWidth(whole) >= left) ? whole : portion;
     // Below the line it's over the area, whose shade its outline has to match.
     const middle = markX - 10 - labelWidth(label) / 2;
     mark = { x: markX, y: y(chance), label, over: fitsAfter(label) ? null : middle < x(horizon) ? "plan" : "past" };

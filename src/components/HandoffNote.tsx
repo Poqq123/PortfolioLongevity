@@ -53,7 +53,7 @@ export function HandoffNote({ handoff: { filled, missing, adjusted, incomes, age
         {filled.includes("spend") && incomes.length > 0 && (
           <p>
             Your income came along: {allOf.format(incomes.map(income => describePay(income, age)))}. These amounts are what you keep after
-            tax, and monthly spending already includes your other taxes, so leave the tax rate at 0%. Any other income in
+            tax, and monthly spending already includes your other taxes, so additional taxes are locked at 0%. Any other income in
             your BracketWise plan is already taken off monthly spending.
           </p>
         )}

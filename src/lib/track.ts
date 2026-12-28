@@ -1,3 +1,4 @@
+import { resizeAccounts } from "./accounts";
 import { ageInput } from "./ages";
 import { clampWhole, costInput, monthlyInput, shiftYears, type MonthlyFlow } from "./extras";
 import { outcomeOf, type Outcome } from "./outcome";
@@ -47,6 +48,8 @@ export function carryForward(plan: PlanSettings, { years, balance, spend }: Chec
   const raise = (flow: MonthlyFlow) => (flow.rises ? { ...flow, monthly: clampWhole(flow.monthly * price, monthlyInput) } : flow);
   const raised = {
     ...extras,
+    ...(extras.accounts ? {accounts:resizeAccounts(extras.accounts,balance)} : {}),
+    ...(extras.reserve ? {reserve:Math.round(extras.reserve*price)} : {}),
     incomes: extras.incomes.map(raise),
     bills: extras.bills.map(raise),
     costs: extras.costs.map(cost => ({ ...cost, amount: clampWhole(cost.amount * price, costInput) }))

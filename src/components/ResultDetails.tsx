@@ -2,6 +2,7 @@ import { compactMoney, currency, type Basis, type YearPoint } from "../lib/proje
 import { formatSpan, formatSuccess, lastsUntil } from "../lib/format";
 
 interface Props {
+  target?:number;
   horizonYears: number;
   /** The years durations are told over, past the horizon. */
   shownYears: number;
@@ -26,7 +27,7 @@ interface Props {
 const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /** What's behind the answer: less certain odds, steady markets, and what guardrails do. */
-export function ResultDetails({ horizonYears, shownYears, age, basis, spend, lasts, steady, stressed, guardrails, extras, changesLater }: Props) {
+export function ResultDetails({ target=90, horizonYears, shownYears, age, basis, spend, lasts, steady, stressed, guardrails, extras, changesLater }: Props) {
   const until = (months: number) => lastsUntil(months, shownYears, age);
   const end = age === null ? `all ${horizonYears} years` : `until you’re ${age + horizonYears}`;
 
@@ -48,7 +49,7 @@ export function ResultDetails({ horizonYears, shownYears, age, basis, spend, las
       <div>
         <dt>In the simulated markets</dt>
         <dd>
-          About 9 in 10 last <b>{until(lasts.most)}</b>, 3 in 4 last <b>{until(lasts.many)}</b> and half last <b>{until(lasts.half)}</b>.
+          At least {target}% last <b>{until(lasts.most)}</b>, 3 in 4 last <b>{until(lasts.many)}</b> and half last <b>{until(lasts.half)}</b>.
         </dd>
       </div>
       <div>

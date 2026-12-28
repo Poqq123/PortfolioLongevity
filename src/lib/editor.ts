@@ -1,3 +1,4 @@
+import { resizeAccounts } from "./accounts";
 import { defaultSettings, samePlan, type OddsPlan, type PlanSettings } from "./storage";
 import { spendLimitNote } from "./outlook";
 import type { Way } from "./ways";
@@ -13,6 +14,7 @@ type Action =
   | { type: "open"; settings: PlanSettings }
   | { type: "basis"; basis: PlanSettings["basis"] }
   | { type: "edit"; patch: Partial<Omit<PlanSettings, "values" | "basis">> & { values?: Partial<PlanSettings["values"]> } }
+  | { type:"combine"; plan:PlanSettings }
   | { type: "spend"; amount: number }
   | { type: "way"; way: Way["key"]; plan: OddsPlan }
   | { type: "undo" }
@@ -39,8 +41,13 @@ export function editPlan(state: Editor, action: Action): Editor {
     case "edit": {
       const { values, ...patch } = action.patch;
       const next = { ...settings, ...patch, values: values ? { ...settings.values, ...values } : settings.values };
+      if (next.extras.accounts && next.values.portfolio !== settings.values.portfolio) {
+        next.extras = {...next.extras,accounts:resizeAccounts(next.extras.accounts,next.values.portfolio)};
+      }
       return samePlan(settings, next) ? state : { settings: next, trial: null, replaced: null };
     }
+    case "combine":
+      return {settings:action.plan,trial:{before:settings,way:null},replaced:null};
     case "spend":
       if (spendLimitNote(action.amount) || settings.values.spend === action.amount) return state;
       return {

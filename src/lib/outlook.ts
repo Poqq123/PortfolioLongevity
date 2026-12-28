@@ -10,13 +10,13 @@ export const scenarioNames: Record<ScenarioKey, string> = {
   lost_decade: "5 flat years"
 };
 
-export function describeOutlook(rate: number, years: number, age: number | null, scenario: ScenarioKey) {
-  const reached = rate >= SUCCESS_TARGET;
+export function describeOutlook(rate: number, years: number, age: number | null, scenario: ScenarioKey, target = SUCCESS_TARGET) {
+  const reached = rate >= target;
   const endAge = age === null ? null : age + years;
   const horizon = endAge === null ? `${years} years` : `to age ${endAge}`;
-  const status = !reached ? "Below" : Math.round(rate * 100) === 90 ? "Meets" : "Above";
-  const { tone } = targetVerdict(rate);
-  return { horizon, endAge, reached, status, tone, percent: formatTargetRate(rate), scenario: scenarioNames[scenario] } as const;
+  const status = !reached ? "Below" : Math.round(rate * 100) === Math.round(target*100) ? "Meets" : "Above";
+  const { tone } = targetVerdict(rate,target);
+  return { horizon, endAge, reached, status, tone, percent: formatTargetRate(rate,target), scenario: scenarioNames[scenario] } as const;
 }
 
 export type OutlookSummary = ReturnType<typeof describeOutlook>;
@@ -58,6 +58,9 @@ export interface ChartEvent {
 
 /** Mark the first future change. A flow through year 4 stops at the start of year 5. */
 export function firstChartEvent(extras: Extras, years: number): ChartEvent | null {
+  return chartEvents(extras,years)[0]??null;
+}
+export function chartEvents(extras:Extras,years:number):ChartEvent[]{
   const events: { offset: number; label: string }[] = [];
   const add = (offset: number, label: string) => {
     if (offset > 0 && offset < years) events.push({ offset, label });
@@ -73,7 +76,5 @@ export function firstChartEvent(extras: Extras, years: number): ChartEvent | nul
     if (cost.amount) add(cost.year - 1, cost.name || "One-time cost");
   }
   if (extras.change?.percent) add(extras.change.from - 1, "Spending changes");
-  if (!events.length) return null;
-  const offset = Math.min(...events.map(event => event.offset));
-  return { offset, labels: events.filter(event => event.offset === offset).map(event => event.label) };
+  return Array.from(new Set(events.map(e=>e.offset))).sort((a,b)=>a-b).map(offset=>({offset,labels:events.filter(e=>e.offset===offset).map(e=>e.label)}));
 }

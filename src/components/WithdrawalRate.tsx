@@ -24,7 +24,7 @@ export function WithdrawalRate({ values, benchmarks, successRate, scenario, flex
   const context = (scenario.key === "steady" ? "" : ` in the ${scenario.shortLabel} scenario`) + (flexible ? " with guardrails" : "");
 
   const { tone, text: guidance } = spendGuidance({
-    successRate,
+    successRate,target:(extras.target??90)/100,
     withdrawalRate: initialWithdrawalRate,
     spend: values.spend,
     maxSustainableSpend,

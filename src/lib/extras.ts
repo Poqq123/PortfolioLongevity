@@ -1,10 +1,20 @@
+import { readAccounts, type Accounts } from "./accounts";
 import { duringYears, fromYear, inYear } from "./format";
 
 /**
  * The optional parts of a plan, on top of the main inputs. Every one of them starts off, and a plan with
  * all of them off gives exactly the results it did before they existed.
  */
+export const TARGETS = [80,85,90,95,99] as const;
+export type Target = typeof TARGETS[number];
+export const targetOf = (extras: Extras) => (extras.target ?? 90) / 100;
 export interface Extras {
+  target?: Target;
+  reserve?: number;
+  accounts?: Accounts;
+  /** Imported amounts already include the effect of tax, even after the notice closes. */
+  taxIncluded?: boolean;
+  importWarning?: boolean;
   /** Advisory and fund fees, in percent of the balance per year. */
   fee: number;
   /**
@@ -49,7 +59,7 @@ export interface MonthlyFlow {
   rises: boolean;
 }
 
-export type Income = MonthlyFlow;
+export type Income = MonthlyFlow & { wage?: "fixed" | "extend" };
 /** A regular cost, such as a mortgage. Neither a later change in spending nor guardrails move it. */
 export type Bill = MonthlyFlow;
 
@@ -108,9 +118,10 @@ export function clampWhole(rawValue: number, { min, max }: { min: number; max: n
 export const cleanLabel = (text: string) => text.trim().replace(/\s+/g, " ").slice(0, MAX_LABEL_LENGTH).trim();
 
 /** Keeps an income or a regular cost in range, with its last year no earlier than its first. */
-export function cleanFlow({ name, monthly, from, to, rises }: MonthlyFlow): MonthlyFlow {
+export function cleanFlow({ name, monthly, from, to, rises, wage }: Income): Income {
   const first = clampWhole(from, planYearInput);
   return {
+    ...(wage ? { wage } : {}),
     name: cleanLabel(name),
     monthly: clampWhole(monthly, monthlyInput),
     from: first,
@@ -161,7 +172,8 @@ export function shiftYears(extras: Extras, by: number): { extras: Extras; over: 
 }
 
 /** Whether anything besides steady spending moves money, so the plain formulas no longer cover the plan. */
-export const hasCashFlow = ({ tax, incomes, bills, change, costs }: Extras) =>
+export const hasCashFlow = ({ accounts, tax, incomes, bills, change, costs }: Extras) =>
+  !!accounts ||
   tax > 0 || change !== null || [...incomes, ...bills].some(({ monthly }) => monthly > 0) || costs.some(({ amount }) => amount > 0);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -175,14 +187,15 @@ export function readExtras(raw: unknown): Extras {
   const text = (value: unknown) => (typeof value === "string" ? value : "");
   const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
   const flows = (value: unknown, most: number) =>
-    list(value).slice(0, most).flatMap(({ name, monthly, from, to, rises }) =>
+    list(value).slice(0, most).flatMap(({ name, monthly, from, to, rises, wage }) =>
       isNumber(monthly) && isNumber(from)
-        ? [cleanFlow({ name: text(name), monthly, from, to: isNumber(to) ? to : null, rises: rises !== false })]
+        ? [cleanFlow({ wage: wage === "fixed" || wage === "extend" ? wage : undefined, name: text(name), monthly, from, to: isNumber(to) ? to : null, rises: rises !== false })]
         : []
     );
   return {
+    ...options(raw),
     fee: isNumber(raw.fee) ? clampFee(raw.fee) : noExtras.fee,
-    tax: isNumber(raw.tax) ? clampTax(raw.tax) : noExtras.tax,
+    tax: !raw.taxIncluded && isNumber(raw.tax) ? clampTax(raw.tax) : noExtras.tax,
     incomes: flows(raw.incomes, MAX_INCOMES),
     bills: flows(raw.bills, MAX_BILLS),
     change: isRecord(raw.change) && isNumber(raw.change.percent) && isNumber(raw.change.from)
@@ -195,7 +208,19 @@ export function readExtras(raw: unknown): Extras {
 }
 
 /** The link parameters that carry extras. A link only names the ones that are on. */
-export const EXTRA_URL_KEYS = ["fee", "tax", "inc", "bill", "chg", "cost"] as const;
+function options(raw: Record<string, unknown>): Partial<Extras> {
+  const accounts = readAccounts(raw.accounts);
+  const target = TARGETS.find(t=>t === raw.target);
+  const reserve = typeof raw.reserve === "number" ? clampWhole(raw.reserve,{min:0,max:100_000_000}) : 0;
+  return {
+    ...(target && target!==90 ? {target} : {}),
+    ...(reserve ? {reserve} : {}),
+    ...(raw.taxIncluded === true ? {taxIncluded:true} : {}),
+    ...(raw.importWarning === true || (raw.accounts && !accounts) ? {importWarning:true} : {}),
+    ...(accounts ? {accounts:raw.taxIncluded ? {...accounts,rates:[0,0,0] as [number,number,number]} : accounts} : {})
+  };
+}
+export const EXTRA_URL_KEYS = ["wages","target","reserve","accounts","net","review","fee", "tax", "inc", "bill", "chg", "cost"] as const;
 
 /**
  * An income or a regular cost as a link carries it: dollars a month, first year (and last), c for a cost-of-living
@@ -212,6 +237,12 @@ function readFlow(text: string): MonthlyFlow | null {
 }
 
 export function writeExtras(params: URLSearchParams, extras: Extras): void {
+  if (extras.target && extras.target !== 90) params.set("target",String(extras.target));
+  if (extras.reserve) params.set("reserve",String(extras.reserve));
+  if (extras.taxIncluded) params.set("net","1");
+  if (extras.importWarning) params.set("review","1");
+  if (extras.accounts) params.set("accounts", JSON.stringify(extras.accounts));
+  if (extras.incomes.some(i=>i.wage)) params.set("wages",extras.incomes.map(i=>i.wage==="extend"?"e":i.wage==="fixed"?"w":"-").join(""));
   if (extras.fee > 0) params.set("fee", String(extras.fee));
   if (extras.tax > 0) params.set("tax", String(extras.tax));
   for (const income of extras.incomes) params.append("inc", writeFlow(income));
@@ -227,10 +258,23 @@ export function parseExtras(params: URLSearchParams): Extras {
   const number = (key: string) => (params.get(key)?.trim() ? Number(params.get(key)) : Number.NaN);
   const flows = (key: string, most: number) => params.getAll(key).slice(0, most).flatMap(text => readFlow(text) ?? []);
   const change = /^(-?\d+(?:\.\d+)?)_(\d+)$/.exec(params.get("chg") ?? "");
+  const fromBW = params.get("from")==="bracketwise";
+  const net = fromBW || params.get("net")==="1";
+  let accounts: unknown;
+  if(params.has("accounts")){
+    try { accounts=JSON.parse(params.get("accounts")!); } catch { accounts="invalid"; }
+  }
+  const version=params.get("bw");
+  const review = params.has("review") || (fromBW && (version!=="2" || params.get("other")==="1"));
+  const wages=params.get("wages") ?? "";
+  const incomes=flows("inc",MAX_INCOMES);
+  const valid = wages.length===incomes.length && params.getAll("inc").length===incomes.length;
   return {
+    ...options({target:number("target"),reserve:number("reserve"),taxIncluded:net,importWarning:review,
+      accounts:fromBW && review ? undefined : accounts}),
     fee: clampFee(number("fee")),
-    tax: clampTax(number("tax")),
-    incomes: flows("inc", MAX_INCOMES),
+    tax: net ? 0 : clampTax(number("tax")),
+    incomes: incomes.map((i,k)=>!valid ? i : wages[k]==="e" ? {...i,wage:"extend"} : wages[k]==="w" ? {...i,wage:"fixed"} : i),
     bills: flows("bill", MAX_BILLS),
     change: change && cleanChange({ percent: Number(change[1]), from: Number(change[2]) }),
     costs: params.getAll("cost").slice(0, MAX_COSTS).flatMap(text => {
@@ -279,6 +323,9 @@ export const describeRates = ({ tax, fee }: Pick<Extras, "tax" | "fee">): string
 /** The extras that are on, each as a short phrase: "a 0.5% annual fee". With an age, it says when in ages. */
 export function describeExtras(extras: Extras, age: number | null = null): string[] {
   const parts: string[] = [];
+  if (extras.taxIncluded) parts.push("taxes included by BracketWise");
+  if (extras.accounts) parts.push("separate account withdrawals");
+  if (extras.reserve) parts.push(dollars(extras.reserve)+" ending reserve");
   if (extras.fee > 0) parts.push(`a ${extras.fee}% annual fee`);
   if (extras.tax > 0) parts.push(`${extras.tax}% tax`);
   const incomes = extras.incomes.filter(income => income.monthly > 0);

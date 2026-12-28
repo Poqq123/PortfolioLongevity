@@ -44,19 +44,19 @@ function Card({ summary, outcome, plan, paths, incomeAfter, onTry, onUndo, onSho
         <div className="eyeline">
           <span>Retirement outlook</span>
           {scenario !== "steady" && <strong>{summary.scenario}</strong>}
-          <strong><Icon size={17} aria-hidden="true" />{status} 90% target</strong>
+          <strong><Icon size={17} aria-hidden="true" />{status} {plan.extras.target??90}% target</strong>
         </div>
         <div aria-live="polite" aria-atomic="true">
-          <h1 id={titleId} tabIndex={-1}><em>{percent}</em> chance your savings last {horizon}</h1>
+          <h1 id={titleId} tabIndex={-1}><em>{percent}</em> {plan.extras.reserve ? "chance of funding spending and reserve for" : "chance your savings last"} {horizon}</h1>
           <p>
             {scenario !== "steady" && <span className="sr-only">{summary.scenario}. </span>}
             {flexible ? "Starting at" : "At"} <strong>{currency(spend)} a month</strong>, {Math.round(successRate * paths).toLocaleString("en-US")} of{" "}
-            {paths.toLocaleString("en-US")} simulations funded all {years} years{flexible ? " with guardrails" : ""}.
+            {paths.toLocaleString("en-US")} simulations funded all {years} years{plan.extras.reserve ? ` and kept ${currency(plan.extras.reserve)} in today’s dollars. Spending alone was funded in ${formatSuccess(outcome.fundingRate??successRate)} of runs` : ""}{flexible ? " with guardrails" : ""}.
             {couple && ` At the end, you’re ${endAge} and your partner is ${partner + years}.`}
           </p>
         </div>
         <div className="short-plan">
-          <span>In about 9 out of 10 simulations, savings last {duration.lasts}.</span>{" "}
+          <span>In at least {plan.extras.target??90}% simulations, savings last {duration.lasts}.</span>{" "}
           {!reached && <button type="button" onClick={onShowWays}>See options</button>}
         </div>
         {incomeAfter && (
@@ -67,7 +67,7 @@ function Card({ summary, outcome, plan, paths, incomeAfter, onTry, onUndo, onSho
 
       <dl className="stats">
         <div className="datum">
-          <dt><Wallet size={17} aria-hidden="true" />{flexible ? "Starting spend" : "Spending"} at 90% success{help("target", "About the spending target")}</dt>
+          <dt><Wallet size={17} aria-hidden="true" />{flexible ? "Starting spend" : "Spending"} at {plan.extras.target??90}% success{help("target", "About the spending target")}</dt>
           <dd>
             {successSpend > 0 ? <b>{currency(successSpend)}<small>/mo</small></b> : <b>Unavailable</b>}
             {onUndo ? (
@@ -91,7 +91,7 @@ function Card({ summary, outcome, plan, paths, incomeAfter, onTry, onUndo, onSho
         <div className="datum">
           <dt>
             {lifetime === null ? <CalendarDays size={17} aria-hidden="true" /> : <HeartPulse size={17} aria-hidden="true" />}
-            {lifetime === null ? "Duration in about 9 of 10 runs" : couple ? "Chance savings outlast both of you" : "Chance savings last for life"}
+            {lifetime === null ? `Duration in ${plan.extras.target??90}% of runs` : couple ? "Chance savings outlast both of you" : "Chance savings last for life"}
             {help("duration", "About this estimate")}
           </dt>
           <dd>
@@ -128,10 +128,10 @@ function withLongestWording({ summary, outcome: { successSpend, lifetime }, plan
 export function Outlook(props: Props) {
   const { outcome: { lifetime }, plan: { ages } } = props;
   const explanations: Record<Topic, string> = {
-    target: `The highest starting budget the model finds that covers the full plan in at least 90% of simulations. It depends on the spending rule, assumptions and stress test you choose.`,
+    target: `The highest starting budget the model finds that meets all goals in at least ${props.plan.extras.target??90}% of simulations. It depends on the spending rule, assumptions and stress test you choose.`,
     median: "The middle balance at the end of the plan, including simulations that ran out of savings. Half the balances are at or below this amount and half are at or above it.",
     duration: lifetime === null
-      ? "This is how long the savings cover spending in about nine out of ten simulations, even past the end of your plan. Add your age to see a lifetime estimate."
+      ? "This is how long the savings cover spending in the chosen share of simulations, even past the end of your plan. Add your age to see a lifetime estimate."
       : `The model combines simulated savings with life-table probabilities${ages && ages.partner !== null ? " for the longer of your two lifetimes" : ""}. This estimate can extend past your selected end age.`
   };
   const [open, setOpen] = useState<Topic | null>(null);

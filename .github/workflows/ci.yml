@@ -1,0 +1,44 @@
+name: Longview checks
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: node --test scripts/gate.test.mjs
+      - name: Verify access policies and stale revisions in disposable database
+        env:
+          PGPASSWORD: synthetic
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/fixture.sql \
+            -f supabase/migrations/202612280001_plans.sql \
+            -f supabase/tests/isolation.sql
+      - run: npm run build
+      - run: npm install --prefix e2e --no-save --no-package-lock playwright@1.56.1
+      - run: e2e/node_modules/.bin/playwright install --with-deps chromium webkit
+      - run: npm run test:e2e

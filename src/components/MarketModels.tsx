@@ -45,8 +45,8 @@ export function MarketModels({ plan, draws, onChange }: Props) {
                   <span className="target-note">{summary}</span>
                   {outcome && (
                     <span className="model-outcome">
-                      <b className={`tone-${targetVerdict(outcome.successRate).tone}`}>{formatTargetRate(outcome.successRate)} success</b>
-                      {" · "}About 9 in 10 last {lastsUntil(outcome.lasts, yearsShown(shown), shown.ages?.you ?? null)}
+                      <b className={`tone-${targetVerdict(outcome.successRate,(shown.extras.target??90)/100).tone}`}>{formatTargetRate(outcome.successRate)} success</b>
+                      {" · "}At least {shown.extras.target??90}% last {lastsUntil(outcome.lasts, yearsShown(shown), shown.ages?.you ?? null)}
                     </span>
                   )}
                 </span>

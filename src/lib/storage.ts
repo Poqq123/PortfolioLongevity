@@ -1,3 +1,4 @@
+import { sum } from "./accounts";
 import { readAges, sameAges, type Ages } from "./ages";
 import { noExtras, readExtras, sameExtras, type Extras } from "./extras";
 import {
@@ -60,6 +61,11 @@ export const defaultSettings: PlanSettings = {
  * model is the exception: without one, a link keeps the original so its numbers don't change, unless BracketWise has
  * just made it.
  */
+function reconcile(extras: Extras, portfolio: number): Extras {
+  if (!extras.accounts || sum(extras.accounts.balances)===portfolio) return extras;
+  return {...extras,accounts:undefined,importWarning:true};
+}
+
 export function settingsFromUrl(search: string): PlanSettings {
   const { values, basis, scenario, seed, guardrails, extras, ages, model } = parseUrlState(search);
   return {
@@ -69,7 +75,7 @@ export function settingsFromUrl(search: string): PlanSettings {
     seed: seed ?? defaultSettings.seed,
     flexible: guardrails !== undefined,
     maxCut: guardrails?.maxCut ?? defaultSettings.maxCut,
-    extras,
+    extras: reconcile(extras, values.portfolio),
     ages,
     model: model ?? (isHandoffQuery(search) ? RECOMMENDED_MODEL : ORIGINAL_MODEL)
   };
@@ -122,7 +128,7 @@ export function readSettings(raw: unknown): PlanSettings | null {
     seed: isSeed(raw.seed) ? raw.seed : defaultSettings.seed,
     flexible: raw.flexible === true,
     maxCut: typeof raw.maxCut === "number" ? clampMaxCut(raw.maxCut) : defaultSettings.maxCut,
-    extras: readExtras(raw.extras),
+    extras: reconcile(readExtras(raw.extras), values.portfolio),
     ages: readAges(raw.ages),
     // Plans saved before there was a choice go on with the original.
     model: isMarketModel(raw.model) ? raw.model : ORIGINAL_MODEL
@@ -147,6 +153,8 @@ export const STORAGE_KEYS = {
 
 /** Written into every stored value, so a later format can tell an older one apart. */
 const FORMAT = 1;
+export const SETTINGS_VERSION = 2;
+const compatible=(raw:unknown)=>!isRecord(raw)||raw.settingsVersion===undefined||raw.settingsVersion===1||raw.settingsVersion===SETTINGS_VERSION;
 
 /** This browser's localStorage, or null when the browser won't let the page keep anything. */
 export function browserStorage(): StorageLike | null {
@@ -200,11 +208,11 @@ export function remembersLatest(storage: StorageLike): boolean {
 
 export function loadLatestPlan(storage: StorageLike): PlanSettings | null {
   const stored = readJson(storage, STORAGE_KEYS.latest);
-  return isRecord(stored) && stored.format === FORMAT ? readSettings(stored.settings) : null;
+  return isRecord(stored) && compatible(stored) && stored.format === FORMAT ? readSettings(stored.settings) : null;
 }
 
 export function saveLatestPlan(storage: StorageLike, settings: PlanSettings): boolean {
-  return write(storage, STORAGE_KEYS.latest, JSON.stringify({ format: FORMAT, settings }));
+  return compatible(readJson(storage,STORAGE_KEYS.latest)) && write(storage, STORAGE_KEYS.latest, JSON.stringify({ format: FORMAT, settingsVersion: SETTINGS_VERSION, settings }));
 }
 
 /**
@@ -281,11 +289,11 @@ export function readPlans(items: readonly unknown[]): { plans: SavedPlan[]; unre
 /** The saved plans, newest first. */
 export function loadSavedPlans(storage: StorageLike): SavedPlan[] {
   const stored = readJson(storage, STORAGE_KEYS.saved);
-  return isRecord(stored) && stored.format === FORMAT && Array.isArray(stored.plans) ? readPlans(stored.plans).plans : [];
+  return isRecord(stored) && compatible(stored) && stored.format === FORMAT && Array.isArray(stored.plans) ? readPlans(stored.plans).plans : [];
 }
 
 export function writeSavedPlans(storage: StorageLike, plans: readonly SavedPlan[]): boolean {
-  return write(storage, STORAGE_KEYS.saved, JSON.stringify({ format: FORMAT, plans }));
+  return compatible(readJson(storage,STORAGE_KEYS.saved)) && write(storage, STORAGE_KEYS.saved, JSON.stringify({ format: FORMAT, settingsVersion: SETTINGS_VERSION, plans }));
 }
 
 export function newId(): string {

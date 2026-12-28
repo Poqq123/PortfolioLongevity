@@ -1,3 +1,4 @@
+import { accountYear, grossDraw, resizeAccounts, type Ledger, type Triple } from "./accounts";
 import { AGE_URL_KEYS, parseAges, writeAges, type Ages } from "./ages";
 import { buildCashFlow, drawFor, firstYearIncome, lastingIncome, type CashFlow } from "./cashflow";
 import { EXTRA_URL_KEYS, feeKeeps, hasCashFlow, noExtras, parseExtras, returnAfterFee, taxKeeps, writeExtras, type Extras } from "./extras";
@@ -222,6 +223,7 @@ export function inputKind(key: InputKey): AmountKind {
 }
 
 export interface YearPoint {
+  accounts?: Ledger;
   year: number;
   startBalance: Record<Basis, number>;
   monthlySpend: Record<Basis, number>;
@@ -325,16 +327,18 @@ export function firstWithdrawals(
       if (drawFor(due, income, keeps) < 0.01) continue;
 
       let balance = portfolio;
+      let opening = extras.accounts;
       if (year > 1) {
         const balances = new Float64Array(year);
-        runWithdrawals({ portfolio, spend: monthlySpend, years: year - 1 }, market, { balances });
+        const result = runWithdrawals({ portfolio, spend: monthlySpend, years: year - 1 }, market, { balances });
+        if (opening && result.accountEnd) opening = {...opening,balances:result.accountEnd};
         balance = balances[year - 1];
       }
       const lasting = lastingIncome(extras, year, years, price);
       return {
         year,
         // One-off costs can use the money up before it's first needed for spending.
-        rate: balance > 0 ? (drawFor(due, lasting, keeps) * 12 / balance) * 100 : Infinity,
+        rate: balance > 0 ? ((opening ? grossDraw(opening,due-lasting*keeps) : drawFor(due, lasting, keeps)) * 12 / balance) * 100 : Infinity,
         leavesOut: income - lasting >= 0.01,
         hasBills: bills > 0
       };
@@ -351,6 +355,9 @@ function ruleSpend(values: PlanInputs, percent: 3 | 4, extras: Extras): number {
   const { priceLevel, flow } = market;
   const first = firstWithdrawals(values, extras, market);
 
+  if(extras.accounts) {
+    return highestSpend(s => (first(s)?.rate ?? 0) <= percent, portfolio+firstYearIncome(extras));
+  }
   const fromYearOne = ((portfolio * (percent / 100)) / 12 + lastingIncome(extras, 1, years, 1)) * keeps - (flow ? flow.bill[0] : 0);
   if (!flow || first(fromYearOne)?.year === 1) return Math.max(0, fromYearOne);
 
@@ -525,6 +532,8 @@ export interface SpendingPlan extends Pick<PlanInputs, "portfolio" | "spend" | "
 }
 
 export interface WithdrawalOutcome {
+  horizonBalance: number;
+  accountEnd?: Triple;
   fundedMonths: number;
   depletionYear: number | null;
   depletionMonthInYear: number | null;
@@ -603,6 +612,7 @@ function monthByMonth(balance: number, growth: number, firstDraw: number, draw: 
 
 /** How a year of a plan went. */
 interface YearRun {
+  accounts?: Ledger;
   year: number;
   /** The spending in today's dollars, as a share of the starting one before any planned change. */
   level: number;
@@ -630,8 +640,9 @@ function yearRow({ spend }: SpendingPlan, { priceLevel, flow }: MarketPath, run:
     const price = priceLevel[(year - 1) * 12 + month];
     const grown = balance * growth;
     // The month the money runs out in still takes what's left, and later ones nothing.
-    const payment = month <= funded || month === depletedMonth ? Math.min(month === 1 ? firstDraw : draw, grown) : 0;
-    const tax = (income + Math.max(0, payment)) * taxed;
+    const payment = run.accounts ? run.accounts.payments[month-1] ?? 0 :
+      month <= funded || month === depletedMonth ? Math.min(month === 1 ? firstDraw : draw, grown) : 0;
+    const tax = income * taxed + (run.accounts ? run.accounts.taxes[month-1] ?? 0 : Math.max(0,payment) * taxed);
     total.growth += grown - balance;
     total.withdrawn += payment;
     total.withdrawnReal += payment / price;
@@ -645,6 +656,7 @@ function yearRow({ spend }: SpendingPlan, { priceLevel, flow }: MarketPath, run:
   const endReal = end / priceLevel[year * 12];
   return {
     year,
+    ...(run.accounts ? {accounts: run.accounts} : {}),
     startBalance: { nominal: start, real: startReal },
     // Spending keeps pace with the price level, so its buying power stays at the starting amount
     // unless guardrails or a planned change move it.
@@ -689,6 +701,9 @@ export function runWithdrawals(
   // left there's nothing to spend from, so it's endless.
   const resources = portfolio + steadyAhead[0] + risingAhead[0];
   const startRate = resources > 0 ? watched[0] / resources : Infinity;
+  const accounts=flow?.accounts;
+  const ledger: Triple | undefined = accounts ? [...resizeAccounts(accounts,portfolio).balances] : undefined;
+  let horizonBalance = 0;
   let balance = portfolio;
   let fundedMonths = 0;
   let depletionYear: number | null = null;
@@ -733,7 +748,14 @@ export function runWithdrawals(
     const firstDraw = cost === 0 ? draw : drawFor(due + cost, 0, keeps);
     const startBalance = balance;
     let funded = 0;
+    let annual: Ledger | undefined;
     if (depletionYear === null) {
+      if (ledger && accounts) {
+        const result=accountYear(accounts,ledger,monthlyGrowth,due+cost,due,rows?priceLevel:undefined,(year-1)*12);
+        annual=result.log;
+        balance=result.left;
+        funded=result.funded;
+      } else {
       // Growth and draws stay the same all year, so if there's money left at the end of it there was enough every month.
       const end = cost === 0 ? yearEnd(balance, monthlyGrowth, draw) : 0;
       if (end > CLOSE_CALL) {
@@ -742,17 +764,19 @@ export function runWithdrawals(
       } else {
         ({ funded, left: balance } = monthByMonth(balance, monthlyGrowth, firstDraw, draw));
       }
+      }
       fundedMonths += funded;
       if (funded < 12) {
         depletionYear = year;
         depletionMonthInYear = funded + 1;
       }
     }
+    if (year === horizon) horizonBalance=balance;
     if (balances) balances[balancesStart + year] = balance;
 
     if (rows) {
       const depletedMonth = depletionYear === year ? depletionMonthInYear : null;
-      rows.push(yearRow(plan, market, { year, level, growth: monthlyGrowth, start: startBalance, end: balance, firstDraw, draw, funded, depletedMonth }));
+      rows.push(yearRow(plan, market, { accounts: annual, year, level, growth: monthlyGrowth, start: startBalance, end: balance, firstDraw, draw, funded, depletedMonth }));
     } else if (depletionYear !== null) {
       // Nothing changes any more once the money is gone.
       balances?.fill(0, balancesStart + year + 1, balancesStart + years + 1);
@@ -760,7 +784,7 @@ export function runWithdrawals(
     }
   }
 
-  return { fundedMonths, depletionYear, depletionMonthInYear, lowestSpend };
+  return { fundedMonths, depletionYear, depletionMonthInYear, lowestSpend, horizonBalance, accountEnd:ledger };
 }
 
 /** The deterministic market for a scenario: the market return every year, except a stress scenario's fixed opening years, less the fee. */
@@ -783,6 +807,7 @@ export function project(
   const { portfolio, spend, years } = values;
   const rows: YearPoint[] = [{
     year: 0,
+    ...(extras.accounts ? {accounts:{end:extras.accounts.balances,draws:[0,0,0] as Triple,realDraws:[0,0,0] as Triple,payments:[],taxes:[]}} : {}),
     startBalance: { nominal: portfolio, real: portfolio },
     monthlySpend: { nominal: spend, real: spend },
     growth: { nominal: 0, real: 0 },
@@ -971,6 +996,9 @@ export function rowsToCsv(
     columns.push(`Standard 4% Rule Ending Balance (${basisLabel})`);
     columns.push(`Conservative 3% Rule Ending Balance (${basisLabel})`);
   }
+  if(rows[0]?.accounts) for (const name of ["Taxable","Traditional IRA","Roth"]) {
+    columns.push(name+" gross draw less deposits ("+basisLabel+")", name+" balance ("+basisLabel+")");
+  }
   columns.push("Status");
 
   const body = rows.map((row, index) => {
@@ -997,6 +1025,11 @@ export function rowsToCsv(
     if (rule4Rows && rule3Rows) {
       line.push(Math.round(rule4Rows[index]?.balance[basis] ?? 0));
       line.push(Math.round(rule3Rows[index]?.balance[basis] ?? 0));
+    }
+    if(rows[0]?.accounts) for(let i=0;i<3;i++){
+      const amount=row.accounts?.end[i] ?? 0;
+      const scale=basis==="real" && row.balance.nominal ? row.balance.real/row.balance.nominal : 1;
+      line.push(Math.round((basis==="real"?row.accounts?.realDraws:row.accounts?.draws)?.[i]??0), Math.round(amount*scale));
     }
     line.push(`"${status}"`);
     return line.join(",");

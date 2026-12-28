@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { lazy,Suspense,useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BookOpen, CalendarDays, Check, Columns2, Download, LayoutDashboard, Link2 } from "lucide-react";
 import { editPlan } from "./lib/editor";
-import { describeOutlook, firstChartEvent } from "./lib/outlook";
+import {SimulatedTable} from "./components/SimulatedTable";
+import {annualCsv,annualLabel} from "./lib/annual";
+import {makeReport} from "./lib/report";
+import {Optimizer} from "./components/Optimizer";
+import {History,Failures} from "./components/History";
+import {HISTORY_START,HISTORY_END} from "./lib/history";
+import {closestMix} from "./lib/mix";
+import { describeOutlook, firstChartEvent,chartEvents } from "./lib/outlook";
 import { StressTests } from "./components/StressTests";
 import { Fold } from "./components/Fold";
 import { Inputs } from "./components/Inputs";
@@ -55,7 +62,7 @@ import {
   SIMULATION_PATHS,
   spendForSuccess,
   spendingCuts,
-  SUCCESS_TARGET,
+
   successAt,
   successRateOf,
   sustainableSpends
@@ -142,6 +149,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
 
   // The plans saved in this browser, and the ones shown side by side with the plan on screen, in the order they were picked.
+  const [sync,setSync]=useState(false);
   const [plans, setPlans] = useState<SavedPlan[]>(() => (storage ? loadSavedPlans(storage) : []));
   const [comparedIds, setComparedIds] = useState<readonly string[]>([]);
   const compared = useMemo(
@@ -223,6 +231,7 @@ export default function App() {
   // and the runs with the spending. Dragging the spend slider leaves the 4% and 3% rules alone.
   // They run past the plan's end, so one run shows how the plan comes out and how long the money really lasts.
   const { portfolio, spend, rate, volatility, inflation, years } = values;
+  const target=(extras.target??90)/100;
   const covered = yearsCovered(settings);
   const shown = yearsShown(settings);
   const draws = useMemo(() => drawNormals(seed), [seed]);
@@ -237,8 +246,8 @@ export default function App() {
   const planBand = useMemo(() => balanceBand(planRun, basis), [planRun, basis]);
   const planLeft = useMemo(() => medianLeft(planRun), [planRun]);
   const planLasts = useMemo(
-    () => ({ most: lastsOn(planRun, 0.9), many: lastsOn(planRun, 0.75), half: lastsOn(planRun, 0.5) }),
-    [planRun]
+    () => ({ most: lastsOn(planRun, target), many: lastsOn(planRun, 0.75), half: lastsOn(planRun, 0.5) }),
+    [planRun,target]
   );
   const planOdds = useMemo(() => oddsByYear(planRun), [planRun]);
   const lowerMarkets = useMemo(
@@ -265,10 +274,10 @@ export default function App() {
     if (!comparing) return null;
     const outcome = (monthlySpend: number) => {
       const run = runSimulation(markets, portfolio, monthlySpend, { recordBalances: true, guardrails });
-      return { successRate: run.successRate, lasts: lastsOn(run, 0.9), left: medianLeft(run) };
+      return { successRate: run.successRate, lasts: lastsOn(run, target), left: medianLeft(run) };
     };
     return { rule4: outcome(rule4MonthlySpend), rule3: outcome(rule3MonthlySpend) };
-  }, [comparing, markets, portfolio, rule4MonthlySpend, rule3MonthlySpend, guardrails]);
+  }, [target, comparing, markets, portfolio, rule4MonthlySpend, rule3MonthlySpend, guardrails]);
 
   // With fixed spending, each path's highest sustainable spend (ascending) gives any spend's odds at once.
   // Guardrails make every path's spending depend on its own balance, and tax on top of income breaks the
@@ -280,9 +289,9 @@ export default function App() {
   const successSpend = useMemo(
     () =>
       sustainable
-        ? spendForSuccess(sustainable, SUCCESS_TARGET)
-        : searchSpendForSuccess(markets, portfolio, SUCCESS_TARGET, guardrails),
-    [sustainable, markets, portfolio, guardrails]
+        ? spendForSuccess(sustainable, target)
+        : searchSpendForSuccess(markets, portfolio, target, guardrails),
+    [target,sustainable, markets, portfolio, guardrails]
   );
   /** The success rate at any other spend, for the shortcuts to show beside theirs. */
   const oddsAt = useCallback(
@@ -296,6 +305,7 @@ export default function App() {
   const incomeAfter = incomeAfterSavings(settings, markets, planLasts.most, basis);
 
   const outcome: Outcome = {
+    fundingRate:planRun.fundingRate,
     lasts: planLasts.most,
     successRate: planRun.successRate,
     lifetime,
@@ -345,9 +355,23 @@ export default function App() {
     }
   };
 
+  const [steady,setSteady]=useState(false);
+  const [history,setHistory]=useState<{stocks:number;start:number}|null>(null);
+  const stocks=history?.stocks??closestMix(volatility).stocks;
+  const start=Math.min(history?.start??HISTORY_START,HISTORY_END-years+1);
+  const annual=annualLabel(settings,steady);
+  const [reportState,setReportState]=useState<"idle"|"busy"|"error">("idle");
+  async function report(){
+    setReportState("busy");
+    try{
+      const data=await makeReport({settings,outcome,band:planBand,rows,odds:planOdds,run:planRun,draws,compared,history:{stocks,start},date:new Date().toLocaleDateString("en-US"),name:plans.find(p=>samePlan(settings,p.settings))?.name});
+      downloadFile("longview-report.pdf",new Uint8Array(data),"application/pdf");
+      setReportState("idle");
+    }catch{setReportState("error")}
+  }
   const handleDownloadCsv = () => {
-    const csv = rowsToCsv(rows, basis, rule4.rows, rule3.rows, planOdds, age);
-    downloadFile(`longview-projection-${scenario}-${basis}.csv`, csv, "text/csv");
+    const csv=annualCsv(annual,planBand,planOdds,age,steady?rowsToCsv(rows, basis, rule4.rows, rule3.rows, planOdds, age):undefined);
+    downloadFile(`longview-${steady?"steady":"simulated"}-${scenario}-${basis}.csv`, csv, "text/csv");
   };
 
   const applySettings = (next: PlanSettings) => {
@@ -388,7 +412,7 @@ export default function App() {
     dispatch({ type: "undoReset" });
   };
 
-  const summary = describeOutlook(planRun.successRate, years, age, scenario);
+  const summary = describeOutlook(planRun.successRate, years, age, scenario, target);
   const selectView = (next: View, focusId?: string) => {
     flushSync(() => setView(next));
     if (focusId) scrollTo(focusId)?.focus({ preventScroll: true });
@@ -435,6 +459,7 @@ export default function App() {
               compared={compared}
               onCompare={toggleCompared}
               onShowComparison={() => selectView("Compare", "plan-comparison-title")}
+              onSync={cloudEnabled?()=>setSync(true):undefined}
               onCheck={startCheck}
             />
           </div>
@@ -467,7 +492,7 @@ export default function App() {
           )}
 
           <div className="layout">
-            <Inputs
+            <Inputs assumption={model+" · "+activeScenario.shortLabel+" · Seed "+seed} convert={(spend,extras)=>dispatch({type:"edit",patch:{values:{spend},extras}})}
               values={values}
               flexible={flexible}
               maxCut={maxCut}
@@ -509,7 +534,7 @@ export default function App() {
                   <span><i className="median-key" />Median balance</span>
                   <span><i className="range-key" />Middle 80% of simulations</span>
                 </div>
-                <BalanceChart band={planBand} odds={planOdds} basis={basis} age={age} event={firstChartEvent(extras, years)} />
+                <BalanceChart band={planBand} odds={planOdds} basis={basis} age={age} events={chartEvents(extras,years)} event={firstChartEvent(extras, years)} />
                 <StressTests
                   plan={settings}
                   draws={draws}
@@ -524,8 +549,8 @@ export default function App() {
 
               <section className="card coverage">
                 <h2>How long could savings last?</h2>
-                <Forecast values={values} shown={shown} age={age} lasts={planLasts.most} successRate={planRun.successRate} forecast={forecast} />
-                <LastsChart odds={planOdds.slice(0, shown + 1)} forecast={forecast && forecast.odds.slice(0, shown + 1)} horizon={years} lasts={planLasts.most} age={age} partner={ages?.partner ?? null} />
+                <Forecast target={extras.target??90} values={values} shown={shown} age={age} lasts={planLasts.most} successRate={planRun.fundingRate??planRun.successRate} forecast={forecast} />
+                <LastsChart target={extras.target??90} odds={planOdds.slice(0, shown + 1)} forecast={forecast && forecast.odds.slice(0, shown + 1)} horizon={years} lasts={planLasts.most} age={age} partner={ages?.partner ?? null} />
                 {cuts && <p>Guardrails trim spending in {formatSuccess(cuts.trimmed)} of simulations, with cuts limited to {maxCut}%.</p>}
               </section>
 
@@ -539,6 +564,15 @@ export default function App() {
               />
 
               <section className="card folds" aria-label="More about your plan">
+                <Fold title="Combine changes" summary="Work, save or adjust spending">
+                  <Optimizer key={JSON.stringify(settings)} plan={settings} rate={planRun.successRate} apply={plan=>dispatch({type:"combine",plan})}/>
+                </Fold>
+                <Fold title="Historical replay" summary={start+"–"+(start+years-1)+" · "+stocks+"% stocks"}>
+                  <History plan={settings} stocks={stocks} start={start} select={(stocks,start)=>setHistory({stocks,start})}/>
+                </Fold>
+                <Fold title="When spending falls short" summary={Math.round((1-(planRun.fundingRate??planRun.successRate))*planRun.paths).toLocaleString("en-US")+" runs"}>
+                  <Failures run={planRun} markets={markets} basis={basis}/>
+                </Fold>
                 <Fold title="Withdrawal rate" summary={`${formatRate(benchmarks.initialWithdrawalRate)} a year`}>
                   <WithdrawalRate
                     values={values}
@@ -554,14 +588,14 @@ export default function App() {
                 {lower && lower.rate !== forecast?.rate && (
                   <Fold title="If markets earn less" summary={`${formatTargetRate(lower.successRate)} success`}>
                     <p className="more-text">
-                      At {lower.rate.toFixed(1)}% a year instead of {(lower.rate + lower.points).toFixed(1)}%, the chance your money lasts{" "}
-                      {age === null ? `all ${years} years` : `until you’re ${age + years}`} is <b>{formatTargetRate(lower.successRate)}</b>, and in about 9 of 10 of
+                      At {lower.rate.toFixed(1)}% a year instead of {(lower.rate + lower.points).toFixed(1)}%, the chance of meeting your goals over{" "}
+                      {age === null ? `all ${years} years` : `until you’re ${age + years}`} is <b>{formatTargetRate(lower.successRate)}</b>, and in at least {extras.target??90}% of
                       those markets it lasts {lastsUntil(lower.lasts, shown, age)}.
                     </p>
                   </Fold>
                 )}
                 <Fold title="The odds in detail" summary={`Half last ${lastsUntil(planLasts.half, shown, age)}`}>
-                  <ResultDetails
+                  <ResultDetails target={extras.target??90}
                     horizonYears={years}
                     shownYears={shown}
                     age={age}
@@ -618,7 +652,7 @@ export default function App() {
             )}
             <section className="card rule-table">
               <h2>Compare spending rules</h2>
-              <Comparison rows={strategies} horizonYears={years} shownYears={shown} age={age} basis={basis} guardrails={guardrails} />
+              <Comparison target={extras.target??90} rows={strategies} horizonYears={years} shownYears={shown} age={age} basis={basis} guardrails={guardrails} />
             </section>
           </div>
         )}
@@ -629,17 +663,16 @@ export default function App() {
               <h2>Year by year</h2>
               {basisPicker}
             </div>
+            <div className="filters modes">{["Simulated","Steady"].map((name,i)=><button type="button" key={name} aria-pressed={steady===(i===1)} onClick={()=>setSteady(i===1)}>{name}</button>)}</div>
             <div className="table-head">
-              <p className="more-text">
-                These balances assume the same return every year{scenario !== "steady" && " after the stress test"}.
-                The Overview chart shows the median across simulations. Only the “Chance it lasts” column here uses those simulations.
-                Amounts are in {basis === "real" ? "today’s" : "future"} dollars.
-              </p>
+              <p className="more-text">{annual}. {steady?"Balances follow a fixed return after any stress years. Funding odds use the simulated markets.":"Each year shows the distribution behind the Overview chart. Funding odds exclude the ending reserve."}</p>
+              <button type="button" className="btn btn-outline btn-sm" disabled={reportState==="busy"} onClick={report}>{reportState==="busy"?"Preparing…":"Download PDF"}</button>
+              {reportState==="error"&&<p role="alert">Could not create the report. Retry or export CSV.</p>}
               <button type="button" className="btn btn-outline btn-sm" onClick={handleDownloadCsv}>
                 <Download size={16} aria-hidden="true" />Export CSV
               </button>
             </div>
-            <YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} odds={planOdds} basis={basis} age={age} />
+            {!steady?<SimulatedTable band={planBand} odds={planOdds} age={age}/>:<YearlyTable rows={rows} rule4Rows={rule4.rows} rule3Rows={rule3.rows} odds={planOdds} basis={basis} age={age} />}
           </section>
         )}
 
@@ -652,14 +685,20 @@ export default function App() {
         />
 
         <footer className="app-footer">
-          <p>Educational model, not financial or tax advice. Taxes are one overall rate you set, not brackets or account types.</p>
+          <p>Educational model, not financial or tax advice. Tax estimates use your effective rates. Brackets and required distributions are excluded.</p>
           <button type="button" className="link-btn" onClick={event => setGuide({ tab: "math", opener: event.currentTarget })}>
             How the math works
           </button>
         </footer>
       </main>
 
-      {guide && <ModelGuide initialTab={guide.tab} returnFocusTo={guide.opener} onClose={() => setGuide(null)} />}
+      {sync&&storage&&cloudEnabled&&<Suspense fallback={<p role="status">Opening cloud sync…</p>}><Cloud storage={storage} plans={plans} change={setPlans} url={cloudUrl} apiKey={publicKey} close={()=>setSync(false)}/></Suspense>}
+      {guide && <ModelGuide target={extras.target??90} initialTab={guide.tab} returnFocusTo={guide.opener} onClose={() => setGuide(null)} />}
     </>
   );
 }
+
+const cloudUrl=import.meta.env.VITE_SUPABASE_URL??"";
+const publicKey=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY??"";
+const cloudEnabled=import.meta.env.VITE_LONGVIEW_SYNC==="true"&&/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cloudUrl)&&publicKey.startsWith("sb_publishable_");
+const Cloud=lazy(()=>import("./components/Cloud"));

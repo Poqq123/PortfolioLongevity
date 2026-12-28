@@ -36,6 +36,7 @@ describe("a hand-off from BracketWise", () => {
   it("fills in the plan and says what it left at the default", () => {
     expect(openingSettings(readPlanLink("", LINK).query, null)).toEqual({
       ...defaultSettings,
+      extras:{...defaultSettings.extras,taxIncluded:true,importWarning:true},
       values: { portfolio: 1_850_000, spend: 6_400, rate: 6, volatility: defaults.volatility, inflation: 2.5, years: 30 }
     });
     expect(read(LINK)).toEqual({

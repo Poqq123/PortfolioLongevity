@@ -37,7 +37,7 @@ export function StressTests({ plan, draws, guardrails, successRate, lasts, summa
   })), [deferred.scenario, deferred.draws, deferred.extras, deferred.model, deferred.shown, rate, volatility, inflation, years]);
   const alternatives = useMemo(() => new Map(markets.map(({ key, paths }) => {
     const run = runSimulation(paths, portfolio, spend, { guardrails: deferred.guardrails });
-    return [key, { rate: run.successRate, lasts: key === "steady" ? lastsOn(run, 0.9) : 0 }];
+    return [key, { rate: run.successRate, lasts: key === "steady" ? lastsOn(run, paths.target??0.9) : 0 }];
   })), [markets, portfolio, spend, deferred.guardrails]);
 
   const pending = request !== deferred;
@@ -48,7 +48,7 @@ export function StressTests({ plan, draws, guardrails, successRate, lasts, summa
     <div className="stress">
       <div className="stress-heading">
         <h3 id="stress-caption">Stress test</h3>
-        <span>{pending ? "Updating scenarios…" : `Chance of lasting ${summary.horizon}`}</span>
+        <span>{pending ? "Updating scenarios…" : `Chance of success · ${summary.horizon}`}</span>
       </div>
       <div className="scenarios" role="group" aria-labelledby="stress-caption" aria-busy={pending}>
         {scenarios.map(({ key, label }) => {
@@ -68,7 +68,7 @@ export function StressTests({ plan, draws, guardrails, successRate, lasts, summa
           <b>{active.label}.</b>{" "}
           {base && (delta === 0 ? "The success rate is unchanged." :
             `${Math.abs(delta)} percentage point${Math.abs(delta) === 1 ? "" : "s"} ${delta > 0 ? "above" : "below"} the base plan.`)}
-          {base && base.lasts > lasts && ` The duration in about 9 of 10 simulations drops from ${formatLasts(base.lasts, shown)} to ${formatLasts(lasts, shown)}.`}
+          {base && base.lasts > lasts && ` The duration in at least ${extras.target??90}% of simulations drops from ${formatLasts(base.lasts, shown)} to ${formatLasts(lasts, shown)}.`}
         </p>
       )}
       <div className="chart-foot">

@@ -10,6 +10,7 @@ export interface RisingFlow {
 
 /** Money that moves in a plan besides its starting spend, in future dollars at the planned prices. */
 export interface CashFlow {
+  accounts?: Extras["accounts"];
   /** The share of each dollar left after tax. Income is before tax; spending and costs are after it. */
   keeps: number;
   /** Year y's planned spending as a share of the starting spend in today's dollars, at `share[y − 1]`. */
@@ -125,5 +126,5 @@ export function buildCashFlow(
     risingAhead[year - 1] = risingWorth;
     shareAhead[year - 1] = spending / steadySpending;
   }
-  return { keeps, share, income, bill, cost, ahead, shareAhead, rising: { income: risingIncome, bill: risingBill, cost, ahead: risingAhead } };
+  return { accounts:extras.accounts, keeps, share, income, bill, cost, ahead, shareAhead, rising: { income: risingIncome, bill: risingBill, cost, ahead: risingAhead } };
 }

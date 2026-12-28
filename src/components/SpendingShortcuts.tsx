@@ -51,13 +51,13 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, oddsAt, pa
   const targets: { id: string; name: string; note: string; value: number; unavailable: string | null; title: string }[] = [
     {
       id: "success",
-      name: "90% success",
-      note: stress ? `Lasts in 9 of 10 simulations (${scenario.shortLabel})` : "Lasts in 9 of 10 simulated markets",
+      name: `${extras.target??90}% success`,
+      note: stress ? `Meets goals in ${extras.target??90}% of simulations (${scenario.shortLabel})` : `Meets goals in ${extras.target??90}% of markets`,
       value: successSpend,
       unavailable: null,
       title: stress
-        ? `The highest ${budget} that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets, each opening with the ${scenario.shortLabel} scenario${withGuardrails}.`
-        : `The highest ${budget} that lasts all ${values.years} years in at least 90% of the ${paths} simulated markets${withGuardrails}.`
+        ? `The highest ${budget} that lasts all ${values.years} years in at least ${extras.target??90}% of the ${paths} simulated markets, each opening with the ${scenario.shortLabel} scenario${withGuardrails}.`
+        : `The highest ${budget} that lasts all ${values.years} years in at least ${extras.target??90}% of the ${paths} simulated markets${withGuardrails}.`
     },
     {
       id: "rule3",
@@ -131,7 +131,7 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, oddsAt, pa
                     <small>/mo</small>
                   </span>
                   {rate !== null && (
-                    <span className={`target-odds tone-${targetVerdict(rate).tone}`}>{formatTargetRate(rate)} success</span>
+                    <span className={`target-odds tone-${targetVerdict(rate,(extras.target??90)/100).tone}`}>{formatTargetRate(rate)} success</span>
                   )}
                 </span>
                 {isCurrent ? <Check size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}

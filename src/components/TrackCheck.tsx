@@ -179,7 +179,7 @@ interface ResultProps {
 }
 
 function Result({ settings, balance, spend, track: { expected, before, now }, left }: ResultProps) {
-  const { tone, label } = targetVerdict(now.successRate);
+  const { tone, label } = targetVerdict(now.successRate,(left.extras.target??90)/100);
   const Icon = toneIcon[tone];
   const age = left.ages?.you ?? null;
   const lasts = lastsUntil(now.lasts, yearsShown(left), age);
@@ -212,12 +212,12 @@ function Result({ settings, balance, spend, track: { expected, before, now }, le
           <dd>
             <b>{age === null ? lasts : capitalizeTo(lasts)}</b>
             <span>
-              In about 9 of 10 markets, with {countYears(left.values.years)} of the plan to go. The success rate was {formatTargetRate(before)} at the start.
+              In at least {left.extras.target??90}% of markets, with {countYears(left.values.years)} of the plan to go. The success rate was {formatTargetRate(before)} at the start.
             </span>
           </dd>
         </div>
         <div>
-          <dt>Most to spend for 90% success</dt>
+          <dt>Most to spend for {left.extras.target??90}% success</dt>
           <dd>
             <b>{currency(now.successSpend)}<small>/mo</small></b>
             <span>

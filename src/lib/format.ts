@@ -63,30 +63,35 @@ export type Tone = "good" | "warn" | "crit";
  * agrees with the number: 90% or more is low risk, 75–89% some risk, below 75% high risk.
  */
 export function successVerdict(rate: number): { tone: Tone; label: string } {
-  const percent = Math.round(rate * 100);
+  const percent = rate * 100;
   if (percent >= 90) return { tone: "good", label: "Low risk" };
   if (percent >= 75) return { tone: "warn", label: "Some risk" };
   return { tone: "crit", label: "High risk" };
 }
 
-// Duration uses rounded odds. The spending target takes a full 90% of the simulations, so odds just short of it get a
+// Odds just below a supported target must never round up to it. Use a
 // decimal, rounded down: 4,499 of 5,000 show as 89.9%, not 90.0%.
-const roundsUpToTarget = (rate: number) => rate < 0.9 && Math.round(rate * 100) === 90;
+const roundsUpToTarget = (rate: number,target:number) => {
+  const rounded=Math.round(rate*100);
+  return rate < rounded/100 && (rounded===Math.round(target*100) || [80,85,90,95,99].includes(rounded));
+};
 
-export function formatTargetRate(rate: number): string {
-  return roundsUpToTarget(rate)
-    ? `${(Math.floor(rate * 1000) / 10).toFixed(1)}%`
+export function formatTargetRate(rate: number,target=0.9): string {
+  return roundsUpToTarget(rate,target)
+    ? `${(Math.floor(rate * 1000+1e-9) / 10).toFixed(1)}%`
     : formatSuccess(rate);
 }
 
-export function targetVerdict(rate: number): { tone: Tone; label: string } {
-  return roundsUpToTarget(rate) ? { tone: "warn", label: "Below target" } : successVerdict(rate);
+export function targetVerdict(rate: number,target=0.9): { tone: Tone; label: string } {
+  if(rate >= target) return {tone:"good",label:"Meets target"};
+  return { tone: rate<0.75 ? "crit":"warn", label:"Below target" };
 }
 
 /** Spending above this share of the max sustainable spend leaves little room for a bad year. */
 const NEAR_LIMIT = 0.9;
 
 interface SpendPosition {
+  target?:number;
   /** Share of simulated markets that last the whole horizon, from 0 to 1. */
   successRate: number;
   /** The first year of withdrawals as a percentage of the savings, or 0 when income covers the spending. */
@@ -104,7 +109,7 @@ interface SpendPosition {
  */
 export function spendGuidance(position: SpendPosition): { tone: Tone; text: string } {
   const { successRate, withdrawalRate, spend, maxSustainableSpend, horizonYears, context } = position;
-  const { tone } = targetVerdict(successRate);
+  const { tone } = targetVerdict(successRate,position.target);
 
   let place = "At or below the 3% rule.";
   // Compare dollars, not rounded rates: even $1 over the max runs out before the horizon.

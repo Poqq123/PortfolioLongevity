@@ -1,0 +1,100 @@
+const {chromium,webkit}=require("playwright");
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+
+async function exercise(engine,width,base){
+  const browser=await engine.launch();
+  try{
+    const page=await browser.newPage({viewport:{width,height:900},hasTouch:width===390,colorScheme:width===390?"dark":"light",acceptDownloads:true});
+    page.setDefaultTimeout(30000);
+    const errors=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.route("**/*",r=>r.request().url().startsWith(base)?r.continue():r.abort());
+    const link=base+"/#p=3000000&s=12000&r=8&v=12&i=3&y=60&basis=real&seed=1&model=varying";
+    const click=selector=>page.locator(selector).first().click();
+    const text=selector=>page.locator(selector).first().innerText();
+    const button=(label,where="body")=>page.locator(where).getByText(label,{exact:true}).first().click();
+    const wait=what=>page.getByText(what,{exact:false}).first().waitFor();
+    const opened=Date.now();
+    await page.goto(link);
+    await page.locator("#outlook-title").waitFor();
+    console.log(engine.name(),width,"initial result ms",Date.now()-opened);
+    assert.match(await text("#outlook-title"),/52%/);
+    await button("Simple",".modes");
+    await page.locator("#portfolio").waitFor();
+    await button("Advanced",".modes");
+    const start=Date.now();
+    await click(".stats .pick");
+    await page.locator('[aria-label^="Undo trial"]').first().waitFor();
+    console.log(engine.name(),width,"trial latency ms",Date.now()-start);
+    await click('[aria-label^="Undo trial"]');
+    await button("Full range",".modes");
+    await page.locator(".chart-svg").first().press("ArrowLeft");
+    await click('summary:has-text("Historical replay")');
+    await wait("of 39");
+    await click('summary:has-text("When spending falls short")');
+    await wait("377 months");
+    await click('summary:has-text("Combine changes")');
+    await page.locator('input[name="minimum"]').fill("7000");
+    await button("Find combinations");
+    await button("Try option 1");
+    await click('[aria-label^="Undo trial"]');
+    await page.locator(".plan-rows .tools select").selectOption("95");
+    await click(".reset-plan");
+    if(!(await page.locator(".reset-plan").isVisible()))await click(".expand-plan");
+    await click(".reset-plan");
+    assert.match(await text(".outlook"),/95% target/);
+    await page.locator(".plan-rows .tools select").selectOption("90");
+    await button("Year by year","nav");
+    assert.match(await text(".rule-table"),/1,088,243/);
+    for(const [mode,balance] of [["Simulated","1088243"],["Steady","3256838"]]){
+      await button(mode,".rule-table .modes");
+      const dl=page.waitForEvent("download");
+      await button("Export CSV");
+      assert.ok((await fs.readFile(await (await dl).path(),"utf8")).includes(balance));
+    }
+    const pdf=page.waitForEvent("download");
+    await button("Download PDF");
+    assert.equal((await fs.readFile(await (await pdf).path())).subarray(0,4).toString(),"%PDF");
+    await button("Overview","nav");
+    await click(".header-actions button:has-text('Saved plans')");
+    await page.locator(".plans-save input").fill("Synthetic");
+    await click(".plans-save button");
+    const backup=page.waitForEvent("download");
+    await click('[aria-label="Download a backup"]');
+    const file=await (await backup).path();
+    for(let i=0;i<2;i++)await page.locator('input[type=file]').setInputFiles(file);
+    assert.equal(await page.locator(".plans-list > li").count(),1);
+    await click('[aria-label="Close saved plans"]');
+    await button("Compare","nav");
+    await button("Synthetic",".compare-intro");
+    await page.locator(".plans-table").waitFor();
+    await click(".header-actions button:has-text('Saved plans')");
+    await click('button[aria-label^="Check if"]');
+    await page.locator("#track-check").waitFor();
+    await click('[aria-label="Close the check"]');
+    await click('[aria-label="Text size"]');
+    await click('[aria-label="Larger"]');
+    await page.keyboard.press("Escape");
+    await page.goto(link.replace("s=12000","s=8217")+"&inc=6000_1-5_c_Wages&wages=e");
+    await page.reload();
+    assert.match(await text("#outlook-title"),/89\.9%/);
+    await page.addStyleTag({content:"html{font-size:200%!important}"});
+    await page.locator("#outlook-title").waitFor();
+    assert.ok(await page.locator("#outlook-title").isVisible());
+    const stress=link.replace("y=60","y=80")+"&cut=25&tax=15&inc=3000_1-5_c_Work&cost=35000_4_Car";
+    const measured=Date.now();
+    await page.goto(stress);
+    await page.reload();
+    await page.locator("#outlook-title").waitFor();
+    console.log(engine.name(),width,"complex plan ms",Date.now()-measured);
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close()}
+}
+(async()=>{
+  const {preview}=await import("vite");
+  const server=await preview({preview:{host:"127.0.0.1",port:4173,strictPort:true}});
+  try{
+    for(const engine of [chromium,webkit])for(const width of [1366,390])await exercise(engine,width,"http://127.0.0.1:4173");
+  }finally{server.httpServer.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

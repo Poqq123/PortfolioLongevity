@@ -276,8 +276,8 @@ describe("how long the money lasts in the simulations", () => {
         const lasting = (months: number) => run.fundedMonths.filter(funded => funded >= months).length / run.paths;
         const [most, many, half] = [0.9, 0.75, 0.5].map(share => lastsOn(run, share));
         for (const [months, percent] of [[most, 90], [many, 75], [half, 50]]) {
-          expect(Math.round(lasting(months) * 100)).toBeGreaterThanOrEqual(percent);
-          if (months < values.years * 12) expect(Math.round(lasting(months + 1) * 100)).toBeLessThan(percent);
+          expect(lasting(months) * 100).toBeGreaterThanOrEqual(percent);
+          if (months < values.years * 12) expect(lasting(months + 1) * 100).toBeLessThan(percent);
         }
         expect(most).toBeLessThanOrEqual(many);
         expect(many).toBeLessThanOrEqual(half);

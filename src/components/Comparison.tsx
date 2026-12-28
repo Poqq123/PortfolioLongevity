@@ -17,6 +17,7 @@ export interface StrategyRow {
 }
 
 interface Props {
+  target?:number;
   rows: StrategyRow[];
   horizonYears: number;
   /** The years durations are told over, past the horizon. */
@@ -29,14 +30,14 @@ interface Props {
 }
 
 /** The plan beside the 4% and 3% rules, in the same simulated markets. */
-export function Comparison({ rows, horizonYears, shownYears, age, basis, guardrails }: Props) {
+export function Comparison({ target=90, rows, horizonYears, shownYears, age, basis, guardrails }: Props) {
   return (
     <>
       <p className="more-text">
         {guardrails
           ? `The same markets, years and guardrails (cuts of up to ${guardrails.maxCut}%). Only the starting spending changes.`
           : "The same markets and years. Only the spending changes."}{" "}
-        “Lasts” shows the duration in about 9 of 10 simulations, which can go past the end of your plan. Success is the share that fund all {horizonYears} years.
+        “Lasts” shows the duration in at least {target}% of simulations, which can go past the end of your plan. Success is the share that fund all {horizonYears} years and meet any reserve.
         The median is the middle ending balance in {basis === "real" ? "today’s" : "future"} dollars.
         {rows.some(row => row.withdrawal && row.withdrawal.year > 1) && " Withdrawal rates are for the first year each one draws on your savings."}
       </p>
@@ -60,7 +61,7 @@ export function Comparison({ rows, horizonYears, shownYears, age, basis, guardra
           </thead>
           <tbody>
             {rows.map(row => {
-              const { tone } = targetVerdict(row.successRate);
+              const { tone } = targetVerdict(row.successRate,target/100);
               const Icon = toneIcon[tone];
               const monthly = currency(Math.round(row.monthlySpend));
               const rate = formatRate(row.withdrawal?.rate ?? 0);

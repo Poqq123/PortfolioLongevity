@@ -151,7 +151,7 @@ describe("how long the money lasts", () => {
   it("reaches the plan's end exactly when the plan reads as low risk", () => {
     for (let spend = 2_600; spend <= 4_400; spend += 100) {
       const { lasts, successRate } = outcomeOf(change({ spend }), draws);
-      expect(lasts >= 30 * 12, `${spend}: ${successRate}`).toBe(Math.round(successRate * 100) >= 90);
+      expect(lasts >= 30 * 12, `${spend}: ${successRate}`).toBe(successRate >= .9);
     }
   });
 

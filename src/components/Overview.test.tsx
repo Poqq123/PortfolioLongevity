@@ -52,15 +52,15 @@ describe("overview", () => {
     expect(html).toContain("Median savings at age 95");
     expect(html).toContain("Chance savings last for life");
     // 423 months from 65, five years past the plan's end.
-    expect(html).toContain("In about 9 out of 10 simulations, savings last to age 100.");
+    expect(html).toContain("In at least 90% simulations, savings last to age 99.");
     expect(html).not.toContain("See options");
   });
 
   it("shows how long savings last past the plan’s end, with or without an age", () => {
     const html = headline({ ...sample, ages: null });
     expect(html).toContain("chance your savings last 30 years");
-    expect(html).toContain("In about 9 out of 10 simulations, savings last 35 yrs 3 mo.");
-    expect(html).toContain("<b>35 yrs 3 mo</b><span>past your 30-year plan</span>");
+    expect(html).toContain("In at least 90% simulations, savings last 34 yrs 8 mo.");
+    expect(html).toContain("<b>34 yrs 8 mo</b><span>past your 30-year plan</span>");
     const comfortable = { ...sample, values: { ...sample.values, spend: 4000 } };
     expect(headline({ ...comfortable, ages: null })).toContain("<b>80+ yrs</b><span>past your 30-year plan</span>");
     // A younger partner doesn't stretch it to an age nobody reaches.
@@ -110,7 +110,7 @@ describe("overview", () => {
     expect(html).toContain("outlast both of you");
     expect(html).toContain("2,937 of 5,000 simulations");
     expect(html).toContain("Try −$884");
-    expect(html).toContain("In about 9 out of 10 simulations, savings last to age 85.");
+    expect(html).toContain("In at least 90% simulations, savings last to age 85.");
     expect(html).toContain("See options");
   });
 
@@ -152,7 +152,7 @@ describe("overview", () => {
       <StressTests plan={plan} draws={draws} guardrails={null} successRate={successRate} lasts={lasts}
         summary={describeOutlook(successRate, 30, 65, plan.scenario)} onSelect={vi.fn()} onRedraw={vi.fn()} />
     );
-    expect(html).toContain("drops from 35 yrs 3 mo to 20 yrs 5 mo.");
+    expect(html).toContain("drops from 34 yrs 8 mo to 20 yrs 2 mo.");
   });
 
   it("exposes the start age of the marker and warns about clipping even with coincident end values", () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BookOpen, Calculator, CircleQuestionMark, X } from "lucide-react";
 import { formatTargetRate } from "../lib/format";
 import { MIXES } from "../lib/mix";
-import { SIMULATION_PATHS, SUCCESS_TARGET } from "../lib/simulation";
+import { SIMULATION_PATHS } from "../lib/simulation";
 
 export type GuideTab = "glossary" | "math";
 
@@ -14,20 +14,22 @@ const TABS: readonly { key: GuideTab; label: string; short: string; Icon: typeof
 const count = (simulations: number) => simulations.toLocaleString("en-US");
 const paths = count(SIMULATION_PATHS);
 /** How many of them the spending target takes. */
-const TARGET_PATHS = Math.ceil(SUCCESS_TARGET * SIMULATION_PATHS);
+
 
 const allOf = new Intl.ListFormat("en-US", { type: "conjunction" });
 /** What's forecast for each mix. */
 const forecasts = allOf.format(MIXES.map(({ stocks, forecast }) => `${forecast.toFixed(1)}% for ${stocks}% stocks`));
 
 interface Props {
+  target?:number;
   onClose: () => void;
   initialTab?: GuideTab;
   /** Gets focus back when the guide closes (normally the button that opened it). */
   returnFocusTo?: HTMLElement | null;
 }
 
-export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: Props) {
+export function ModelGuide({ target=90, onClose, initialTab = "glossary", returnFocusTo }: Props) {
+  const TARGET_PATHS = Math.ceil(target * SIMULATION_PATHS/100);
   const ref = useRef<HTMLDialogElement>(null);
   const tabRefs = useRef<Record<GuideTab, HTMLButtonElement | null>>({ glossary: null, math: null });
   const [tab, setTab] = useState<GuideTab>(initialTab);
@@ -100,7 +102,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
             <dl className="guide-list">
               <dt>How long your money lasts</dt>
               <dd>
-                The percentage at the top shows how often savings cover every month of the plan. The line underneath gives the exact count out of {paths} simulations. The end age is your age at the end of the last year. Without an age, the result shows years. Below that is how long savings last in about 9 of 10 simulations. It can be longer than your plan, because the simulations go on past its end, to age 120 or for 80 years at most. A <b>New draw</b> of markets mostly moves it by a year or less. In <b>Overview</b>, the chart under <b>How long could savings last?</b> shows the chance your savings still last at each age. Open <b>The odds in detail</b> for the duration in 3 of 4 and in half of the simulations.
+                The percentage at the top counts paths that fund every month and meet the ending reserve. Each account can have its own effective withdrawal tax rate. Extra income goes to the account you choose. The line underneath gives the exact count out of {paths} simulations. The end age is your age at the end of the last year. Without an age, the result shows years. Below that is how long savings last in at least {target}% of simulations. It can be longer than your plan, because the simulations go on past its end, to age 120 or for 80 years at most. A <b>New draw</b> of markets mostly moves it by a year or less. In <b>Overview</b>, the chart under <b>How long could savings last?</b> shows the chance your savings still last at each age. Open <b>The odds in detail</b> for the duration in 3 of 4 and in half of the simulations.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
@@ -134,13 +136,13 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 <b>Max sustainable</b> is the monthly budget that spends your portfolio down to exactly <b>$0</b> at the end of your horizon if returns arrive steadily. <b>Keep buying power</b> spends only the after-inflation gains, so with steady returns your starting portfolio never shrinks in real terms. With a stress test on, both are worked out for it, so a rough start lowers them, and keeping buying power means ending your horizon with at least your starting buying power, even if a downturn dips below it along the way. Both follow one fixed path through the markets, so when returns swing they run out far more often. Each shortcut shows its success rate in the simulated markets. With guardrails on, every shortcut is worked out with them.
               </dd>
-              <dt>Spending at 90% success</dt>
+              <dt>Spending at {target}% success</dt>
               <dd>
                 The target is the highest starting monthly amount the model finds that covers the full plan in at least {count(TARGET_PATHS)} of {paths} simulations. Use <b>Try</b> to test the change and <b>Undo</b> to go back. Editing the plan, changing tests or drawing new markets clears the trial. A saved plan only changes when you explicitly replace it.
               </dd>
-              <dt>Ways to reach 90%</dt>
+              <dt>Ways to reach {target}%</dt>
               <dd>
-                When your plan falls short of 90%, the page works out the <b>smallest change of each kind</b> that gets it there: spending less, starting with more savings, working longer, or cutting back after bad markets with guardrails. Working longer means pay you’ve entered carries on for more years. If you haven’t entered any, or that’s never enough, it means earning what your other income doesn’t cover from the year you’d first draw on your savings, so they’re left to grow. Pick one and it’s filled in under <b>Your plan</b>, so the whole page shows the changed plan. Pick it again to take it out. Each one is worked out by itself, so doing some of each takes less of any one.
+                When your plan falls short of {target}%, the page works out the <b>smallest change of each kind</b> that gets it there: spending less, starting with more savings, working longer, or cutting back after bad markets with guardrails. Working longer means wages you select carry on for more years. If you haven’t entered any, or that’s never enough, it means earning what your other income doesn’t cover from the year you’d first draw on your savings, so they’re left to grow. Pick one and it’s filled in under <b>Your plan</b>, so the whole page shows the changed plan. Pick it again to take it out. Each one is worked out by itself, so doing some of each takes less of any one.
               </dd>
               <dt>Stocks in your mix</dt>
               <dd>
@@ -148,7 +150,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Market model</dt>
               <dd>
-                How the simulated markets are made. <b>Inflation that varies</b>, the one we recommend, draws random returns and lets inflation run above or below yours for years at a time, as much as it has since 1947. <b>Real history, reshuffled</b> strings together real years from 1928 to 2025 in random order, so crashes and inflation come the way they did, but it leans on one country that did unusually well. <b>Steady inflation</b> keeps inflation at exactly your number every year. All three keep your market return and volatility. They change the simulated markets, not the year-by-year table, where every year earns the same. Plans and links from before there was a choice stay on steady inflation, so their numbers don’t change until you pick another.
+                How the simulated markets are made. <b>Inflation that varies</b>, the one we recommend, draws random returns and lets inflation run above or below yours for years at a time, as much as it has since 1947. <b>Real history, reshuffled</b> strings together real years from 1928 to 2025 in random order, so crashes and inflation come the way they did, but it leans on one country that did unusually well. <b>Steady inflation</b> keeps inflation at exactly your number every year. All three keep your market return and volatility. The Steady table keeps a constant return after stress years. Plans and links from before there was a choice stay on steady inflation, so their numbers don’t change until you pick another.
               </dd>
               <dt>Checking if you’re on track</dt>
               <dd>
@@ -168,7 +170,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Annual fee</dt>
               <dd>
-                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the 90% success budget by about a fifth. It starts at 0%; find it under <b>Taxes and fees</b>.
+                What your funds and any adviser charge, as a percentage of your balance each year. It comes out of every year’s return, good or bad, so a small fee adds up: on the plan this page starts with, 1% a year lowers the {target}% success budget by about a fifth. It starts at 0%; find it under <b>Taxes and fees</b>.
               </dd>
               <dt>Income</dt>
               <dd>
@@ -211,7 +213,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Three projections in the yearly table</dt>
               <dd>
-                <b>Year by year</b> shows your plan and the 4% and 3% spending rules. All three projections use your chosen return and inflation each year after any initial stress test. These balances can differ from the simulated median in <b>Overview</b>. Only <b>Chance it lasts</b> uses the simulations. Choose today’s or future dollars and select <b>Export CSV</b> to download the table.
+                <b>Year by year</b> opens with simulated percentiles and funding odds. Steady shows your plan and the 4% and 3% spending rules. All three projections use your chosen return and inflation each year after any initial stress test. These balances can differ from the simulated median in <b>Overview</b>. Only <b>Chance it lasts</b> uses the simulations. Choose today’s or future dollars and select <b>Export CSV</b> to download the table.
               </dd>
               <dt>Annual fee</dt>
               <dd>
@@ -223,7 +225,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Tax rate</dt>
               <dd>
-                Income arrives as <code>income × (1 − t)</code>. If that doesn’t cover the month, the portfolio pays the rest divided by <code>1 − t</code>, so the tax on the withdrawal is covered too. If it’s more than enough, what’s left is invested. With both income and tax, the per-path formula no longer applies, so success rates come from running every path and the <b>90% success</b> shortcut from a search, as with guardrails.
+                Income arrives as <code>income × (1 − t)</code>. If that doesn’t cover the month, the portfolio pays the rest divided by <code>1 − t</code>, so the tax on the withdrawal is covered too. If it’s more than enough, what’s left is invested. With both income and tax, the per-path formula no longer applies, so success rates come from running every path and the <b>{target}% success</b> shortcut from a search, as with guardrails.
               </dd>
               <dt>Costs and later spending</dt>
               <dd>
@@ -235,7 +237,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Counting longevity</dt>
               <dd>
-                The success rate counts paths that fund every month of the plan. A plan with {count(TARGET_PATHS - 1)} of {paths} successful paths shows {formatTargetRate((TARGET_PATHS - 1) / SIMULATION_PATHS)}, just below the 90% spending target. The same paths then run on past the plan’s end, to age 120 or for 80 years at most, with the same income and costs. After the end, guardrails make no more changes and spending keeps its buying power. The duration in <b>about 9 of 10</b> simulations counts every fully funded month, using the rounded percentage, so it can reach the plan’s end even just below the target. The <b>Chance it lasts</b> column and the chart of how long savings could last show how many paths still cover all spending through each year.
+                The success rate counts paths that fund every month of the plan. A plan with {count(TARGET_PATHS - 1)} of {paths} successful paths shows {formatTargetRate((TARGET_PATHS - 1) / SIMULATION_PATHS)}, just below the {target}% spending target. The same paths then run on past the plan’s end, to age 120 or for 80 years at most, with the same income and costs. After the end, guardrails make no more changes and spending keeps its buying power. The duration in <b>at least {target}% of</b> simulations counts every fully funded month, using the exact required path count. It measures funding only. Success also requires any ending reserve in today’s dollars, adjusted for each path’s inflation. The <b>Chance it lasts</b> column and the chart of how long savings could last show how many paths still cover all spending through each year.
               </dd>
               <dt>Simulated markets: Market return is the compound (geometric) average</dt>
               <dd>
@@ -243,7 +245,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Success rate and percentile band</dt>
               <dd>
-                Each of the {paths} paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The chart’s shaded area runs from the 10th to the 90th percentile balance in each year, and the line is the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>90% success</b> shortcut is the highest whole-dollar spend that at least {count(TARGET_PATHS)} of the {paths} paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+                Each of the {paths} paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The chart’s shaded area runs from the 10th to the 90th percentile balance in each year, and the line is the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>{target}% success</b> shortcut is the highest whole-dollar spend that at least {count(TARGET_PATHS)} of the {paths} paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
@@ -265,9 +267,9 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               <dd>
                 Each mix is rebalanced every year. The return is the compound average of its yearly returns and the volatility is their standard deviation, before inflation and fees, worked out from the yearly returns Aswath Damodaran keeps at NYU Stern for the S&amp;P 500 with dividends and the 10-year US Treasury bond, 1928–2025.
               </dd>
-              <dt>Ways to reach 90%</dt>
+              <dt>Ways to reach {target}%</dt>
               <dd>
-                Each is the smallest change with which at least {count(TARGET_PATHS)} of the same {paths} paths last: to the dollar for spending, $1,000 for savings, a whole year for work and 5 points for the deepest cut. Spending and savings are found by bisection, checked against every path. Work and cuts are tried a step at a time, up to age 75 (20 more years if you haven’t given an age) and a 50% cut. The pay that carries on is the largest income that stops before your horizon, with any others that stop in the same year. New pay is what the portfolio would have to pay, before tax, in the first year that income doesn’t cover, and it rises with inflation.
+                Each is the smallest change with which at least {count(TARGET_PATHS)} of the same {paths} paths last: to the dollar for spending, $1,000 for savings, a whole year for work and 5 points for the deepest cut. Spending and savings are found by bisection, checked against every path. Work and cuts are tried a step at a time, up to age 75 (20 more years if you haven’t given an age) and a 50% cut. Only wages explicitly marked for extension can continue. New pay is what the portfolio would have to pay, before tax, in the first year that income doesn’t cover, and it rises with inflation.
               </dd>
               <dt>Chance it lasts as long as you live</dt>
               <dd>
@@ -275,7 +277,7 @@ export function ModelGuide({ onClose, initialTab = "glossary", returnFocusTo }: 
               </dd>
               <dt>Guardrails</dt>
               <dd>
-                The Guyton–Klinger decision rules (2006), with a floor added. At the start of each year from year 2, the <b>withdrawal rate</b> is that year’s monthly spending times 12 divided by the balance, compared with the starting rate. In order: (1) if last year’s market return was negative and the rate is above its start, the inflation raise is skipped; (2) a rate more than <code>1.2×</code> its start cuts spending 10%, except in the final 15 years, and a rate below <code>0.8×</code> its start raises it 10%; (3) spending never falls below <code>(1 − deepest cut) × starting spend</code> in today’s dollars. All three strategies follow the same guardrails, in the steady projection, the stress scenarios and every simulated path. Each path’s spending then depends on its own balance, so the per-path formula above no longer applies. Instead, the <b>90% success</b> shortcut is found by bisection over the starting spend, checked against every path, and each shortcut’s success rate comes from running every path. Because cuts start at fixed thresholds, a slightly higher starting spend occasionally fares better on a path, so the success rate can wobble by a fraction of a point as spending changes.
+                The Guyton–Klinger decision rules (2006), with a floor added. At the start of each year from year 2, the <b>withdrawal rate</b> is that year’s monthly spending times 12 divided by the balance, compared with the starting rate. In order: (1) if last year’s market return was negative and the rate is above its start, the inflation raise is skipped; (2) a rate more than <code>1.2×</code> its start cuts spending 10%, except in the final 15 years, and a rate below <code>0.8×</code> its start raises it 10%; (3) spending never falls below <code>(1 − deepest cut) × starting spend</code> in today’s dollars. All three strategies follow the same guardrails, in the steady projection, the stress scenarios and every simulated path. Each path’s spending then depends on its own balance, so the per-path formula above no longer applies. Instead, the <b>{target}% success</b> shortcut is found by bisection over the starting spend, checked against every path, and each shortcut’s success rate comes from running every path. Because cuts start at fixed thresholds, a slightly higher starting spend occasionally fares better on a path, so the success rate can wobble by a fraction of a point as spending changes.
               </dd>
             </dl>
           )}

@@ -46,6 +46,7 @@ interface Props {
   /** Goes to where they're shown. */
   onShowComparison: () => void;
   /** Opens the yearly check for a saved plan. */
+  onSync?:()=>void;
   onCheck: (id: string) => void;
 }
 
@@ -89,7 +90,7 @@ export function SavedPlans({
   compared,
   onCompare,
   onShowComparison,
-  onCheck
+  onCheck,onSync
 }: Props) {
   const [open, setOpen] = useState(false);
   // When the page or the panel was last opened, to tell which plans are due their yearly check.
@@ -330,7 +331,7 @@ export function SavedPlans({
           <div className="plans-head">
             <div>
               <h2 id={titleId}>Saved plans</h2>
-              <p className="plans-sub">Kept in this browser only. Nothing is uploaded.</p>
+              <p className="plans-sub">{onSync?"Saved locally until you choose to upload.":"Kept in this browser only. Nothing is uploaded."}</p>
             </div>
             <button type="button" className="icon-btn" aria-label="Close saved plans" onClick={() => hide(true)}>
               <X size={18} aria-hidden="true" />
@@ -500,6 +501,7 @@ export function SavedPlans({
                 </div>
               )}
 
+              {onSync&&<button className="btn btn-outline" type="button" onClick={()=>{hide(false);onSync()}}>Sync selected plans</button>}
               <div className="plans-backup">
                 <h3>Keep a copy</h3>
                 <p>Browsers can clear saved plans. Safari does if you use it for 7 days without coming back here.</p>

@@ -1,3 +1,5 @@
+import { resizeAccounts } from "./accounts";
+import { targetOf } from "./extras";
 import { buildCashFlow, drawFor } from "./cashflow";
 import { describeYears, MAX_INCOMES, monthlyInput, type Extras, type Income } from "./extras";
 import { currency, inputConfig, maxCutInput, type Guardrails } from "./projection";
@@ -7,14 +9,14 @@ import {
   searchPortfolioForSuccess,
   searchSpendForSuccess,
   simulateMarkets,
-  SUCCESS_TARGET,
+
   targetCheck,
   type NormalDraws,
   type SimulatedMarkets
 } from "./simulation";
 import type { OddsPlan } from "./storage";
 
-/** One kind of change that could get a plan to 90% (`SUCCESS_TARGET`), by itself. */
+/** One kind of change that could get a plan to 90% (`targetOf(plan.extras)`), by itself. */
 export interface Way {
   key: "spend" | "savings" | "work" | "cuts";
   name: string;
@@ -50,7 +52,13 @@ export function findWays(plan: OddsPlan, draws: NormalDraws): Way[] {
     saveMore(plan, markets, guardrails),
     workLonger(plan, markets, guardrails),
     cutBack(plan, markets)
-  ].filter(way => way !== null);
+  ].filter(way => way !== null).map(way=>{
+    if(!way.change)return way;
+    const next=way.change.plan;
+    const verified=simulateMarkets(draws,next.values,next.scenario,next.extras,next.values.years,next.model);
+    const rate=successOf(verified,next,next.flexible?{maxCut:next.maxCut}:null);
+    return rate>=targetOf(next.extras)?{...way,change:{...way.change,successRate:rate}}:{...way,change:null,note:"No verified change found."};
+  });
 }
 
 function successOf(markets: SimulatedMarkets, { values }: OddsPlan, guardrails: Guardrails | null): number {
@@ -64,7 +72,7 @@ function spendLess(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guardr
   const { portfolio, spend } = plan.values;
   const { min } = inputConfig("spend");
   const way = { key: "spend", name: "Spend less" } as const;
-  const enough = searchSpendForSuccess(markets, portfolio, SUCCESS_TARGET, guardrails, spend);
+  const enough = searchSpendForSuccess(markets, portfolio, targetOf(plan.extras), guardrails, spend);
   if (enough < min) return { ...way, note: notEnough(`at ${currency(min)}/mo`), change: null };
   const changed = { ...plan, values: { ...plan.values, spend: enough } };
   return {
@@ -79,9 +87,11 @@ function saveMore(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guardra
   const { max, high } = inputConfig("portfolio");
   if (portfolio >= max) return null;
   const way = { key: "savings", name: "Start with more savings" } as const;
-  const enough = searchPortfolioForSuccess(markets, spend, SUCCESS_TARGET, guardrails, { above: portfolio, most: max, step: SAVINGS_STEP });
+  const enough = searchPortfolioForSuccess(markets, spend, targetOf(plan.extras), guardrails, { above: portfolio, most: max, step: SAVINGS_STEP });
   if (enough === null) return { ...way, note: notEnough(`with ${high}`), change: null };
-  const changed = { ...plan, values: { ...plan.values, portfolio: enough } };
+  const accounts=plan.extras.accounts;
+  const changed = { ...plan, values: { ...plan.values, portfolio: enough },
+    extras: accounts ? {...plan.extras,accounts:resizeAccounts(accounts,enough)} : plan.extras };
   return {
     ...way,
     note: `${currency(enough - portfolio)} more than now`,
@@ -100,9 +110,9 @@ interface MorePay {
   note: (last: number) => string;
 }
 
-/** Pay that a plan already has carries on: the largest income that stops, with any others that stop in the same year. */
+/** Pay that a plan already has carries on: the largest explicitly eligible wage, with opted-in wages that stop in the same year. */
 function payCarriesOn({ values, extras, ages }: OddsPlan): MorePay | null {
-  const ending = extras.incomes.filter(({ monthly, to }) => monthly > 0 && to !== null && to < values.years);
+  const ending = extras.incomes.filter(({ monthly, to, wage }) => wage === "extend" && monthly > 0 && to !== null && to < values.years);
   if (ending.length === 0) return null;
   const stop = ending.reduce((largest, income) => (income.monthly > largest.monthly ? income : largest)).to ?? 0;
   const pay = ending.filter(({ to }) => to === stop);
@@ -133,7 +143,7 @@ function newPay({ values: { spend, years }, extras, ages }: OddsPlan, { flow, pr
     return {
       first,
       onTop,
-      incomes: last => [...extras.incomes, { name: onTop ? "Extra pay" : "Wages", monthly, from: first, to: last, rises: true }],
+      incomes: last => [...extras.incomes, { wage:"extend", name: onTop ? "Extra pay" : "Wages", monthly, from: first, to: last, rises: true }],
       note: last => `Earning ${amount} ${describeYears({ from: first, to: last }, ages?.you ?? null)}`
     };
   }
@@ -144,7 +154,7 @@ function newPay({ values: { spend, years }, extras, ages }: OddsPlan, { flow, pr
 function workLonger(plan: OddsPlan, markets: SimulatedMarkets, guardrails: Guardrails | null): Way | null {
   const { values: { portfolio, spend, rate, years }, extras, ages } = plan;
   const way = { key: "work", name: "Work longer" } as const;
-  const reaches = targetCheck(markets.paths, SUCCESS_TARGET);
+  const reaches = targetCheck(markets.paths, targetOf(plan.extras));
   let furthest = "";
   for (const pay of [payCarriesOn(plan), newPay(plan, markets)]) {
     if (!pay) continue;
@@ -174,7 +184,7 @@ function cutBack(plan: OddsPlan, markets: SimulatedMarkets): Way | null {
   const from = flexible ? maxCut + step : min;
   if (from > max) return null;
   const way = { key: "cuts", name: flexible ? "Cut back further" : "Cut back after bad markets" } as const;
-  const reaches = targetCheck(markets.paths, SUCCESS_TARGET);
+  const reaches = targetCheck(markets.paths, targetOf(plan.extras));
   for (let cut = from; cut <= max; cut += step) {
     const guardrails = { maxCut: cut };
     if (!reaches(pathLasts(markets, portfolio, spend, guardrails))) continue;

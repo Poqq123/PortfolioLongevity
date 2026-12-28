@@ -19,6 +19,7 @@ import {
   monthlyInput,
   planYearInput,
   taxInput,
+  type Income,
   type Extras,
   type MonthlyFlow,
   type OneOffCost
@@ -51,10 +52,10 @@ const afterHorizon = (horizonYears: number, age: number | null) =>
 export function TaxesAndFees({ extras, notices: { noteFor, setNotice }, onChange }: Pick<Props, "extras" | "notices" | "onChange">) {
   return (
     <div className="fields">
-      <RateField
+      {!extras.taxIncluded&&<RateField
         id="tax"
-        label="Tax rate"
-        hint="One overall rate on withdrawals and income. With one, monthly spending is what you spend after tax. Many retirees pay ~5–20% overall."
+        label={extras.accounts?"Outside income tax":"Tax rate"}
+        hint={extras.accounts?"Withdrawal taxes are set by account.":"One overall rate on withdrawals and income. Enter after-tax spending."}
         value={extras.tax}
         range={taxInput}
         format={tax => `${tax.toFixed(1)}%`}
@@ -62,7 +63,7 @@ export function TaxesAndFees({ extras, notices: { noteFor, setNotice }, onChange
         note={noteFor("tax", extras.tax)}
         onNotice={next => setNotice("tax", next)}
         onChange={tax => onChange({ ...extras, tax })}
-      />
+      />}
       <RateField
         id="fee"
         label="Annual fee"
@@ -165,7 +166,7 @@ export function MoneyItems({ extras, horizonYears, age, notices, onChange }: Pro
   const monthly = (kind: "income" | "bill", flows: MonthlyFlow[], save: (flows: MonthlyFlow[]) => Partial<Extras>) =>
     flows.map((flow, index) => {
       const { name, monthly: amount, from, to, rises } = flow;
-      const set = (next: Partial<MonthlyFlow>) => change(save(flows.map((item, i) => (i === index ? { ...item, ...next } : item))));
+      const set = (next: Partial<Income>) => change(save(flows.map((item, i) => (i === index ? { ...item, ...next } : item))));
       return (
         <MoneyItem
           key={`${kind}-${index}`}
@@ -177,7 +178,7 @@ export function MoneyItems({ extras, horizonYears, age, notices, onChange }: Pro
           when={`${describeYears(flow, age)}${rises ? ", rises with inflation" : ""}`}
           amount={amount > 0 ? `${kind === "income" ? "+" : "−"}${currency(amount)}/mo` : null}
           help={kind === "income"
-            ? "Enter it before tax. It pays for your spending first, and anything over that is invested."
+            ? extras.taxIncluded?"Use amounts consistent with the imported tax treatment.":"Enter it before tax. It pays for your spending first, and anything over that is invested."
             : "Paid every month in these years, on top of your monthly spending."}
           late={amount > 0 && from > horizonYears ? `Starts after ${pastEnd}` : null}
           boxes={[
@@ -187,6 +188,9 @@ export function MoneyItems({ extras, horizonYears, age, notices, onChange }: Pro
             ...(to === null ? [] : [yearBox(age, "to", to, { ...planYearInput, min: from }, year => set({ to: year }))])
           ]}
         >
+          {kind==="income"&&<div className="tools"><label>Income source<select value={(flow as Income).wage??""} onChange={e=>set({wage:(e.target.value||undefined) as Income["wage"]})}>
+            <option value="">Other income · fixed dates</option><option value="fixed">Wages · fixed dates</option><option value="extend">Wages · allow extension</option>
+          </select></label></div>}
           <div className="flow-checks">
             <label>
               <input type="checkbox" checked={rises} onChange={event => set({ rises: event.currentTarget.checked })} />

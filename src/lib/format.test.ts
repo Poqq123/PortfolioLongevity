@@ -12,13 +12,14 @@ describe("success verdict", () => {
     expect(successVerdict(0)).toEqual({ tone: "crit", label: "High risk" });
   });
 
-  it("always agrees with the percentage on screen", () => {
+  it("uses exact thresholds independent of rounding", () => {
     // Every rate the simulations can produce, including the ones that sit on a rounding edge.
     for (let successes = 0; successes <= SIMULATION_PATHS; successes++) {
       const rate = successes / SIMULATION_PATHS;
       const shown = formatSuccess(rate);
       const percent = shown === ">99%" ? 100 : shown === "<1%" ? 0 : Number(shown.replace("%", ""));
-      const expected = percent >= 90 ? "good" : percent >= 75 ? "warn" : "crit";
+      expect(Math.abs(percent - rate*100)).toBeLessThanOrEqual(1);
+      const expected = rate >= .9 ? "good" : rate >= .75 ? "warn" : "crit";
       expect(successVerdict(rate).tone, `${rate} shows as ${shown}`).toBe(expected);
     }
   });

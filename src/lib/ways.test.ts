@@ -6,7 +6,7 @@ import type { OddsPlan } from "./storage";
 import { findWays, type Way } from "./ways";
 
 const draws = drawNormals(1, 1_000);
-const flow = (name: string, monthly: number, from: number, to: number | null = null, rises = true): Income => ({ name, monthly, from, to, rises });
+const flow = (name: string, monthly: number, from: number, to: number | null = null, rises = true): Income => ({ name, monthly, from, to, rises, ...(["Pay","Wages","Extra pay","Part-time work"].includes(name)|| (name==="" && monthly===3000) ? {wage:"extend" as const} : {}) });
 const security = flow("Social Security", 3_000, 8);
 const withIncome = (...incomes: Income[]): Extras => ({ ...noExtras, incomes });
 

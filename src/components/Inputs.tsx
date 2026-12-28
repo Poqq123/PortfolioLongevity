@@ -14,6 +14,8 @@ import {
 import { ageInput, describeReach, sensibleYears, type Ages } from "../lib/ages";
 import { clampWhole, describeRates, type Extras } from "../lib/extras";
 import { MIXES, mixOf } from "../lib/mix";
+import { Goals, AccountsEditor, TaxReset } from "./Goals";
+import {describeExtras} from "../lib/extras";
 import { Fold } from "./Fold";
 import { InputRow } from "./InputRow";
 import { MoneyItems, TaxesAndFees } from "./MoreInputs";
@@ -26,6 +28,7 @@ interface Props {
   /** Whether guardrails adjust the spending, and the deepest cut they may make, in percent. */
   flexible: boolean;
   maxCut: number;
+  assumption?:string; convert?:(spend:number,extras:Extras)=>void;
   extras: Extras;
   ages: Ages | null;
   /** What was left out of the plan when your age last changed, because it's over by then. */
@@ -58,7 +61,7 @@ const mixOptions = MIXES.map(({ stocks, rate, volatility }) => ({
   title: `${stocks}% stocks${stocks < 100 ? `, ${100 - stocks}% bonds` : ""}: ${rate.toFixed(1)}% return, ${volatility.toFixed(1)}% volatility`
 }));
 
-export function Inputs({
+export function Inputs({ assumption,convert,
   values,
   flexible,
   maxCut,
@@ -76,6 +79,12 @@ export function Inputs({
   models,
   shortcuts
 }: Props) {
+  const [simple,setSimple]=useState(()=>{try{return localStorage.getItem("longview.simple")==="1"}catch{return false}});
+  function choose(simple:boolean){
+    setSimple(simple);
+    setExpanded(true);
+    try{localStorage.setItem("longview.simple",simple?"1":"0")}catch{ /* preference is optional */ }
+  }
   const [expanded, setExpanded] = useState(false);
   const { noteFor, setNotice } = notices;
   const age = ages?.you ?? null;
@@ -207,7 +216,7 @@ export function Inputs({
   };
 
   return (
-    <section className={`card inputs-card${expanded ? " expanded" : ""}`} aria-labelledby="inputs-title">
+    <section className={`card inputs-card${simple||expanded ? " expanded" : ""}`} aria-labelledby="inputs-title">
       <div className="inputs-head">
         <h2 id="inputs-title">Your plan</h2>
         <button
@@ -224,11 +233,17 @@ export function Inputs({
           {onUndoReset ? "Undo reset" : "Reset"}
         </button>
         <span className="sr-only" role="status">{onUndoReset ? "Your plan was reset. You can undo it." : ""}</span>
-        <button type="button" className="expand-plan" aria-expanded={expanded} aria-controls="plan-details" onClick={() => setExpanded(!expanded)}>
+        <button type="button" className="expand-plan" hidden={simple} aria-expanded={expanded} aria-controls="plan-details" onClick={() => setExpanded(!expanded)}>
           {expanded ? "Done" : "Edit plan"}
         </button>
       </div>
 
+      <div className="filters modes">{["Simple","Advanced"].map((name,i)=><button key={name} type="button" aria-pressed={simple===(i===0)} onClick={()=>choose(i===0)}>{name}</button>)}</div>
+      {simple&&<div className="tools">
+        <p>{values.rate}% return · {values.volatility}% volatility · {values.inflation}% inflation · {flexible?"Cuts up to "+maxCut+"%":"Fixed spending"} · {assumption}</p>
+        <p>{describeExtras(extras,age).join(" · ")}</p>
+        <button className="link-btn" type="button" onClick={()=>choose(false)}>Edit assumptions</button>
+      </div>}
       <div className="monthly-row">
         {amountRow(
           "spend",
@@ -237,7 +252,7 @@ export function Inputs({
         )}
       </div>
       <div id="plan-details">
-        <Fold title="Spending rule" summary={flexible ? `Guardrails, cuts up to ${maxCut}%` : "Fixed"}>
+        {!simple&&<Fold title="Spending rule" summary={flexible ? `Guardrails, cuts up to ${maxCut}%` : "Fixed"}>
           <div className="rule-block">
             <div className="rule-intro">
               <Segmented
@@ -284,7 +299,7 @@ export function Inputs({
             )}
             {shortcuts}
           </div>
-        </Fold>
+        </Fold>}
         <div className="plan-rows">
           {amountRow("portfolio", inputConfig("portfolio").hint)}
           <AgeRow
@@ -338,11 +353,12 @@ export function Inputs({
               />
             }
           />
-          <h3 className="sublabel">Income and costs</h3>
-          <MoneyItems extras={extras} horizonYears={values.years} age={age} notices={notices} onChange={onExtrasChange} />
+          <Goals extras={extras} change={onExtrasChange}/>
+          {!simple&&<><h3 className="sublabel">Income and costs</h3>
+          <MoneyItems extras={extras} horizonYears={values.years} age={age} notices={notices} onChange={onExtrasChange} /></>}
         </div>
 
-        <div className="presets">
+        <div className="presets" hidden={simple}>
           <h3 className="presets-title">Assumptions</h3>
           <Fold title="Returns and inflation" summary={`${formatInput("rate", values.rate)} · ${formatInput("inflation", values.inflation)}`}>
             <div className="fields">
@@ -362,9 +378,13 @@ export function Inputs({
           </Fold>
 
           <Fold title="Taxes and fees" summary={describeRates(extras)}>
+            {extras.taxIncluded&&convert&&<TaxReset key={JSON.stringify(extras.incomes)} extras={extras} convert={convert}/>}
             <TaxesAndFees extras={extras} notices={notices} onChange={onExtrasChange} />
           </Fold>
 
+          <Fold title="Withdrawal accounts" summary={extras.accounts?"Separate":"Pooled"}>
+            <AccountsEditor key={JSON.stringify([values.portfolio,extras.accounts,extras.taxIncluded])} extras={extras} total={values.portfolio} change={onExtrasChange}/>
+          </Fold>
           {models}
         </div>
       </div>

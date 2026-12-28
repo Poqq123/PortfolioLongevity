@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId,useState } from "react";
 import { compactMoney, currency, type Basis } from "../lib/projection";
 import { capitalize, formatTargetRate } from "../lib/format";
 import type { ChartEvent } from "../lib/outlook";
@@ -38,6 +38,7 @@ interface Props {
   band: BalanceBand;
   /** The chance your money lasts to the end of each year, from year 0. */
   odds: readonly number[];
+  events?:ChartEvent[];
   event: ChartEvent | null;
   basis: Basis;
   /** How old you are in year 1, or null while the plan goes by years. */
@@ -45,13 +46,14 @@ interface Props {
 }
 
 /** The savings over time in the simulated markets: a line for the typical one, and a range around it for 8 in 10. */
-export function BalanceChart({ band, odds, event: milestone, basis, age }: Props) {
+export function BalanceChart({ band, odds, event: milestone, events=[], basis, age }: Props) {
+  const [full,setFull]=useState(false);
   const [wrap, width] = usePlotWidth();
   const descriptionId = useId();
   const clipId = "plot-clip-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
 
   const last = band.p50.length - 1;
-  const ticks = valueTicks(Math.max(1, Math.min(Math.max(...band.p90), HEADROOM * Math.max(...band.p50))));
+  const ticks = valueTicks(Math.max(1, full?Math.max(...band.p90):Math.min(Math.max(...band.p90), HEADROOM * Math.max(...band.p50))));
   const topTick = ticks[ticks.length - 1] || 1;
 
   const compact = width < 560;
@@ -81,6 +83,7 @@ export function BalanceChart({ band, odds, event: milestone, basis, age }: Props
 
   return (
     <div className="chart">
+      <div className="filters modes">{["Focus","Full range"].map((name,i)=><button key={name} type="button" aria-pressed={full===(i===1)} onClick={()=>setFull(i===1)}>{name}</button>)}</div>
       <div ref={wrap} className="chart-plot">
         <svg
           className="chart-svg"
@@ -120,6 +123,10 @@ export function BalanceChart({ band, odds, event: milestone, basis, age }: Props
             <path className="band-edge" d={line(band.p10)} />
           </g>
           <path className="series-line" d={line(band.p50)} />
+          {events.slice(1).map(e=><g key={e.offset}>
+            <line className="event-line" x1={x(e.offset)} x2={x(e.offset)} y1={top} y2={bottom}/>
+            <circle className="event-dot" cx={x(e.offset)} cy={y(band.p50[e.offset])} r={4}/>
+          </g>)}
           {milestone && (
             <g>
               <line className="event-line" x1={markerX} x2={markerX} y1={top} y2={bottom} />
@@ -170,6 +177,9 @@ export function BalanceChart({ band, odds, event: milestone, basis, age }: Props
           ))}
         </dl>
       )}
+      {events.length>0&&<details className="tools"><summary>Timeline · {events.length} {events.length===1?"change year":"change years"}</summary>
+        <ol>{events.map(e=><li key={e.offset} tabIndex={0}><b>Year {e.offset+1}{age===null?"":" · Age "+(age+e.offset)}</b> {e.labels.join(" · ")} · Median {currency(band.p50[e.offset])}</li>)}</ol>
+      </details>}
       <div id={descriptionId}>
         {age === null && <p className="axis-caption">Years from today</p>}
         {milestone && <p className={inline ? "sr-only" : "event-caption"}>{eventLabel}</p>}

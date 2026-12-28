@@ -23,13 +23,22 @@ const PAUSE = 250;
 
 export function Ways({ plan, fallsShort, draws, trying, onTry, onUndo }: Props) {
   // Keep the destination available while recalculating, without offering the previous plan’s options.
-  const [found, setFound] = useState(() => ({ plan, draws, ways: fallsShort ? findWays(plan, draws) : [] }));
-  const settled = found.draws === draws && sameOdds(found.plan, plan);
-  useEffect(() => {
-    if (settled) return;
-    const timer = window.setTimeout(() => setFound({ plan, draws, ways: fallsShort ? findWays(plan, draws) : [] }), PAUSE);
-    return () => window.clearTimeout(timer);
-  }, [settled, plan, fallsShort, draws]);
+  const [found,setFound]=useState<{plan:OddsPlan;draws:NormalDraws;ways:Way[]}|null>(null);
+  const settled=found!==null&&found.draws===draws&&sameOdds(found.plan,plan);
+  useEffect(()=>{
+    if(settled||!fallsShort)return;
+    let task:Worker|undefined;
+    const timer=window.setTimeout(()=>{
+      const fallback=()=>setFound({plan,draws,ways:findWays(plan,draws)});
+      try{
+        task=new Worker(new URL("../lib/optimizer.worker.ts",import.meta.url),{type:"module"});
+        task.onmessage=({data})=>setFound({plan,draws,ways:data.ways});
+        task.onerror=fallback;
+        task.postMessage({kind:"ways",plan,draws});
+      }catch{fallback()}
+    },PAUSE);
+    return ()=>{window.clearTimeout(timer);task?.terminate()};
+  },[settled,plan,fallsShort,draws]);
 
   if (!fallsShort) return null;
   const { values: { years }, ages, scenario } = plan;
@@ -39,10 +48,10 @@ export function Ways({ plan, fallsShort, draws, trying, onTry, onUndo }: Props) 
     <section id="ways" tabIndex={-1} className="card ways-card" aria-labelledby="ways-title" aria-busy={!settled}>
       <div className="card-head">
         <div>
-          <h2 id="ways-title">Ways to reach 90%</h2>
+          <h2 id="ways-title">Ways to reach {plan.extras.target??90}%</h2>
           <p className="card-sub">
-            The smallest change of each kind that makes your money last {ages ? `until you’re ${ages.you + years}` : `all ${years} years`} in
-            9 of 10 simulated markets{stress && ` with the ${stress.shortLabel.toLowerCase()} scenario`}. Pick one to try it, and again to undo it.
+            The smallest change of each kind that meets your goals for {ages ? `until you’re ${ages.you + years}` : `all ${years} years`} in
+            at least {plan.extras.target??90}% of simulated markets{stress && ` with the ${stress.shortLabel.toLowerCase()} scenario`}. Pick one to try it, and again to undo it.
           </p>
         </div>
       </div>
