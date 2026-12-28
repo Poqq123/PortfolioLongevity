@@ -12,6 +12,8 @@ import {optimize} from "./optimizer";
 import {editPlan} from "./editor";
 import {annualLabel,annualCsv} from "./annual";
 import {backupText,readBackup} from "./backup";
+import {readReminder,reminderLink} from "./reminder";
+import {shiftYears} from "./extras";
 import {chartEvents} from "./outlook";
 
 const draws=drawNormals(1);
@@ -139,6 +141,10 @@ describe("separate accounts",()=>{
     const plan={...working,extras};
     expect(samePlan(plan,settingsFromUrl(settingsToUrl(plan)))).toBe(true);
     expect(readSettings(plan)?.extras).toEqual(extras);
+    expect(shiftYears(extras,2).extras.incomes[0].wage).toBe("extend");
+    const query=reminderLink({id:"stored",name:"Retire",settings:plan,savedAt:1800000000000},1800000000000).slice(1);
+    expect(readReminder({query,isPrivate:true})?.settings.extras).toEqual(extras);
+    expect(readBackup(JSON.stringify({app:"longview",format:1,settingsVersion:99,plans:[]}))).toHaveProperty("problem");
     const backup=readBackup(backupText([{name:"Goal",id:"one",settings:plan,savedAt:100}]));
     expect("plans" in backup&&backup.plans[0].settings.extras).toEqual(extras);
     expect(chartEvents({...extras,bills:[income],costs:[{name:"Car",amount:30000,year:6}]},60)[0].labels).toHaveLength(3);

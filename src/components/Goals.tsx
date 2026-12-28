@@ -13,8 +13,8 @@ export function Goals({extras,change}:Props){
       onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}
       onBlur={e=>{const reserve=Math.min(100000000,Math.max(0,Math.round(Number(e.target.value)||0)));e.target.value=String(reserve);change({...extras,reserve})}}/></label>
     <p>In today’s dollars. Set to zero to measure spending alone.</p>
-    {extras.importWarning && <p role="status">Review imported totals and taxes. The source has missing or unsupported account details. Savings stay pooled unless you specify the split.</p>}
-    {extras.taxIncluded && <p>BracketWise already includes taxes. Extra income and withdrawal taxes are off.</p>}
+    {extras.importWarning && <p role="status">Review imported totals and taxes. The link has missing, adjusted or unsupported details. Savings stay pooled unless you specify the split.</p>}
+    {extras.taxIncluded && <p>BracketWise already includes taxes. Longview’s additional taxes on income and withdrawals are off.</p>}
   </div>
 }
 

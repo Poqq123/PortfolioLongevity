@@ -56,8 +56,8 @@ export function SpendingShortcuts({ values, benchmarks, successSpend, oddsAt, pa
       value: successSpend,
       unavailable: null,
       title: stress
-        ? `The highest ${budget} that lasts all ${values.years} years in at least ${extras.target??90}% of the ${paths} simulated markets, each opening with the ${scenario.shortLabel} scenario${withGuardrails}.`
-        : `The highest ${budget} that lasts all ${values.years} years in at least ${extras.target??90}% of the ${paths} simulated markets${withGuardrails}.`
+        ? `The highest ${budget} that meets all goals over ${values.years} years in at least ${extras.target??90}% of the ${paths} simulated markets, each opening with the ${scenario.shortLabel} scenario${withGuardrails}.`
+        : `The highest ${budget} that meets all goals over ${values.years} years in at least ${extras.target??90}% of the ${paths} simulated markets${withGuardrails}.`
     },
     {
       id: "rule3",

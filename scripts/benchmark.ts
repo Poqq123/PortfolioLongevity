@@ -1,4 +1,4 @@
-// Run with node_modules/.bin/vite-node or bundle with esbuild for local profiling.
+// Bundle with esbuild for local profiling. See the release notes.
 import { defaultSettings } from "../src/lib/storage";
 import { drawNormals } from "../src/lib/simulation";
 import { outcomeOf } from "../src/lib/outcome";

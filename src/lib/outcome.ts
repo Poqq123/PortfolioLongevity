@@ -208,6 +208,8 @@ const SETUP: readonly { label: string; read: (plan: OddsPlan) => string }[] = [
   },
   { label:"Ending goal", read:({extras})=>currency(extras.reserve??0) },
   { label:"Tax treatment", read:({extras})=>extras.taxIncluded?"Included by BracketWise":"Local rates" },
+  { label:"Wages", read:({extras})=>list(extras.incomes.flatMap(i=>i.wage?[(i.name||currency(i.monthly))+(i.wage==="extend"?" · extendable":" · fixed dates")]:[])) },
+  { label:"Invest excess income", read:({extras})=>extras.accounts?["Taxable","Traditional IRA","Roth"][extras.accounts.surplus]:"Pooled" },
   { label:"Accounts", read:({extras})=>extras.accounts ? extras.accounts.order.map(i=>["Taxable","Traditional","Roth"][i]+" "+currency(extras.accounts!.balances[i])+" at "+extras.accounts!.rates[i]+"%").join(" → ") : "Pooled"},
   { label: "Tax rate", read: ({ extras }) => `${extras.tax}%` },
   { label: "Annual fee", read: ({ extras }) => `${extras.fee}%` }

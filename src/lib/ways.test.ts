@@ -6,7 +6,8 @@ import type { OddsPlan } from "./storage";
 import { findWays, type Way } from "./ways";
 
 const draws = drawNormals(1, 1_000);
-const flow = (name: string, monthly: number, from: number, to: number | null = null, rises = true): Income => ({ name, monthly, from, to, rises, ...(["Pay","Wages","Extra pay","Part-time work"].includes(name)|| (name==="" && monthly===3000) ? {wage:"extend" as const} : {}) });
+const flow = (name: string, monthly: number, from: number, to: number | null = null, rises = true): Income => ({ name, monthly, from, to, rises });
+const wage = (...args: Parameters<typeof flow>): Income => ({ ...flow(...args), wage: "extend" });
 const security = flow("Social Security", 3_000, 8);
 const withIncome = (...incomes: Income[]): Extras => ({ ...noExtras, incomes });
 
@@ -21,7 +22,7 @@ const plan: OddsPlan = {
   model: "steady"
 };
 /** The same person with less saved, who's paid $8,000 a month until 63. */
-const working: OddsPlan = { ...plan, values: { ...plan.values, portfolio: 800_000 }, extras: withIncome(flow("Pay", 8_000, 1, 3), security) };
+const working: OddsPlan = { ...plan, values: { ...plan.values, portfolio: 800_000 }, extras: withIncome(wage("Pay", 8_000, 1, 3), security) };
 
 const simulated = ({ values, scenario, extras, model }: OddsPlan) => simulateMarkets(draws, values, scenario, extras, values.years, model);
 const successOf = (from: OddsPlan) =>
@@ -125,24 +126,24 @@ describe("ways to reach 90%", () => {
   it("keep pay coming that stops right before the savings are needed", () => {
     expect(reads(working, "work")).toEqual(["Work longer", "5 more years", "Pay until you’re 68, not 63"]);
     expect(reads({ ...working, ages: null }, "work")[2]).toBe("Pay until year 8, not year 3");
-    expect(wayTo(working, "work").change?.plan.extras.incomes).toEqual([flow("Pay", 8_000, 1, 8), security]);
+    expect(wayTo(working, "work").change?.plan.extras.incomes).toEqual([wage("Pay", 8_000, 1, 8), security]);
 
     // Both of a couple's pay, one of them unnamed. It doesn't have to cover all of the spending, or stop last.
-    const both = { ...working, extras: withIncome(flow("Pay", 5_000, 1, 3), security, flow("", 3_000, 2, 3), flow("Rent", 900, 4, 9)) };
+    const both = { ...working, extras: withIncome(wage("Pay", 5_000, 1, 3), security, wage("", 3_000, 2, 3), flow("Rent", 900, 4, 9)) };
     const { note, change } = wayTo(both, "work");
     const to = change?.plan.extras.incomes[0].to ?? 0;
     expect(to).toBeGreaterThan(3);
     expect(note).toBe(`Pay and $3,000/mo until you’re ${60 + to}, not 63`);
-    expect(change?.plan.extras.incomes).toEqual([flow("Pay", 5_000, 1, to), security, flow("", 3_000, 2, to), flow("Rent", 900, 4, 9)]);
+    expect(change?.plan.extras.incomes).toEqual([wage("Pay", 5_000, 1, to), security, wage("", 3_000, 2, to), flow("Rent", 900, 4, 9)]);
   });
 
   it("add pay for what income doesn't cover when nothing stops, or carrying it on isn't enough", () => {
-    expect(wayTo(plan, "work").change?.plan.extras.incomes).toEqual([security, flow("Wages", 6_500, 1, 4)]);
+    expect(wayTo(plan, "work").change?.plan.extras.incomes).toEqual([security, wage("Wages", 6_500, 1, 4)]);
 
-    const partTime = { ...plan, extras: withIncome(flow("Part-time work", 500, 1, 3), security) };
+    const partTime = { ...plan, extras: withIncome(wage("Part-time work", 500, 1, 3), security) };
     // It's on top of the $500, and three of its four years were going to be worked anyway.
     expect(reads(partTime, "work")).toEqual(["Work longer", "4 years", "Earning $6,000/mo more from age 60 to 64"]);
-    expect(wayTo(partTime, "work").change?.plan.extras.incomes).toEqual([...partTime.extras.incomes, flow("Extra pay", 6_000, 1, 4)]);
+    expect(wayTo(partTime, "work").change?.plan.extras.incomes).toEqual([...partTime.extras.incomes, wage("Extra pay", 6_000, 1, 4)]);
     const taxed = { ...partTime, extras: { ...partTime.extras, tax: 15 } };
     expect(wayTo(taxed, "work").note).toMatch(/^Earning \$7,148\/mo more before tax from age 60 to \d\d$/);
 
@@ -176,7 +177,7 @@ describe("ways to reach 90%", () => {
     const short: OddsPlan = { ...hopeless, ages: null, values: { ...hopeless.values, spend: 30_000, years: 10 } };
     expect(reads(short, "work")[2]).toBe("Not enough by itself, even with 9 more years.");
     // Pay that already runs to year 8 has one year left to go, and there's no room for more income.
-    const nearlyAll = withIncome(flow("Pay", 1_000, 1, 8), ...Array.from({ length: 4 }, () => flow("", 10, 1)));
+    const nearlyAll = withIncome(wage("Pay", 1_000, 1, 8), ...Array.from({ length: 4 }, () => flow("", 10, 1)));
     expect(reads({ ...short, extras: nearlyAll }, "work")[2]).toBe("Not enough by itself, even with 1 more year.");
 
     const sunk: OddsPlan = { ...plan, extras: { ...plan.extras, costs: [{ name: "", amount: 10_000_000, year: 1 }, { name: "", amount: 10_000_000, year: 2 }] } };

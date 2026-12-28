@@ -138,7 +138,7 @@ export function ModelGuide({ target=90, onClose, initialTab = "glossary", return
               </dd>
               <dt>Spending at {target}% success</dt>
               <dd>
-                The target is the highest starting monthly amount the model finds that covers the full plan in at least {count(TARGET_PATHS)} of {paths} simulations. Use <b>Try</b> to test the change and <b>Undo</b> to go back. Editing the plan, changing tests or drawing new markets clears the trial. A saved plan only changes when you explicitly replace it.
+                The target budget is the highest starting monthly amount the model finds that funds spending and the selected reserve in at least {count(TARGET_PATHS)} of {paths} simulations. Use <b>Try</b> to test the change and <b>Undo</b> to go back. Editing the plan, changing tests or drawing new markets clears the trial. A saved plan only changes when you explicitly replace it.
               </dd>
               <dt>Ways to reach {target}%</dt>
               <dd>
@@ -156,6 +156,10 @@ export function ModelGuide({ target=90, onClose, initialTab = "glossary", return
               <dd>
                 Save a plan, and about once a year open <b>Saved plans</b> and pick <b>Am I on track?</b> Enter what you have today. The page shows what the plan expected by now, and how likely your money is to last <b>from here</b>, with today’s savings and spending. <b>On track</b> means your savings are in the middle half of the simulated markets for this point; above that is ahead, and below is behind. Being on track isn’t the same as being safe, so look at the success rate too. Income and costs that rise with inflation are raised by your plan’s inflation. <b>Continue from today</b> makes what’s left your new plan.
               </dd>
+              <dt>Combine changes</dt>
+              <dd>Choose limits for work, savings, spending and guardrail cuts. The search tries a bounded set of combinations and verifies each result against the same markets. Only wages explicitly marked for extension can be prolonged. Enter a separate wage to test new employment.</dd>
+              <dt>Historical replay</dt>
+              <dd>Each window uses consecutive observed years. The portfolio rebalances annually. Counts describe overlapping historical periods. Simulated odds and the separate lifetime estimate answer different questions.</dd>
               <dt>Keeping saved plans</dt>
               <dd>
                 Saved plans live only in this browser, which can clear them: Safari does after 7 days of use without a visit here. Under <b>Saved plans</b>, <b>Download</b> puts them all in one file, and <b>Restore a backup</b> adds them back here or in another browser, leaving the plans already there as they are. <b>Remind me</b> makes a yearly calendar event for one plan. Its link opens the check with that plan, even if this browser has cleared it. Anyone with the file or the link can see the plans in it.
@@ -182,7 +186,7 @@ export function ModelGuide({ target=90, onClose, initialTab = "glossary", return
               </dd>
               <dt>Tax rate</dt>
               <dd>
-                One overall rate on everything you withdraw and all your income. With a tax rate, your monthly spend and your costs are what you pay <b>after tax</b>, so more has to come out of the portfolio to cover them, and the 4% and 3% rules spend what’s left of their withdrawals after tax. It’s a stand-in for your real tax bill: it doesn’t know about brackets, Roth or other account types, or how Social Security is taxed.
+                Pooled savings use one rate on income and withdrawals. Separate accounts each use their own withdrawal rate, and the general rate applies only to income. With a tax rate, your monthly spend and your costs are what you pay <b>after tax</b>, so more has to come out of the portfolio to cover them, and the 4% and 3% rules spend what’s left of their withdrawals after tax. It’s a stand-in for your real tax bill: it doesn’t know about brackets, Roth or other account types, or how Social Security is taxed.
               </dd>
               <dt>Regular costs</dt>
               <dd>
@@ -237,7 +241,7 @@ export function ModelGuide({ target=90, onClose, initialTab = "glossary", return
               </dd>
               <dt>Counting longevity</dt>
               <dd>
-                The success rate counts paths that fund every month of the plan. A plan with {count(TARGET_PATHS - 1)} of {paths} successful paths shows {formatTargetRate((TARGET_PATHS - 1) / SIMULATION_PATHS)}, just below the {target}% spending target. The same paths then run on past the plan’s end, to age 120 or for 80 years at most, with the same income and costs. After the end, guardrails make no more changes and spending keeps its buying power. The duration in <b>at least {target}% of</b> simulations counts every fully funded month, using the exact required path count. It measures funding only. Success also requires any ending reserve in today’s dollars, adjusted for each path’s inflation. The <b>Chance it lasts</b> column and the chart of how long savings could last show how many paths still cover all spending through each year.
+                The success rate counts paths that fund every month and meet any ending reserve. A plan with {count(TARGET_PATHS - 1)} of {paths} successful paths shows {formatTargetRate((TARGET_PATHS - 1) / SIMULATION_PATHS)}, just below the {target}% spending target. The same paths then run on past the plan’s end, to age 120 or for 80 years at most, with the same income and costs. After the end, guardrails make no more changes and spending keeps its buying power. The duration in <b>at least {target}% of simulations</b> counts every fully funded month, using the exact required path count. It measures funding only. Success also requires any ending reserve in today’s dollars, adjusted for each path’s inflation. The <b>Chance it lasts</b> column and the chart of how long savings could last show how many paths still cover all spending through each year.
               </dd>
               <dt>Simulated markets: Market return is the compound (geometric) average</dt>
               <dd>
@@ -245,7 +249,7 @@ export function ModelGuide({ target=90, onClose, initialTab = "glossary", return
               </dd>
               <dt>Success rate and percentile band</dt>
               <dd>
-                Each of the {paths} paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts the paths that fund every month of the horizon. All three strategies face the same paths. The chart’s shaded area runs from the 10th to the 90th percentile balance in each year, and the line is the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>{target}% success</b> shortcut is the highest whole-dollar spend that at least {count(TARGET_PATHS)} of the {paths} paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
+                Each of the {paths} paths runs through the same monthly loop as the projections above. With steady inflation, prices stay on your number. The other market models are described above. A stress scenario keeps its fixed years (for example −20% and −10% in an early crash) and draws only the remaining years. The <b>success rate</b> counts paths funding the full horizon and any requested reserve. All three strategies face the same paths. The chart’s shaded area runs from the 10th to the 90th percentile balance in each year, and the line is the 50th. Every withdrawal on a path scales with the monthly spend, so each path has a highest spend it can fund to the end: the portfolio divided by the present value of spending $1 a month, raised with inflation and discounted by that path’s own returns. The <b>{target}% success</b> shortcut is the highest whole-dollar spend that at least {count(TARGET_PATHS)} of the {paths} paths can fund, and each shortcut’s success rate counts the paths that can fund it. A seeded generator (mulberry32) makes the draws repeatable. The seed is saved in the page link, so a shared link shows the same numbers.
               </dd>
               <dt>If markets earn less</dt>
               <dd>
@@ -284,7 +288,7 @@ export function ModelGuide({ target=90, onClose, initialTab = "glossary", return
         </div>
 
         <p className="guide-note">
-          This is an educational planning model, not financial or tax advice. Taxes are one overall rate you set, not brackets or account types.
+          This is an educational planning model, not financial or tax advice. Taxes use effective rates. Brackets and required distributions are excluded.
         </p>
       </div>
     </dialog>

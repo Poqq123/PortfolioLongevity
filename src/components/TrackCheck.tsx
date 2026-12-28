@@ -95,7 +95,7 @@ export function TrackCheck({ plan: { name, savedAt, settings }, current, onOpen,
             label="Savings today"
             placeholder="Such as $950k"
           />
-          <p className="field-hint" id="track-balance-hint">The total on your latest statements.</p>
+          <p className="field-hint" id="track-balance-hint">The total on your latest statements.{settings.extras.accounts?" The estimate scales your saved account balances proportionally.":""}</p>
           <FieldNote id="track-balance-note" text={noteFor("balance")} />
         </div>
         <div className="field">

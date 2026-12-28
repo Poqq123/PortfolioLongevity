@@ -61,7 +61,7 @@ export function Ways({ plan, fallsShort, draws, trying, onTry, onUndo }: Props) 
             const isTried = key === trying;
             const text = (
               <span className="target-text">
-                <span className="target-name">{name}</span>
+                <span className="target-name">{key==="work"&&change&&change.plan.extras.incomes.length>plan.extras.incomes.length?"Earn new wages":name}</span>
                 <span className="target-note">{note}</span>
               </span>
             );

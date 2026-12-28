@@ -492,7 +492,7 @@ export default function App() {
           )}
 
           <div className="layout">
-            <Inputs assumption={model+" · "+activeScenario.shortLabel+" · Seed "+seed} convert={(spend,extras)=>dispatch({type:"edit",patch:{values:{spend},extras}})}
+            <Inputs assumption={model+" · "+activeScenario.shortLabel+" · Seed "+seed} convert={(spend,extras)=>{setHandoff(null);dispatch({type:"edit",patch:{values:{spend},extras}})}}
               values={values}
               flexible={flexible}
               maxCut={maxCut}
@@ -564,12 +564,12 @@ export default function App() {
               />
 
               <section className="card folds" aria-label="More about your plan">
-                <Fold title="Combine changes" summary="Work, save or adjust spending">
+                {import.meta.env.VITE_LONGVIEW_OPTIMIZER!=="false"&&<Fold title="Combine changes" summary="Work, save or adjust spending">
                   <Optimizer key={JSON.stringify(settings)} plan={settings} rate={planRun.successRate} apply={plan=>dispatch({type:"combine",plan})}/>
-                </Fold>
-                <Fold title="Historical replay" summary={start+"–"+(start+years-1)+" · "+stocks+"% stocks"}>
+                </Fold>}
+                {import.meta.env.VITE_LONGVIEW_REPLAY!=="false"&&<Fold title="Historical replay" summary={start+"–"+(start+years-1)+" · "+stocks+"% stocks"}>
                   <History plan={settings} stocks={stocks} start={start} select={(stocks,start)=>setHistory({stocks,start})}/>
-                </Fold>
+                </Fold>}
                 <Fold title="When spending falls short" summary={Math.round((1-(planRun.fundingRate??planRun.successRate))*planRun.paths).toLocaleString("en-US")+" runs"}>
                   <Failures run={planRun} markets={markets} basis={basis}/>
                 </Fold>

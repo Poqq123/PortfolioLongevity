@@ -377,14 +377,14 @@ export function Inputs({ assumption,convert,
             </div>
           </Fold>
 
-          <Fold title="Taxes and fees" summary={describeRates(extras)}>
+          <Fold title="Taxes and fees" summary={extras.taxIncluded?"Taxes included · "+extras.fee+"% fee":describeRates(extras)}>
             {extras.taxIncluded&&convert&&<TaxReset key={JSON.stringify(extras.incomes)} extras={extras} convert={convert}/>}
             <TaxesAndFees extras={extras} notices={notices} onChange={onExtrasChange} />
           </Fold>
 
-          <Fold title="Withdrawal accounts" summary={extras.accounts?"Separate":"Pooled"}>
+          {(extras.accounts||import.meta.env.VITE_LONGVIEW_ACCOUNTS!=="false")&&<Fold title="Withdrawal accounts" summary={extras.accounts?"Separate":"Pooled"}>
             <AccountsEditor key={JSON.stringify([values.portfolio,extras.accounts,extras.taxIncluded])} extras={extras} total={values.portfolio} change={onExtrasChange}/>
-          </Fold>
+          </Fold>}
           {models}
         </div>
       </div>

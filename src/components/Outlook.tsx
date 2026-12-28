@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { CalendarDays, CircleHelp, Coins, HeartPulse, Undo2, Wallet } from "lucide-react";
-import { formatLasts, formatSuccess } from "../lib/format";
+import { formatLasts, formatSuccess, formatTargetRate } from "../lib/format";
 import { compactMoney, currency, inputConfig } from "../lib/projection";
 import { yearsShown, type IncomeAfter, type Outcome } from "../lib/outcome";
 import type { PlanSettings } from "../lib/storage";
@@ -47,16 +47,16 @@ function Card({ summary, outcome, plan, paths, incomeAfter, onTry, onUndo, onSho
           <strong><Icon size={17} aria-hidden="true" />{status} {plan.extras.target??90}% target</strong>
         </div>
         <div aria-live="polite" aria-atomic="true">
-          <h1 id={titleId} tabIndex={-1}><em>{percent}</em> {plan.extras.reserve ? "chance of funding spending and reserve for" : "chance your savings last"} {horizon}</h1>
+          <h1 id={titleId} tabIndex={-1}><em>{percent}</em> {plan.extras.reserve ? "chance of meeting both goals" : "chance your savings last"} {plan.extras.reserve && endAge===null?"over ":""}{horizon}</h1>
           <p>
             {scenario !== "steady" && <span className="sr-only">{summary.scenario}. </span>}
             {flexible ? "Starting at" : "At"} <strong>{currency(spend)} a month</strong>, {Math.round(successRate * paths).toLocaleString("en-US")} of{" "}
-            {paths.toLocaleString("en-US")} simulations funded all {years} years{plan.extras.reserve ? ` and kept ${currency(plan.extras.reserve)} in today’s dollars. Spending alone was funded in ${formatSuccess(outcome.fundingRate??successRate)} of runs` : ""}{flexible ? " with guardrails" : ""}.
+            {paths.toLocaleString("en-US")} simulations funded all {years} years{plan.extras.reserve ? ` and kept ${currency(plan.extras.reserve)} in today’s dollars. Spending alone was funded in ${formatTargetRate(outcome.fundingRate??successRate)} of runs` : ""}{flexible ? " with guardrails" : ""}.
             {couple && ` At the end, you’re ${endAge} and your partner is ${partner + years}.`}
           </p>
         </div>
         <div className="short-plan">
-          <span>In at least {plan.extras.target??90}% simulations, savings last {duration.lasts}.</span>{" "}
+          <span>In at least {plan.extras.target??90}% of simulations, savings last {duration.lasts}.</span>{" "}
           {!reached && <button type="button" onClick={onShowWays}>See options</button>}
         </div>
         {incomeAfter && (

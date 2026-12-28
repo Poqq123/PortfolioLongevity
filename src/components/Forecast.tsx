@@ -29,7 +29,7 @@ export function Forecast({ target=90, values, shown, age, lasts, successRate, fo
   if (!forecast) {
     return (
       <>
-        <p>In at least {target}% simulations, savings last <b>{planned.lasts}</b>, {planned.beside}.</p>
+        <p>In at least {target}% of simulations, savings last <b>{planned.lasts}</b>, {planned.beside}.</p>
         <p>
           Your {rate.toFixed(1)}% return is already {rate < mix.forecast ? "below" : "the same as"} J.P. Morgan’s 2027 forecast of{" "}
           {mix.forecast.toFixed(1)}% a year for {like}.
@@ -49,7 +49,7 @@ export function Forecast({ target=90, values, shown, age, lasts, successRate, fo
   ];
   return (
     <>
-      <p>In at least {target}% simulations, savings last:</p>
+      <p>In at least {target}% of simulations, savings last:</p>
       <dl className="returns">
         {results.map(({ key, name, lasts, beside, successRate }) => (
           <div key={key}>

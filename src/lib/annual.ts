@@ -2,7 +2,7 @@ import type {BalanceBand} from "./simulation";
 import {scenarios} from "./projection";
 import type {PlanSettings} from "./storage";
 export function annualLabel({values,scenario,basis,extras,model}:PlanSettings,steady:boolean){
-  const stress=scenarios.find(s=>s.key===scenario)?.label;
+  const stress=scenario==="steady"?"No stress test":scenarios.find(s=>s.key===scenario)?.label;
   return [steady?"Steady":"Simulated ("+model+")",values.rate+"% annual return before "+extras.fee+"% fees",stress,basis==="real"?"Today’s dollars":"Future dollars"].join(" · ");
 }
 export function annualCsv(label:string,band:BalanceBand,odds:number[],age:number|null,steadyCsv?:string){

@@ -265,7 +265,12 @@ export function parseExtras(params: URLSearchParams): Extras {
     try { accounts=JSON.parse(params.get("accounts")!); } catch { accounts="invalid"; }
   }
   const version=params.get("bw");
-  const review = params.has("review") || (fromBW && (version!=="2" || params.get("other")==="1"));
+  const adjusted = params.getAll("inc").some(text=>{
+    const value=readFlow(text);
+    return !value || value.monthly!==Number(text.split("_")[0]);
+  }) || params.getAll("inc").length>MAX_INCOMES;
+  const review = params.has("review") || (fromBW && (version!=="2" || (accounts!==undefined && import.meta.env.VITE_LONGVIEW_ACCOUNTS==="false") || params.get("other")==="1" ||
+    !params.get("p") || !params.get("s") || adjusted));
   const wages=params.get("wages") ?? "";
   const incomes=flows("inc",MAX_INCOMES);
   const valid = wages.length===incomes.length && params.getAll("inc").length===incomes.length;
@@ -274,7 +279,7 @@ export function parseExtras(params: URLSearchParams): Extras {
       accounts:fromBW && review ? undefined : accounts}),
     fee: clampFee(number("fee")),
     tax: net ? 0 : clampTax(number("tax")),
-    incomes: incomes.map((i,k)=>!valid ? i : wages[k]==="e" ? {...i,wage:"extend"} : wages[k]==="w" ? {...i,wage:"fixed"} : i),
+    incomes: incomes.map((i,k)=>!valid ? i : wages[k]==="e" && !fromBW ? {...i,wage:"extend"} : wages[k]==="w" ? {...i,wage:"fixed"} : i),
     bills: flows("bill", MAX_BILLS),
     change: change && cleanChange({ percent: Number(change[1]), from: Number(change[2]) }),
     costs: params.getAll("cost").slice(0, MAX_COSTS).flatMap(text => {

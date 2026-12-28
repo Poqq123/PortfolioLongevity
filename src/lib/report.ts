@@ -84,7 +84,7 @@ export async function makeReport(snapshot:Snapshot){
   newPage("Retirement outlook");
   line(snapshot.name||"Current plan",true);
   line(currency(v.portfolio)+" saved   /   "+currency(v.spend)+" per month   /   "+years+" years   /   "+dollars);
-  line(pct+" success   ·   "+target+"% target   ·   "+Math.round(run.successRate*run.paths)+" of "+run.paths+" runs",true);
+  line(pct+" success   ·   "+target+"% target   ·   "+Math.round(run.successRate*run.paths).toLocaleString("en-US")+" of "+run.paths.toLocaleString("en-US")+" runs",true);
   line(formatTargetRate(run.fundingRate??run.successRate)+" funded spending. Ending reserve goal is "+currency(x.reserve??0)+" in today’s dollars.");
   line("At least "+target+"% funded "+formatSpan(outcome.lasts)+(outcome.lasts>=run.years*12?" or more":"")+". Median ending balance was "+currency(outcome.left[basis])+".");
   line("Monthly spending at target    "+(outcome.successSpend?currency(outcome.successSpend):"Unavailable"));
@@ -107,15 +107,15 @@ export async function makeReport(snapshot:Snapshot){
   newPage("Assumptions and comparisons");
   line(modelDefinition(model).label+"   /   Seed "+seed+"   /   "+run.paths+" paths",true);
   line(v.rate+"% annual compound return before fees, "+v.volatility+"% volatility and "+v.inflation+"% inflation.");
-  line("Stress scenario    "+scenarios.find(t=>t.key===scenario)?.label);
+  line(scenario==="steady"?"No stress test":"Stress scenario    "+scenarios.find(t=>t.key===scenario)?.label);
   line("Annual fee "+x.fee+"%. "+(x.taxIncluded?"Taxes included by BracketWise.":(x.accounts?"Outside income tax ":"Overall tax ")+x.tax+"%."));
   if(x.importWarning)line("Imported figures need review for missing or unsupported details.");
   line(settings.flexible?"Guardrails with a maximum cut of "+settings.maxCut+"%.":"Fixed inflation-adjusted spending.");
   if(ages)line("Starting age "+ages.you+(ages.partner!==null?", partner "+ages.partner:"")+". Lifetime estimates are separate from the spending target.");
   line("Cash flows",true);
   if(!x.incomes.length)line("No outside income.");
-  x.incomes.forEach(i=>line(describePay(i,ages?.you??null)+(i.wage==="extend"?" (extendable wages)":i.wage?" (fixed wages)":"")));
-  x.bills.forEach(i=>line(describeBill(i,ages?.you??null)));
+  x.incomes.forEach(i=>line(describePay(i,ages?.you??null)+(i.rises?" · inflation-linked":" · fixed amount")+(i.wage==="extend"?" (extendable wages)":i.wage?" (fixed wages)":"")));
+  x.bills.forEach(i=>line(describeBill(i,ages?.you??null)+(i.rises?" · inflation-linked":" · fixed amount")));
   x.costs.forEach(i=>line(describeCost(i,ages?.you??null)));
   if(x.change)line(describeChange(x.change,ages?.you??null));
   const a=x.accounts;

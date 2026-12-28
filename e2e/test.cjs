@@ -76,6 +76,7 @@ async function exercise(engine,width,base){
     await click('[aria-label="Text size"]');
     await click('[aria-label="Larger"]');
     await page.keyboard.press("Escape");
+    await page.goto("about:blank");
     await page.goto(link.replace("s=12000","s=8217")+"&inc=6000_1-5_c_Wages&wages=e");
     await page.reload();
     assert.match(await text("#outlook-title"),/89\.9%/);
@@ -84,10 +85,15 @@ async function exercise(engine,width,base){
     assert.ok(await page.locator("#outlook-title").isVisible());
     const stress=link.replace("y=60","y=80")+"&cut=25&tax=15&inc=3000_1-5_c_Work&cost=35000_4_Car";
     const measured=Date.now();
+    await page.goto("about:blank");
     await page.goto(stress);
     await page.reload();
     await page.locator("#outlook-title").waitFor();
     console.log(engine.name(),width,"complex plan ms",Date.now()-measured);
+    const changed=Date.now();
+    await click(".spend-step button");
+    await page.locator("#outlook-title").waitFor();
+    console.log(engine.name(),width,"complex input ms",Date.now()-changed);
     assert.deepEqual(errors,[]);
   }finally{await browser.close()}
 }

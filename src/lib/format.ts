@@ -91,6 +91,7 @@ export function targetVerdict(rate: number,target=0.9): { tone: Tone; label: str
 const NEAR_LIMIT = 0.9;
 
 interface SpendPosition {
+  reserve?:number;
   target?:number;
   /** Share of simulated markets that last the whole horizon, from 0 to 1. */
   successRate: number;
@@ -124,7 +125,7 @@ export function spendGuidance(position: SpendPosition): { tone: Tone; text: stri
     warn: "so be ready to trim spending after bad years",
     crit: "too few to rely on"
   }[tone];
-  return { tone, text: `${place} Lasts all ${horizonYears} years in ${formatTargetRate(successRate)} of simulated markets, ${margin}.` };
+  return { tone, text: `${place} ${position.reserve?'Meets both goals over':'Lasts all'} ${horizonYears} years in ${formatTargetRate(successRate)} of simulated markets, ${margin}.` };
 }
 
 /** A signed percentage with a true minus sign: "+4.9%", "−1.2%". */
