@@ -103,7 +103,7 @@ function Plan({ start }: { start?: Partial<PlanSettings> }) {
 function More({ start }: { start?: Partial<Extras> }) {
   const [extras, setExtras] = useState({ ...noExtras, ...start });
   const shared = { extras, notices: useNotices(), onChange: setExtras };
-  return start ? <MoneyItems {...shared} horizonYears={30} age={null} /> : <TaxesAndFees {...shared} />;
+  return start ? <MoneyItems {...shared} horizonYears={30} age={null} couple={false} /> : <TaxesAndFees {...shared} />;
 }
 
 const check = (
@@ -165,6 +165,30 @@ describe("notes on what was typed", () => {
     const unread = type("Savings", "some");
     expect(notesAfter(<App />, unread)).toEqual([expect.stringContaining("Couldn’t read “some”")]);
     expect(notesAfter(<App />, unread, press("Restore the default inputs"))).toEqual([]);
+  });
+});
+
+describe("what one of a couple spends", () => {
+  const drop = "Spending for one";
+  const checks = ["Social Security", "Partner’s Social Security"].map(name => ({ ...pension, name, to: null }));
+  const couple = <Plan start={{ ages: { you: 63, partner: 61 }, extras: { ...noExtras, incomes: checks } }} />;
+
+  it("is only asked for a plan with a partner", () => {
+    expect(() => find(pageAfter(<Plan start={{ ages: { you: 63, partner: null } }} />), drop)).toThrow();
+    expect(find(pageAfter(couple), drop).value).toBe("20% less");
+  });
+
+  it("takes a percentage, 0 included, and explains one it can’t use", () => {
+    for (const [typed, shown] of [["30", "30% less"], ["35%", "35% less"], ["0", "0% less"]]) {
+      expect(find(pageAfter(couple, type(drop, typed)), drop).value).toBe(shown);
+    }
+    expect(notesAfter(couple, type(drop, "95"))).toEqual(["“95” is above the 90% maximum, so this is set to 90% less."]);
+  });
+
+  it("comes with what happens to their Social Security", () => {
+    const text = pageAfter(couple).filter(({ props }) => props.className === "field-hint").map(words);
+    expect(text.find(hint => hint.startsWith("How much less"))).toContain("Only the larger Social Security check keeps coming.");
+    expect(text.filter(hint => hint.includes("only the larger Social Security check keeps coming"))).toHaveLength(2);
   });
 });
 

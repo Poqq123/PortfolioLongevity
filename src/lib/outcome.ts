@@ -1,5 +1,6 @@
-import { lifetimeOdds, lifetimeYears } from "./ages";
-import { describeBill, describeChange, describeCost, describePay, type MonthlyFlow } from "./extras";
+import { lifetimeYears } from "./ages";
+import { lifetimeFor } from "./couple";
+import { aloneLess, describeBill, describeChange, describeCost, describePay, type MonthlyFlow } from "./extras";
 import { capitalize, outlastsAll } from "./format";
 import { closestMix } from "./mix";
 import { MODELS, modelDefinition, type MarketModel } from "./models";
@@ -132,7 +133,7 @@ export interface Outcome {
 
 /** How a plan comes out in these markets, worked out as the page does for the plan on screen. */
 export function outcomeOf(plan: OddsPlan, draws: NormalDraws): Outcome {
-  const { values: { portfolio, spend }, ages } = plan;
+  const { portfolio, spend } = plan.values;
   const guardrails = guardrailsOf(plan);
   const markets = marketsFor(plan, draws);
   const run = runSimulation(markets, portfolio, spend, { recordBalances: true, guardrails });
@@ -140,7 +141,7 @@ export function outcomeOf(plan: OddsPlan, draws: NormalDraws): Outcome {
     lasts: lastsOn(run, markets.target ?? SUCCESS_TARGET),
     fundingRate:run.fundingRate,
     successRate: run.successRate,
-    lifetime: ages && lifetimeOdds(run, ages),
+    lifetime: lifetimeFor(plan, markets, run, guardrails),
     successSpend: guardrails || !hasPathFormula(markets)
       ? searchSpendForSuccess(markets, portfolio, markets.target ?? SUCCESS_TARGET, guardrails)
       : spendForSuccess(sustainableSpends(markets, portfolio).sort(), markets.target ?? SUCCESS_TARGET),
@@ -192,7 +193,7 @@ const SETUP: readonly { label: string; read: (plan: OddsPlan) => string }[] = [
     read: ({ values: { years }, ages }) => (ages ? `${years} years, to ${ages.you + years}` : `${years} years`)
   },
   { label: "Your age", read: ({ ages }) => (ages ? String(ages.you) : "Not set") },
-  { label: "Partner’s age", read: ({ ages }) => (ages && ages.partner !== null ? String(ages.partner) : "Not set") },
+  { label: "Partner’s age", read: ({ ages, extras }) => (ages && ages.partner !== null ? `${ages.partner}, ${aloneLess(extras)}% less spending for one` : "Not set") },
   { label: "Market return", read: percent("rate") },
   { label: "Volatility", read: percent("volatility") },
   { label: "Inflation", read: percent("inflation") },

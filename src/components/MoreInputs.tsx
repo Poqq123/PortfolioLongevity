@@ -24,6 +24,7 @@ import {
   type MonthlyFlow,
   type OneOffCost
 } from "../lib/extras";
+import { isBenefit } from "../lib/cashflow";
 import { fromYear, inYear } from "../lib/format";
 import { currency, type AmountKind } from "../lib/projection";
 import type { BoxNotice, Notices } from "./notices";
@@ -35,6 +36,8 @@ interface Props {
   horizonYears: number;
   /** How old you are in year 1, to go by ages, or null to go by plan years. */
   age: number | null;
+  /** Whether the plan is for two, so that income can depend on who's left. */
+  couple: boolean;
   notices: Notices;
   onChange: (extras: Extras) => void;
 }
@@ -96,7 +99,7 @@ const directionOptions = [
 ] as const;
 
 /** Income and costs: one line for each, which opens to edit it, and a button to add another. */
-export function MoneyItems({ extras, horizonYears, age, notices, onChange }: Props) {
+export function MoneyItems({ extras, horizonYears, age, couple, notices, onChange }: Props) {
   const change = (next: Partial<Extras>) => onChange({ ...extras, ...next });
   const { incomes, bills, costs, change: later } = extras;
   // The one that's open to edit, such as "income-0", and whether there's a choice of what to add.
@@ -178,7 +181,9 @@ export function MoneyItems({ extras, horizonYears, age, notices, onChange }: Pro
           when={`${describeYears(flow, age)}${rises ? ", rises with inflation" : ""}`}
           amount={amount > 0 ? `${kind === "income" ? "+" : "−"}${currency(amount)}/mo` : null}
           help={kind === "income"
-            ? extras.taxIncluded?"Use amounts consistent with the imported tax treatment.":"Enter it before tax. It pays for your spending first, and anything over that is invested."
+            ? (extras.taxIncluded?"Use amounts consistent with the imported tax treatment.":"Enter it before tax. It pays for your spending first, and anything over that is invested.")
+              + (!couple ? "" : isBenefit(flow) ? " After one of you dies, only the larger Social Security check keeps coming."
+                : " It keeps coming after one of you dies. For a Social Security check, put that in its name.")
             : "Paid every month in these years, on top of your monthly spending."}
           late={amount > 0 && from > horizonYears ? `Starts after ${pastEnd}` : null}
           boxes={[

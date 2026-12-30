@@ -15,6 +15,8 @@ export interface Extras {
   /** Imported amounts already include the effect of tax, even after the notice closes. */
   taxIncluded?: boolean;
   importWarning?: boolean;
+  /** How much less one of a couple spends once the other has died, in percent, when it isn't `ALONE_LESS`. */
+  alone?: number;
   /** Advisory and fund fees, in percent of the balance per year. */
   fee: number;
   /**
@@ -74,6 +76,18 @@ export const monthlyInput = { min: 0, max: 50_000, low: "$0", high: "$50k" } as 
 export const costInput = { min: 0, max: 10_000_000, low: "$0", high: "$10M" } as const;
 /** The least a plan should end with, in today's dollars. */
 export const reserveInput = { min: 0, max: 100_000_000, low: "$0", high: "$100M" } as const;
+/** How much less one person spends than two, in percent: about the gap between the US Census poverty lines for one and two people over 65. */
+export const ALONE_LESS = 20;
+export const aloneInput = { min: 0, max: 90, low: "0%", high: "90%" } as const;
+export const aloneLess = ({ alone }: Extras) => alone ?? ALONE_LESS;
+/** The share of a couple's spending that's left after the first death. */
+export const spendingAlone = (extras: Extras) => 1 - aloneLess(extras) / 100;
+/** The extras with this much less spending. The usual amount goes without saying, as in plans made before there was a choice. */
+export function withAloneLess(extras: Extras, less: number): Extras {
+  const next = { ...extras, alone: less };
+  if (less === ALONE_LESS) delete (next as Extras).alone;
+  return next;
+}
 /** How much less, or more, later spending can be, in percent. */
 export const changeInput = {
   less: { min: 1, max: 90, low: "1%", high: "90%" },
@@ -214,15 +228,17 @@ function options(raw: Record<string, unknown>): Partial<Extras> {
   const accounts = readAccounts(raw.accounts);
   const target = TARGETS.find(t=>t === raw.target);
   const reserve = typeof raw.reserve === "number" ? clampWhole(raw.reserve,reserveInput) : 0;
+  const alone = typeof raw.alone === "number" ? clampWhole(raw.alone, aloneInput, ALONE_LESS) : ALONE_LESS;
   return {
     ...(target && target!==90 ? {target} : {}),
     ...(reserve ? {reserve} : {}),
+    ...(alone !== ALONE_LESS ? {alone} : {}),
     ...(raw.taxIncluded === true ? {taxIncluded:true} : {}),
     ...(raw.importWarning === true || (raw.accounts && !accounts) ? {importWarning:true} : {}),
     ...(accounts ? {accounts:raw.taxIncluded ? {...accounts,rates:[0,0,0] as [number,number,number]} : accounts} : {})
   };
 }
-export const EXTRA_URL_KEYS = ["wages","target","reserve","accounts","net","review","fee", "tax", "inc", "bill", "chg", "cost"] as const;
+export const EXTRA_URL_KEYS = ["wages","target","reserve","alone","accounts","net","review","fee", "tax", "inc", "bill", "chg", "cost"] as const;
 
 /**
  * An income or a regular cost as a link carries it: dollars a month, first year (and last), c for a cost-of-living
@@ -241,6 +257,7 @@ function readFlow(text: string): MonthlyFlow | null {
 export function writeExtras(params: URLSearchParams, extras: Extras): void {
   if (extras.target && extras.target !== 90) params.set("target",String(extras.target));
   if (extras.reserve) params.set("reserve",String(extras.reserve));
+  if (extras.alone !== undefined) params.set("alone", String(extras.alone));
   if (extras.taxIncluded) params.set("net","1");
   if (extras.importWarning) params.set("review","1");
   if (extras.accounts) params.set("accounts", JSON.stringify(extras.accounts));
@@ -277,7 +294,7 @@ export function parseExtras(params: URLSearchParams): Extras {
   const incomes=flows("inc",MAX_INCOMES);
   const valid = wages.length===incomes.length && params.getAll("inc").length===incomes.length;
   return {
-    ...options({target:number("target"),reserve:number("reserve"),taxIncluded:net,importWarning:review,
+    ...options({target:number("target"),reserve:number("reserve"),alone:number("alone"),taxIncluded:net,importWarning:review,
       accounts:fromBW && review ? undefined : accounts}),
     fee: clampFee(number("fee")),
     tax: net ? 0 : clampTax(number("tax")),

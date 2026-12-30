@@ -1,6 +1,7 @@
 import {PDFDocument,StandardFonts,rgb,type PDFPage} from "pdf-lib";
 import {formatTargetRate,formatSpan} from "./format";
-import {describeBill,describeChange,describeCost,describePay} from "./extras";
+import {describeBenefits} from "./couple";
+import {aloneLess,describeBill,describeChange,describeCost,describePay} from "./extras";
 import {names} from "./accounts";
 import {currency,scenarios,type YearPoint} from "./projection";
 import {type BalanceBand,type SimulationRun,type NormalDraws} from "./simulation";
@@ -112,6 +113,7 @@ export async function makeReport(snapshot:Snapshot){
   if(x.importWarning)line("Imported figures need review for missing or unsupported details.");
   line(settings.flexible?"Guardrails with a maximum cut of "+settings.maxCut+"%.":"Fixed inflation-adjusted spending.");
   if(ages)line("Starting age "+ages.you+(ages.partner!==null?", partner "+ages.partner:"")+". Lifetime estimates are separate from the spending target.");
+  if(ages&&ages.partner!==null)line("After the first death, the lifetime estimate has "+aloneLess(x)+"% less spending. "+(describeBenefits(x)??""));
   line("Cash flows",true);
   if(!x.incomes.length)line("No outside income.");
   x.incomes.forEach(i=>line(describePay(i,ages?.you??null)+(i.rises?" · inflation-linked":" · fixed amount")+(i.wage==="extend"?" (extendable wages)":i.wage?" (fixed wages)":"")));

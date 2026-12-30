@@ -12,7 +12,8 @@ import {
   type InputKey
 } from "../lib/projection";
 import { ageInput, describeReach, sensibleYears, type Ages } from "../lib/ages";
-import { clampWhole, describeRates, type Extras } from "../lib/extras";
+import { describeBenefits } from "../lib/couple";
+import { aloneInput, aloneLess, clampWhole, describeRates, withAloneLess, type Extras } from "../lib/extras";
 import { MIXES, mixOf } from "../lib/mix";
 import { Goals, AccountsEditor, TaxReset } from "./Goals";
 import {describeExtras} from "../lib/extras";
@@ -321,11 +322,37 @@ export function Inputs({ assumption,convert,
               value={ages.partner}
               help={ages.partner === null
                 ? "Optional. The money then has to last as long as either of you lives."
-                : "Only counts towards how long the money has to last. Every other age in the plan is yours."}
+                : "Only counts towards the chance savings outlast both of you. Every other age in the plan is yours."}
               note={noteFor("partner", ages.partner)}
               onNotice={next => setNotice("partner", next)}
               onChange={partner => onAgesChange({ ...ages, partner })}
               onClear={() => onAgesChange({ ...ages, partner: null })}
+            />
+          )}
+          {ages && ages.partner !== null && (
+            <InputRow
+              id="alone"
+              label="Spending for one"
+              help={[
+                "How much less one of you spends after the other dies.",
+                describeBenefits(extras),
+                "This changes the chance savings outlast both of you. Everything else on the page has you both living to the end of the plan."
+              ].filter(Boolean).join(" ")}
+              note={noteFor("alone", aloneLess(extras))}
+              box={
+                <ValueBox
+                  {...aloneInput}
+                  id="alone"
+                  label="Spending for one"
+                  value={aloneLess(extras)}
+                  format={less => `${less}% less`}
+                  kind="percent"
+                  clamp={less => clampWhole(less, aloneInput)}
+                  onChange={less => onExtrasChange(withAloneLess(extras, less))}
+                  onNotice={next => setNotice("alone", next)}
+                  describedBy={noteFor("alone", aloneLess(extras)) ? "alone-note alone-hint" : "alone-hint"}
+                />
+              }
             />
           )}
           <InputRow
@@ -355,7 +382,7 @@ export function Inputs({ assumption,convert,
           />
           <Goals extras={extras} change={onExtrasChange} notices={notices}/>
           {!simple&&<><h3 className="sublabel">Income and costs</h3>
-          <MoneyItems extras={extras} horizonYears={values.years} age={age} notices={notices} onChange={onExtrasChange} /></>}
+          <MoneyItems extras={extras} horizonYears={values.years} age={age} couple={ages !== null && ages.partner !== null} notices={notices} onChange={onExtrasChange} /></>}
         </div>
 
         <div className="presets" hidden={simple}>

@@ -97,6 +97,18 @@ async function exercise(engine,width,base){
     await page.addStyleTag({content:"html{font-size:200%!important}"});
     await page.locator("#outlook-title").waitFor();
     assert.ok(await page.locator("#outlook-title").isVisible());
+    const couple=link.replace("p=3000000","p=700000").replace("s=12000","s=6400").replace("r=8","r=7").replace("v=12","v=12.1").replace("i=3","i=2.5").replace("y=60","y=32")
+      +"&age=63&partner=61&inc=2400_5_c_Social+Security&inc=2300_7_c_Partner+Social+Security";
+    await page.goto("about:blank");
+    await page.goto(couple);
+    await page.reload();
+    const lifetime=()=>text('.outlook .same-height > :first-child .datum:has-text("outlast both of you") b');
+    assert.equal(await lifetime(),"68%");
+    if(!(await page.getByLabel("Spending for one",{exact:true}).isVisible()))await click(".expand-plan");
+    await write("Spending for one","0");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>location.hash.includes("alone=0"));
+    assert.equal(await lifetime(),"55%");
     const stress=link.replace("y=60","y=80")+"&cut=25&tax=15&inc=3000_1-5_c_Work&cost=35000_4_Car";
     const measured=Date.now();
     await page.goto("about:blank");

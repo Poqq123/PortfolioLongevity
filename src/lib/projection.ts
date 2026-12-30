@@ -544,13 +544,15 @@ export interface WithdrawalOutcome {
   lowestSpend: number;
 }
 
-/** What a run writes down as it goes. Both are optional, so the simulations only pay for what they read. */
+/** What a run writes down as it goes. All of it is optional, so the simulations only pay for what they read. */
 export interface WithdrawalRecord {
   /** Gets one full row per year, year 1 onward. */
   rows?: YearPoint[];
   /** Gets the starting portfolio at `balancesStart`, then each year's ending nominal balance at `balancesStart + year`. */
   balances?: Float64Array;
   balancesStart?: number;
+  /** Gets what it takes to go on from the end of year y at `y × STATE_SIZE`, for `PartWay`. */
+  states?: Float64Array;
 }
 
 /** A plan's cash flow in each of its years at the planned prices, which is the same on every path. */
@@ -585,6 +587,28 @@ export function yearlyAmounts({ spend, years }: SpendingPlan, { priceLevel, flow
     steadyAhead[index] = flow.ahead[index] - risingAhead[index];
   }
   return { spending, rising, steady, costs, watched, risingAhead, steadyAhead };
+}
+
+/** How many numbers it takes to go on from the end of a year: the balance, the spending level and the three accounts. */
+export const STATE_SIZE = 5;
+
+/** Where to go on from in an earlier run. */
+interface PartWay {
+  /** The first year to run. */
+  year: number;
+  /** What that run recorded, with the end of year y at `states[y × STATE_SIZE]`. */
+  states: Float64Array;
+  /** The withdrawal rate it started with, which guardrails go on comparing with. */
+  startRate: number;
+}
+
+/**
+ * The withdrawal rate guardrails watch, at the start of a plan: a year's spending over what's left. When future costs
+ * outweigh what's left there's nothing to spend from, so it's endless.
+ */
+export function startingRate(portfolio: number, { watched, steadyAhead, risingAhead }: YearlyAmounts): number {
+  const resources = portfolio + steadyAhead[0] + risingAhead[0];
+  return resources > 0 ? watched[0] / resources : Infinity;
 }
 
 /** The balance after twelve months of growth with the same draw at the end of each, in one step. */
@@ -684,36 +708,38 @@ function yearRow({ spend }: SpendingPlan, { priceLevel, flow }: MarketPath, run:
  * spending and costs before the portfolio does, and what's left over is invested. Once the money has run out
  * the plan has failed: income still arrives, but no later month counts as funded.
  *
- * To run a plan through thousands of paths, work out its yearly `amounts` once and pass them along.
+ * To run a plan through thousands of paths, work out its yearly `amounts` once and pass them along. With a `start`, it
+ * goes on from the end of a year in an earlier run, and only the months from there on are counted.
  */
 export function runWithdrawals(
   plan: SpendingPlan,
   market: MarketPath,
-  { rows, balances, balancesStart = 0 }: WithdrawalRecord = {},
-  amounts: YearlyAmounts = yearlyAmounts(plan, market)
+  { rows, balances, balancesStart = 0, states }: WithdrawalRecord = {},
+  amounts: YearlyAmounts = yearlyAmounts(plan, market),
+  start?: PartWay
 ): WithdrawalOutcome {
   const { portfolio, years, horizon = years, guardrails = null } = plan;
   const { growth, growthStart = 0, priceLevel, drift = null, driftStart = 0, flow = null } = market;
   const { spending, rising, steady, costs, watched, risingAhead, steadyAhead } = amounts;
   const keeps = flow ? flow.keeps : 1;
   const floor = guardrails ? 1 - guardrails.maxCut / 100 : 1;
-  // The withdrawal rate guardrails watch is a year's spending over what's left. When future costs outweigh what's
-  // left there's nothing to spend from, so it's endless.
-  const resources = portfolio + steadyAhead[0] + risingAhead[0];
-  const startRate = resources > 0 ? watched[0] / resources : Infinity;
+  const startRate = start ? start.startRate : startingRate(portfolio, amounts);
+  const firstYear = start ? start.year : 1;
+  const before = (firstYear - 1) * STATE_SIZE;
   const accounts=flow?.accounts;
   const ledger: Triple | undefined = accounts ? [...resizeAccounts(accounts,portfolio).balances] : undefined;
   let horizonBalance = 0;
-  let balance = portfolio;
+  let balance = start ? start.states[before] : portfolio;
   let fundedMonths = 0;
   let depletionYear: number | null = null;
   let depletionMonthInYear: number | null = null;
   // Spending in today's dollars as a share of the starting spend: 1 unless guardrails move it.
-  let level = 1;
-  let lowestSpend = 1;
+  let level = start ? start.states[before + 1] : 1;
+  let lowestSpend = level;
+  if (start && ledger) for (let i = 0; i < 3; i++) ledger[i] = start.states[before + 2 + i];
   if (balances) balances[balancesStart] = portfolio;
 
-  for (let year = 1; year <= years; year++) {
+  for (let year = firstYear; year <= years; year++) {
     const monthlyGrowth = growth[growthStart + year - 1];
     // How prices compare with the planned ones, which is 1 unless inflation varies.
     const ratio = drift ? drift[driftStart + year - 1] : 1;
@@ -773,6 +799,12 @@ export function runWithdrawals(
     }
     if (year === horizon) horizonBalance=balance;
     if (balances) balances[balancesStart + year] = balance;
+    if (states) {
+      const at = year * STATE_SIZE;
+      states[at] = balance;
+      states[at + 1] = level;
+      if (ledger) for (let i = 0; i < 3; i++) states[at + 2 + i] = ledger[i];
+    }
 
     if (rows) {
       const depletedMonth = depletionYear === year ? depletionMonthInYear : null;

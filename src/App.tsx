@@ -37,7 +37,8 @@ import { showAddress } from "./lib/address";
 import { arrive } from "./lib/arrive";
 import { downloadFile } from "./lib/download";
 import { readReminder } from "./lib/reminder";
-import { lifetimeOdds, type Ages } from "./lib/ages";
+import type { Ages } from "./lib/ages";
+import { lifetimeFor } from "./lib/couple";
 import { describeExtras, shiftYears, type Extras } from "./lib/extras";
 import {
   calculateBenchmarks,
@@ -266,7 +267,10 @@ export default function App() {
     () => forecastMarkets && withLowerReturns(forecastMarkets, { portfolio, spend }, guardrails),
     [forecastMarkets, portfolio, spend, guardrails]
   );
-  const lifetime = useMemo(() => ages && lifetimeOdds(planRun, ages), [ages, planRun]);
+  const lifetime = useMemo(
+    () => lifetimeFor({ values: { portfolio, spend, rate }, extras, ages }, markets, planRun, guardrails),
+    [portfolio, spend, rate, extras, ages, markets, planRun, guardrails]
+  );
   const cuts = useMemo(() => (guardrails ? spendingCuts(planRun, guardrails) : null), [planRun, guardrails]);
   // Only Compare shows how the 4% and 3% rules come out, so they wait until it's open.
   const comparing = view === "Compare";

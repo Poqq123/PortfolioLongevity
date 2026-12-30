@@ -1,5 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { CalendarDays, CircleHelp, Coins, HeartPulse, Undo2, Wallet } from "lucide-react";
+import { describeBenefits } from "../lib/couple";
+import { aloneLess } from "../lib/extras";
 import { formatLasts, formatSuccess, formatTargetRate } from "../lib/format";
 import { compactMoney, currency, inputConfig } from "../lib/projection";
 import { yearsShown, type IncomeAfter, type Outcome } from "../lib/outcome";
@@ -127,12 +129,14 @@ function withLongestWording({ summary, outcome: { successSpend, lifetime }, plan
 
 export function Outlook(props: Props) {
   const { outcome: { lifetime }, plan: { ages } } = props;
+  const couple = ages !== null && ages.partner !== null;
   const explanations: Record<Topic, string> = {
     target: `The highest starting budget the model finds that meets all goals in at least ${props.plan.extras.target??90}% of simulations. It depends on the spending rule, assumptions and stress test you choose.`,
     median: "The middle balance at the end of the plan, including simulations that ran out of savings. Half the balances are at or below this amount and half are at or above it.",
     duration: lifetime === null
       ? "This is how long the savings cover spending in the chosen share of simulations, even past the end of your plan. Add your age to see a lifetime estimate."
-      : `The model combines simulated savings with life-table probabilities${ages && ages.partner !== null ? " for the longer of your two lifetimes" : ""}. This estimate can extend past your selected end age.`
+      : `The model combines simulated savings with life-table probabilities${couple ? " for the longer of your two lifetimes" : ""}. This estimate can extend past your selected end age.${couple
+        ? ` After the first death, one of you spends ${aloneLess(props.plan.extras)}% less. ${describeBenefits(props.plan.extras) ?? ""} The ${props.plan.values.years}-year result above has you both living to the end.` : ""}`
   };
   const [open, setOpen] = useState<Topic | null>(null);
   const help = (topic: Topic, label: string) => (
