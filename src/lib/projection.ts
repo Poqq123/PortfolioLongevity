@@ -216,6 +216,12 @@ export function parseAmount(kind: AmountKind, text: string): number | null {
   return minus || innerMinus ? -amount : amount;
 }
 
+/** The number typed into a box, or null when it can't be read or is outside the box's range. */
+export function parseWithin(kind: AmountKind, text: string, { min, max }: { min: number; max: number }): number | null {
+  const amount = parseAmount(kind, text);
+  return amount !== null && amount >= min && amount <= max ? amount : null;
+}
+
 /** What kind of amount an input's box holds. */
 export function inputKind(key: InputKey): AmountKind {
   if (key === "portfolio" || key === "spend") return "money";

@@ -1,13 +1,14 @@
 import { isValidElement, useState, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { noExtras, type Extras } from "../lib/extras";
 import { defaultSettings, type PlanSettings } from "../lib/storage";
 import App from "../App";
-import { AccountsEditor } from "./Goals";
+import { AccountsEditor, TaxReset } from "./Goals";
 import { Inputs } from "./Inputs";
 import { MoneyItems, TaxesAndFees } from "./MoreInputs";
 import { useNotices } from "./notices";
+import { Optimizer } from "./Optimizer";
 import { TrackCheck } from "./TrackCheck";
 
 /** What these tests use of the elements on a page. */
@@ -23,6 +24,7 @@ interface Parts {
   onChange?: (event: object) => void;
   onBlur?: (event: object) => void;
   onClick?: (event: object) => void;
+  onSubmit?: (event: object) => void;
 }
 
 type Page = ReactElement<Parts>[];
@@ -52,6 +54,7 @@ const leave = (box: string): Step => page => find(page, box).onBlur?.({});
 const type = (box: string, text: string) => [enter(box), write(box, text), leave(box)];
 const slide = (slider: string, value: number): Step => page => find(page, slider).onChange?.({ currentTarget: { valueAsNumber: value } });
 const press = (button: string): Step => page => find(page, button).onClick?.({});
+const send: Step = page => page.find(({ type }) => type === "form")?.props.onSubmit?.({ preventDefault: () => {} });
 
 /** The page once someone has done all this, one thing after another. There's no page here, so each is done while what the last one left is drawn. */
 function pageAfter(start: ReactNode, ...steps: (Step | Step[])[]): Page {
@@ -241,5 +244,96 @@ describe("the balance of each account", () => {
       "Couldn’t read “300x”, so this is still $0.",
       "“2M” is above the $1,200,000 maximum, so this is set to $1,200,000."
     ]);
+  });
+});
+
+describe("the tax on what each account pays out", () => {
+  const editor = <AccountsEditor extras={noExtras} total={1_200_000} change={() => {}} />;
+  const rate = "Traditional IRA effective tax";
+  const after = (...typed: string[]) => find(pageAfter(editor, ...typed.map(text => type(rate, text))), rate).value;
+  const added = type("Roth", "1.2M");
+
+  it("takes a rate with or without a percent sign", () => {
+    expect(after()).toBe("0%");
+    for (const text of ["12", "12%", "12 %", "12 percent", "12.0"]) expect(after(text), text).toBe("12%");
+    expect(after("12.5%")).toBe("12.5%");
+    expect(after("12%", "")).toBe("0%");
+  });
+
+  it("explains one it can’t use, and can’t be applied while that’s being typed", () => {
+    expect(notesAfter(editor, type(rate, "12%"), type(rate, "a bit"))).toEqual(["Couldn’t read “a bit”, so this is still 12%."]);
+    expect(notesAfter(editor, type(rate, "95%"))).toEqual(["“95%” is above the 90% maximum, so this is set to 90%."]);
+    for (const [text, stopped] of [["12%", false], ["", false], ["12x", true], ["95%", true]] as const) {
+      expect(find(pageAfter(editor, added, enter(rate), write(rate, text)), "Apply accounts").disabled, text).toBe(stopped);
+    }
+  });
+
+  it("can’t be changed when taxes are already included", () => {
+    expect(find(pageAfter(<AccountsEditor extras={{ ...noExtras, taxIncluded: true }} total={1_200_000} change={() => {}} />), rate).disabled).toBe(true);
+  });
+});
+
+describe("the limits on combined changes", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+  const lowest = "Minimum monthly spend";
+  const savings = "Extra starting savings up to";
+  const work = "Extra work years up to";
+  const cut = "Maximum cut";
+  const wage = "New wages a month, inflation-linked";
+  const start = <Optimizer plan={defaultSettings} rate={0.5} apply={() => {}} />;
+  const after = (box: string, ...typed: string[]) => find(pageAfter(start, ...typed.map(text => type(box, text))), box).value;
+
+  it("take amounts, years and percentages however they’re written", () => {
+    expect([lowest, savings, work, cut, wage].map(box => after(box))).toEqual(["$9,600", "$0", "0 years", "0%", "$0"]);
+    for (const text of ["500000", "500,000", "$500,000", "500k", "0.5M"]) expect(after(savings, text), text).toBe("$500,000");
+    expect(after(lowest, "$8.5k")).toBe("$8,500");
+    expect(after(work, "1 year")).toBe("1 year");
+    expect(after(cut, "15%")).toBe("15%");
+    expect(after(wage, "4k/mo")).toBe("$4,000");
+  });
+
+  it("go back to none when emptied, except for spending", () => {
+    expect(after(savings, "500k", "")).toBe("$0");
+    expect(after(lowest, "8k", "")).toBe("$8,000");
+  });
+
+  it("say why when they aren’t what was typed", () => {
+    expect(notesAfter(start, type(lowest, "13k"), type(savings, "lots"), type(work, "25"), type(cut, "12%"))).toEqual([
+      "“13k” is above the $12,000 maximum, so this is set to $12,000.",
+      "Couldn’t read “lots”, so this is still $0.",
+      "“25” is above the 20 years maximum, so this is set to 20 years.",
+      "This goes in steps of 5%, so “12%” is set to 10%."
+    ]);
+  });
+
+  it("are what the search gets", () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("Worker", class { postMessage({ limits }: { limits: unknown }) { sent.push(limits); } });
+    pageAfter(start, type(lowest, "8k"), type(savings, "500k"), type(work, "3"), type(cut, "15%"), type(wage, "$4,000"), send);
+    expect(sent).toEqual([{ minimum: 8000, extra: 500_000, years: 3, cuts: 15, wage: 4000, source: -1 }]);
+  });
+});
+
+describe("replacing amounts that already include tax", () => {
+  const spending = "Monthly spending excluding taxes";
+  const income = "Pension before tax, a month";
+  const extras: Extras = { ...noExtras, taxIncluded: true, incomes: [pension] };
+
+  it("takes amounts however they’re written, once every one is filled in", () => {
+    const convert = vi.fn();
+    const start = <TaxReset extras={extras} convert={convert} />;
+    pageAfter(start, type(spending, "$5.2k"), send);
+    pageAfter(start, type(spending, "5k"), type(income, "1k"), type(income, ""), send);
+    expect(convert).not.toHaveBeenCalled();
+    pageAfter(start, type(spending, "$5.2k"), type(income, "1,100"), send);
+    expect(convert.mock.calls).toEqual([[5200, { ...extras, incomes: [{ ...pension, monthly: 1100 }], taxIncluded: false, tax: 0 }]]);
+  });
+
+  it("waits for an amount it can use", () => {
+    const start = <TaxReset extras={extras} convert={() => {}} />;
+    const button = "Replace amounts and unlock rates";
+    expect(find(pageAfter(start, enter(spending), write(spending, "5k")), button).disabled).toBe(false);
+    for (const text of ["5x", "60k"]) expect(find(pageAfter(start, enter(spending), write(spending, text)), button).disabled, text).toBe(true);
+    expect(notesAfter(start, type(spending, "5x"))).toEqual(["Couldn’t read “5x”, so this is still empty."]);
   });
 });

@@ -15,6 +15,8 @@ async function exercise(engine,width,base){
     const text=selector=>page.locator(selector).first().innerText();
     const button=(label,where="body")=>page.locator(where).getByText(label,{exact:true}).first().click();
     const wait=what=>page.getByText(what,{exact:false}).first().waitFor();
+    const write=async(label,amount)=>{await page.getByLabel(label,{exact:true}).click();await page.keyboard.type(amount)};
+    const read=label=>page.getByLabel(label,{exact:true}).inputValue();
     const opened=Date.now();
     await page.goto(link);
     await page.locator("#outlook-title").waitFor();
@@ -35,7 +37,14 @@ async function exercise(engine,width,base){
     await click('summary:has-text("When spending falls short")');
     await wait("377 months");
     await click('summary:has-text("Combine changes")');
-    await page.locator('input[name="minimum"]').fill("7000");
+    await write("Extra starting savings up to","500k");
+    await write("Maximum cut","20%");
+    await write("Minimum monthly spend","7k");
+    // Enter has to search with what was just typed, and a click with what the box before it held.
+    await page.keyboard.press("Enter");
+    await page.getByText("Try option 1",{exact:true}).waitFor();
+    assert.deepEqual([await read("Extra starting savings up to"),await read("Maximum cut"),await read("Minimum monthly spend")],["$500,000","20%","$7,000"]);
+    await write("Extra starting savings up to","0");
     await button("Find combinations");
     await button("Try option 1");
     await click('[aria-label^="Undo trial"]');
@@ -45,19 +54,23 @@ async function exercise(engine,width,base){
     await click(".reset-plan");
     assert.match(await text(".outlook"),/95% target/);
     await page.locator(".plan-rows .tools select").selectOption("90");
-    const write=async(label,amount)=>{await page.getByLabel(label,{exact:true}).click();await page.keyboard.type(amount)};
     const goal=page.getByLabel("Minimum ending balance",{exact:true});
-    for(const [typed,read] of [["$500,000","$500,000"],["500k","$500,000"],["0","$0"]]){
+    for(const [typed,shown] of [["$500,000","$500,000"],["500k","$500,000"],["0","$0"]]){
       await write("Minimum ending balance",typed);
       await page.keyboard.press("Enter");
-      assert.equal(await goal.inputValue(),read);
+      assert.equal(await goal.inputValue(),shown);
     }
     await click('summary:has-text("Withdrawal accounts")');
     await write("Taxable","$1,500,000");
     await write("Traditional IRA","1M");
     await write("Roth","500k");
+    await write("Traditional IRA effective tax","12%");
     await button("Apply accounts");
     assert.match(await text('summary:has-text("Withdrawal accounts")'),/Separate/);
+    assert.equal(await read("Traditional IRA effective tax"),"12%");
+    await write("Traditional IRA effective tax","15.5");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>location.hash.includes("15.5"));
     await button("Use pooled savings");
     await button("Year by year","nav");
     assert.match(await text(".rule-table"),/1,088,243/);

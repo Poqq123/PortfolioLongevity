@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { TriangleAlert } from "lucide-react";
 import { afterClick } from "../lib/clicks";
-import { parseAmount, type AmountKind } from "../lib/projection";
+import { parseAmount, parseWithin, type AmountKind } from "../lib/projection";
 import type { BoxNotice } from "./notices";
 
 interface Props {
@@ -18,6 +18,8 @@ interface Props {
   high: string;
   /** Fits a number that was read onto the range and its steps. */
   clamp: (value: number) => number;
+  /** How far apart those steps are, as it's written on screen. Set when they're wide enough that moving to one needs explaining. */
+  step?: string;
   onChange: (value: number) => void;
   /** Set for a box that can be left empty: runs when what's in it is deleted. */
   onClear?: () => void;
@@ -30,16 +32,21 @@ interface Props {
   placeholder?: string;
   describedBy?: string;
   id?: string;
+  disabled?: boolean;
+  /** Set when the form the box is in can't be sent while it's empty. */
+  required?: boolean;
 }
 
 /** A box that shows a formatted amount and takes a typed one: "$1.5M", "7.5%", "30 years". */
-export function ValueBox({ value, format, kind, min, max, low, high, clamp, onChange, onClear, onDraft, onNotice, label, placeholder, describedBy, id }: Props) {
+export function ValueBox({ value, format, kind, min, max, low, high, clamp, step, onChange, onClear, onDraft, onNotice, label, placeholder, describedBy, id, disabled, required }: Props) {
   const [focused, setFocused] = useState(false);
   // What's been typed since the box was entered, or null if nothing has: only passing through it changes nothing.
   const [edit, setEdit] = useState<{ text: string; over: number | null } | null>(null);
   // Once a slider has moved the amount it was typed over, the slider has the last word.
   const draft = edit?.over === value ? edit.text : null;
   const cancelEdit = useRef(false);
+  // Whether leaving the box now keeps what was typed, so a form isn't sent with another amount in its place.
+  const keeps = draft === null || (draft.trim() === "" ? value === null || !!onClear : parseWithin(kind, draft, { min, max }) !== null);
 
   const commit = () => {
     if (!cancelEdit.current && draft?.trim() === "" && value !== null) onClear?.();
@@ -53,6 +60,7 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
         onChange(next);
         if (parsed < min) onNotice({ value: next, text: `${typed} is below the ${low} minimum, so this is set to ${format(next)}.` });
         if (parsed > max) onNotice({ value: next, text: `${typed} is above the ${high} maximum, so this is set to ${format(next)}.` });
+        if (step && next !== parsed && parsed >= min && parsed <= max) onNotice({ value: next, text: `This goes in steps of ${step}, so ${typed} is set to ${format(next)}.` });
       }
     }
     cancelEdit.current = false;
@@ -73,6 +81,8 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       aria-describedby={describedBy}
       title={`Type an exact value between ${low} and ${high}`}
       placeholder={placeholder}
+      disabled={disabled}
+      required={required}
       value={draft ?? (value === null ? "" : focused ? String(value) : format(value))}
       onFocus={event => {
         // Swap the formatted text for the raw number, then select it so typing replaces it.
@@ -100,10 +110,15 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       onBlur={() => afterClick(commit)}
       onKeyDown={event => {
         if (event.key === "Enter") {
-          const { form } = event.currentTarget;
-          event.currentTarget.blur();
-          // Enter also sends the form a box is in, which the browser won't do by itself once the box has been left.
-          form?.requestSubmit();
+          const field = event.currentTarget;
+          // Enter also sends the form a box is in, which the browser won't do by itself once the box has been left. The
+          // form has to have the new amount by then.
+          if (field.form && keeps) {
+            flushSync(() => field.blur());
+            field.form.requestSubmit();
+          } else {
+            field.blur();
+          }
         }
         if (event.key === "Escape") {
           cancelEdit.current = true;
