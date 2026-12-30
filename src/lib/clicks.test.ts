@@ -52,6 +52,15 @@ describe("something that can move the page", () => {
     expect(act).toHaveBeenCalledTimes(4);
   });
 
+  it("doesn’t wait for a click that’s already over, however soon it comes after it", () => {
+    const { press, release } = openPage();
+    const act = vi.fn();
+    press();
+    release();
+    afterClick(act);
+    expect(act).toHaveBeenCalledTimes(1);
+  });
+
   it("only waits so long, as the page isn’t always told that the button came up", () => {
     const { press } = openPage();
     const act = vi.fn();

@@ -17,6 +17,10 @@ export function watchClicks(): void {
   };
   // Caught on the way down, so it's known before anything else reacts to it.
   window.addEventListener("mousedown", onMouseDown, { capture: true });
+  // Something can be typed and finished before that timer gets its turn, and there's no click left to wait for by then.
+  window.addEventListener("mouseup", () => {
+    pressing = false;
+  }, { capture: true });
 }
 
 /**
