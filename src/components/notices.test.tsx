@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { noExtras, type Extras } from "../lib/extras";
 import { defaultSettings, type PlanSettings } from "../lib/storage";
 import App from "../App";
+import { AccountsEditor } from "./Goals";
 import { Inputs } from "./Inputs";
 import { MoneyItems, TaxesAndFees } from "./MoreInputs";
 import { useNotices } from "./notices";
@@ -15,6 +16,8 @@ interface Parts {
   className?: string;
   title?: string;
   "aria-label"?: string;
+  value?: unknown;
+  disabled?: boolean;
   children?: ReactNode;
   onFocus?: (event: object) => void;
   onChange?: (event: object) => void;
@@ -50,14 +53,14 @@ const type = (box: string, text: string) => [enter(box), write(box, text), leave
 const slide = (slider: string, value: number): Step => page => find(page, slider).onChange?.({ currentTarget: { valueAsNumber: value } });
 const press = (button: string): Step => page => find(page, button).onClick?.({});
 
-/** The notes on the page once someone has done all this, one thing after another. There's no page here, so each is done while what the last one left is drawn. */
-function notesAfter(start: ReactNode, ...steps: (Step | Step[])[]): string[] {
+/** The page once someone has done all this, one thing after another. There's no page here, so each is done while what the last one left is drawn. */
+function pageAfter(start: ReactNode, ...steps: (Step | Step[])[]): Page {
   const left = steps.flat();
-  const seen: string[][] = [];
+  const seen: Page[] = [];
   const Drawing = () => {
     const [, drawAgain] = useState({});
     const page = draw(start);
-    seen.push(page.filter(({ props }) => props.className === "field-note").map(words));
+    seen.push(page);
     const step = left.shift();
     if (step) {
       step(page);
@@ -68,6 +71,10 @@ function notesAfter(start: ReactNode, ...steps: (Step | Step[])[]): string[] {
   renderToStaticMarkup(<Drawing />);
   return seen[seen.length - 1];
 }
+
+/** The notes on that page. */
+const notesAfter = (start: ReactNode, ...steps: (Step | Step[])[]) =>
+  pageAfter(start, ...steps).filter(({ props }) => props.className === "field-note").map(words);
 
 /** Your plan. As on the page, it keeps running to the same age when yours changes. */
 function Plan({ start }: { start?: Partial<PlanSettings> }) {
@@ -158,5 +165,57 @@ describe("notes on what was typed", () => {
     const unread = type("Savings", "some");
     expect(notesAfter(<App />, unread)).toEqual([expect.stringContaining("Couldn’t read “some”")]);
     expect(notesAfter(<App />, unread, press("Restore the default inputs"))).toEqual([]);
+  });
+});
+
+describe("the least to end with", () => {
+  const goal = "Minimum ending balance";
+  const after = (...typed: string[]) => find(pageAfter(<Plan />, ...typed.map(text => type(goal, text))), goal).value;
+
+  it("takes an amount however it’s written", () => {
+    expect(after()).toBe("$0");
+    for (const text of ["500000", "500,000", "$500,000", "500k", "$0.5M"]) expect(after(text), text).toBe("$500,000");
+  });
+
+  it("goes back to nothing when it’s emptied, but not when it can’t be read", () => {
+    expect(after("500k", "")).toBe("$0");
+    expect(after("500k", "a lot")).toBe("$500,000");
+    expect(notesAfter(<Plan />, type(goal, "500k"), type(goal, "a lot"))).toEqual(["Couldn’t read “a lot”, so this is still $500,000."]);
+    expect(notesAfter(<Plan />, type(goal, "200M"))).toEqual(["“200M” is above the $100M maximum, so this is set to $100,000,000."]);
+  });
+});
+
+describe("the balance of each account", () => {
+  const editor = <AccountsEditor extras={noExtras} total={1_200_000} change={() => {}} />;
+  const said = (page: Page) => page.filter(({ props }) => "aria-live" in props).map(words).join();
+
+  it("takes an amount however it’s written", () => {
+    const page = pageAfter(editor, type("Taxable", "$300,000"), type("Traditional IRA", "0.5M"), type("Roth", "400k"));
+    expect(["Taxable", "Traditional IRA", "Roth"].map(name => find(page, name).value)).toEqual(["$300,000", "$500,000", "$400,000"]);
+    expect(said(page)).toBe("Balances match savings");
+    expect(find(page, "Apply accounts").disabled).toBe(false);
+  });
+
+  it("counts towards the total while it’s being typed", () => {
+    const page = pageAfter(editor, enter("Taxable"), write("Taxable", "1.5M"));
+    expect(said(page)).toBe("$300,000 over total");
+    expect(find(page, "Apply accounts").disabled).toBe(true);
+    expect(said(pageAfter(editor, enter("Roth"), write("Roth", "1.2M")))).toBe("Balances match savings");
+  });
+
+  it("can’t be applied while what’s typed can’t be read, even if the amounts from before add up", () => {
+    const added = type("Roth", "1.2M");
+    expect(find(pageAfter(editor, added), "Apply accounts").disabled).toBe(false);
+    expect(find(pageAfter(editor, added, enter("Roth"), write("Roth", "35x")), "Apply accounts").disabled).toBe(true);
+    // Once the box is left, its note says that the amount is still the old one.
+    expect(find(pageAfter(editor, added, type("Roth", "35x")), "Apply accounts").disabled).toBe(false);
+    expect(notesAfter(editor, added, type("Roth", "35x"))).toEqual(["Couldn’t read “35x”, so this is still $1,200,000."]);
+  });
+
+  it("says why when it isn’t what was typed", () => {
+    expect(notesAfter(editor, type("Taxable", "300x"), type("Roth", "2M"))).toEqual([
+      "Couldn’t read “300x”, so this is still $0.",
+      "“2M” is above the $1,200,000 maximum, so this is set to $1,200,000."
+    ]);
   });
 });

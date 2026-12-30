@@ -72,6 +72,8 @@ export const MAX_COSTS = 5;
 export const MAX_LABEL_LENGTH = 40;
 export const monthlyInput = { min: 0, max: 50_000, low: "$0", high: "$50k" } as const;
 export const costInput = { min: 0, max: 10_000_000, low: "$0", high: "$10M" } as const;
+/** The least a plan should end with, in today's dollars. */
+export const reserveInput = { min: 0, max: 100_000_000, low: "$0", high: "$100M" } as const;
 /** How much less, or more, later spending can be, in percent. */
 export const changeInput = {
   less: { min: 1, max: 90, low: "1%", high: "90%" },
@@ -211,7 +213,7 @@ export function readExtras(raw: unknown): Extras {
 function options(raw: Record<string, unknown>): Partial<Extras> {
   const accounts = readAccounts(raw.accounts);
   const target = TARGETS.find(t=>t === raw.target);
-  const reserve = typeof raw.reserve === "number" ? clampWhole(raw.reserve,{min:0,max:100_000_000}) : 0;
+  const reserve = typeof raw.reserve === "number" ? clampWhole(raw.reserve,reserveInput) : 0;
   return {
     ...(target && target!==90 ? {target} : {}),
     ...(reserve ? {reserve} : {}),

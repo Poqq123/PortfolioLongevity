@@ -21,6 +21,8 @@ interface Props {
   onChange: (value: number) => void;
   /** Set for a box that can be left empty: runs when what's in it is deleted. */
   onClear?: () => void;
+  /** Set to follow along: gets the text as it's typed, then null once the box is left. */
+  onDraft?: (text: string | null) => void;
   /** Says why the box doesn't show what was typed, or null once there's nothing to explain. */
   onNotice: (notice: BoxNotice | null) => void;
   label: string;
@@ -31,7 +33,7 @@ interface Props {
 }
 
 /** A box that shows a formatted amount and takes a typed one: "$1.5M", "7.5%", "30 years". */
-export function ValueBox({ value, format, kind, min, max, low, high, clamp, onChange, onClear, onNotice, label, placeholder, describedBy, id }: Props) {
+export function ValueBox({ value, format, kind, min, max, low, high, clamp, onChange, onClear, onDraft, onNotice, label, placeholder, describedBy, id }: Props) {
   const [focused, setFocused] = useState(false);
   // What's been typed since the box was entered, or null if nothing has: only passing through it changes nothing.
   const [edit, setEdit] = useState<{ text: string; over: number | null } | null>(null);
@@ -54,6 +56,7 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
       }
     }
     cancelEdit.current = false;
+    onDraft?.(null);
     setEdit(null);
     setFocused(false);
   };
@@ -88,13 +91,20 @@ export function ValueBox({ value, format, kind, min, max, low, high, clamp, onCh
         }, { once: true });
       }}
       onChange={event => {
+        const text = event.currentTarget.value;
         onNotice(null);
-        setEdit({ text: event.currentTarget.value, over: value });
+        onDraft?.(text);
+        setEdit({ text, over: value });
       }}
       // What was typed can move the page, such as by adding a row. A click on something else, which ends the edit, goes first.
       onBlur={() => afterClick(commit)}
       onKeyDown={event => {
-        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Enter") {
+          const { form } = event.currentTarget;
+          event.currentTarget.blur();
+          // Enter also sends the form a box is in, which the browser won't do by itself once the box has been left.
+          form?.requestSubmit();
+        }
         if (event.key === "Escape") {
           cancelEdit.current = true;
           event.currentTarget.blur();

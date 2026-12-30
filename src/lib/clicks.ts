@@ -7,8 +7,9 @@ export const CLICK_LIMIT = 1000;
 /** Watches for the mouse button going down, so `afterClick` knows when there's a click to wait for. */
 export function watchClicks(): void {
   const onMouseDown = (event: Event) => {
-    // A slider moves as soon as it's pressed, so nothing has to wait for it.
-    pressing = (event.target as HTMLInputElement).type !== "range";
+    // A slider moves and a menu opens as soon as they're pressed, so nothing has to wait for them. What's picked from
+    // the menu could even get here first, and then be undone by what was waiting.
+    pressing = !["range", "select-one"].includes((event.target as HTMLInputElement).type);
     // The field that was being typed in loses its focus to this right away. If it does so later, it's for another reason.
     setTimeout(() => {
       pressing = false;

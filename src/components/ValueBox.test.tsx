@@ -16,6 +16,7 @@ type Handler<Key extends keyof Input> = Parameters<NonNullable<Input[Key]>>[0];
 function visit(...typed: (string | number)[]) {
   const set: number[] = [];
   const onClear = vi.fn<() => void>();
+  const drafts: (string | null)[] = [];
   const read: unknown[] = [];
   const steps: ((input: Input, slide: (value: number) => void) => void)[] = [
     input => input.onFocus?.({ currentTarget: { select: vi.fn() } } as unknown as Handler<"onFocus">),
@@ -33,6 +34,7 @@ function visit(...typed: (string | number)[]) {
       format: currency,
       clamp: next => clampInput("spend", next),
       onNotice: vi.fn(),
+      onDraft: text => drafts.push(text),
       label: "Monthly spending now"
     });
     read.push(box.props.value);
@@ -40,14 +42,14 @@ function visit(...typed: (string | number)[]) {
     return box;
   };
   renderToStaticMarkup(<Visit />);
-  return { read, set, cleared: onClear.mock.calls.length };
+  return { read, set, drafts, cleared: onClear.mock.calls.length };
 }
 
 describe("a box for an amount", () => {
   afterEach(() => void vi.unstubAllGlobals());
 
   it("shows the plain number while someone's in it, and changes nothing when they only pass through", () => {
-    expect(visit()).toEqual({ read: ["$5,600", "5600", "$5,600"], set: [], cleared: 0 });
+    expect(visit()).toMatchObject({ read: ["$5,600", "5600", "$5,600"], set: [], cleared: 0 });
   });
 
   it("takes what's typed, even the amount it already has", () => {
@@ -61,7 +63,12 @@ describe("a box for an amount", () => {
   });
 
   it("leaves the last word to a slider that moves the amount after something’s typed", () => {
-    expect(visit("7000", 8000)).toEqual({ read: ["$5,600", "5600", "7000", "8000", "$8,000"], set: [], cleared: 0 });
+    expect(visit("7000", 8000)).toMatchObject({ read: ["$5,600", "5600", "7000", "8000", "$8,000"], set: [], cleared: 0 });
+  });
+
+  it("says what’s being typed, and when that’s over", () => {
+    expect(visit("6", "6k").drafts).toEqual(["6", "6k", null]);
+    expect(visit("a lot").drafts).toEqual(["a lot", null]);
   });
 
   it("lets a click that ends it go first, which would miss if the page moved under it", () => {

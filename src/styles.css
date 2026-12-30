@@ -910,6 +910,10 @@ svg { flex-shrink: 0; }
 .tools :is(input:not([type=checkbox]),select) { box-sizing:border-box; border:1px solid var(--line-strong); background:var(--surface); color:var(--ink); width:100%; min-width:0; font:inherit; font-weight:500; font-size:1rem; padding:8px; min-height:43px; border-radius:9px; }
 .tools :disabled { opacity:.6; cursor:default; }
 .tools :is(select,input):focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+/* Amounts line up with the menus they share a panel with, and get the same ring. */
+.tools .field-value { height:auto; text-align:left; }
+.tools .field-value:focus { box-shadow:none; }
+.tools .field-note { margin-top:5px; }
 .tools li { padding-block:6px; }
 .tool-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9.25rem),1fr)); align-items:end; gap:12px; }
 .choice { padding:14px; border:1px solid var(--line); background:var(--surface-2); border-radius:12px; }

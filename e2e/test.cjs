@@ -45,6 +45,20 @@ async function exercise(engine,width,base){
     await click(".reset-plan");
     assert.match(await text(".outlook"),/95% target/);
     await page.locator(".plan-rows .tools select").selectOption("90");
+    const write=async(label,amount)=>{await page.getByLabel(label,{exact:true}).click();await page.keyboard.type(amount)};
+    const goal=page.getByLabel("Minimum ending balance",{exact:true});
+    for(const [typed,read] of [["$500,000","$500,000"],["500k","$500,000"],["0","$0"]]){
+      await write("Minimum ending balance",typed);
+      await page.keyboard.press("Enter");
+      assert.equal(await goal.inputValue(),read);
+    }
+    await click('summary:has-text("Withdrawal accounts")');
+    await write("Taxable","$1,500,000");
+    await write("Traditional IRA","1M");
+    await write("Roth","500k");
+    await button("Apply accounts");
+    assert.match(await text('summary:has-text("Withdrawal accounts")'),/Separate/);
+    await button("Use pooled savings");
     await button("Year by year","nav");
     assert.match(await text(".rule-table"),/1,088,243/);
     for(const [mode,balance] of [["Simulated","1088243"],["Steady","3256838"]]){

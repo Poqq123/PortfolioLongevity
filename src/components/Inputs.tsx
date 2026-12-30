@@ -353,7 +353,7 @@ export function Inputs({ assumption,convert,
               />
             }
           />
-          <Goals extras={extras} change={onExtrasChange}/>
+          <Goals extras={extras} change={onExtrasChange} notices={notices}/>
           {!simple&&<><h3 className="sublabel">Income and costs</h3>
           <MoneyItems extras={extras} horizonYears={values.years} age={age} notices={notices} onChange={onExtrasChange} /></>}
         </div>
