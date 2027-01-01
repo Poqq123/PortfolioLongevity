@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRate, formatSuccess, formatTargetRate, spendGuidance, successVerdict, targetVerdict } from "./format";
+import { countOf, formatRate, formatSuccess, formatTargetRate, spendGuidance, successVerdict, targetVerdict } from "./format";
 import { SIMULATION_PATHS } from "./simulation";
 
 describe("success verdict", () => {
@@ -66,5 +66,11 @@ describe("spend guidance", () => {
     const context = " in the Early crash scenario";
     expect(spendGuidance({ ...base, spend: 12_001, context }).text).toMatch(/^Above the max sustainable rate in the Early crash scenario\./);
     expect(spendGuidance({ ...base, spend: 12_000, context }).text).toMatch(/^Close to the max sustainable rate in the Early crash scenario\./);
+  });
+});
+
+describe("counts", () => {
+  it("only take an s when there isn’t exactly one", () => {
+    expect([0, 1, 2, 2404].map(count => countOf(count, "run"))).toEqual(["0 runs", "1 run", "2 runs", "2,404 runs"]);
   });
 });

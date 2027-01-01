@@ -69,7 +69,7 @@ import {
   sustainableSpends
 } from "./lib/simulation";
 import { hasPrivatePlan, readHandoff, readPlanLink } from "./lib/handoff";
-import { formatRate, formatSuccess, formatTargetRate, lastsUntil } from "./lib/format";
+import { countOf, formatRate, formatSuccess, formatTargetRate, lastsUntil } from "./lib/format";
 import { incomeAfterSavings, marketsAsForecast, marketsEarningLess, MAX_COMPARED, withLowerReturns, yearsCovered, yearsShown, type Outcome } from "./lib/outcome";
 import {
   browserStorage,
@@ -558,6 +558,8 @@ export default function App() {
                 {cuts && <p>Guardrails trim spending in {formatSuccess(cuts.trimmed)} of simulations, with cuts limited to {maxCut}%.</p>}
               </section>
 
+              {import.meta.env.VITE_LONGVIEW_REPLAY!=="false"&&<History plan={settings} stocks={stocks} start={start} select={(stocks,start)=>setHistory({stocks,start})}/>}
+
               <Ways
                 plan={tryingWay?.before ?? settings}
                 fallsShort={tryingWay !== null || !summary.reached}
@@ -571,10 +573,7 @@ export default function App() {
                 {import.meta.env.VITE_LONGVIEW_OPTIMIZER!=="false"&&<Fold title="Combine changes" summary="Work, save or adjust spending">
                   <Optimizer key={JSON.stringify(settings)} plan={settings} rate={planRun.successRate} apply={plan=>dispatch({type:"combine",plan})}/>
                 </Fold>}
-                {import.meta.env.VITE_LONGVIEW_REPLAY!=="false"&&<Fold title="Historical replay" summary={start+"–"+(start+years-1)+" · "+stocks+"% stocks"}>
-                  <History plan={settings} stocks={stocks} start={start} select={(stocks,start)=>setHistory({stocks,start})}/>
-                </Fold>}
-                <Fold title="When spending falls short" summary={Math.round((1-(planRun.fundingRate??planRun.successRate))*planRun.paths).toLocaleString("en-US")+" runs"}>
+                <Fold title="When spending falls short" summary={countOf(Math.round((1-(planRun.fundingRate??planRun.successRate))*planRun.paths),"run")}>
                   <Failures run={planRun} markets={markets} basis={basis}/>
                 </Fold>
                 <Fold title="Withdrawal rate" summary={`${formatRate(benchmarks.initialWithdrawalRate)} a year`}>

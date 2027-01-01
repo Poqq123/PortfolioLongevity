@@ -465,6 +465,7 @@ svg { flex-shrink: 0; }
 .returns dt .forecast-key { border-top: 3px dashed var(--series-forecast); }
 .returns dd { display: grid; align-content: start; gap: 2px; color: var(--ink-3); font-size: .875rem; line-height: 1.4; }
 .returns dd b { color: var(--ink); font-size: 1.375rem; font-weight: 600; line-height: 1.3; letter-spacing: -.025em; }
+.coverage > .more { margin: 14px 0 -12px; }
 .coverage > .returns-note { margin-top: 12px; color: var(--ink-3); font-size: .875rem; text-wrap: pretty; }
 .compare-intro .btn, .filters { margin-top: 16px; }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; }

@@ -20,6 +20,9 @@ export function formatLasts(fundedMonths: number, shownYears: number): string {
 /** "1 year", "9 years". */
 export const countYears = (count: number) => `${count} year${count === 1 ? "" : "s"}`;
 
+/** "1 run", "2,404 runs". */
+export const countOf = (count: number, thing: string) => `${count.toLocaleString("en-US")} ${thing}${count === 1 ? "" : "s"}`;
+
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const uncapitalize = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);

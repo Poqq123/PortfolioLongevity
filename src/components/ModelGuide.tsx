@@ -158,8 +158,8 @@ export function ModelGuide({ target=90, onClose, initialTab = "glossary", return
               </dd>
               <dt>Combine changes</dt>
               <dd>Choose limits for work, savings, spending and guardrail cuts. The search tries a bounded set of combinations and verifies each result against the same markets. Only wages explicitly marked for extension can be prolonged. Enter a separate wage to test new employment.</dd>
-              <dt>Historical replay</dt>
-              <dd>Each window uses consecutive observed years. The portfolio rebalances annually. Counts describe overlapping historical periods. Simulated odds and the separate lifetime estimate answer different questions.</dd>
+              <dt>How it would have done in the past</dt>
+              <dd>Your plan starts once in every year from 1928 that leaves enough years to finish it, and goes through what US stocks, bonds and prices really did from then on, in order. The portfolio rebalances once a year, and stress tests are left out. The periods share many of the same years, so the count is a record, not odds. <b>Look at one period</b> shows a single start year by year, and lets you change the mix of stocks and bonds.</dd>
               <dt>Keeping saved plans</dt>
               <dd>
                 Saved plans live only in this browser, which can clear them: Safari does after 7 days of use without a visit here. Under <b>Saved plans</b>, <b>Download</b> puts them all in one file, and <b>Restore a backup</b> adds them back here or in another browser, leaving the plans already there as they are. <b>Remind me</b> makes a yearly calendar event for one plan. Its link opens the check with that plan, even if this browser has cleared it. Anyone with the file or the link can see the plans in it.

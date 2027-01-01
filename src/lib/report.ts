@@ -1,5 +1,5 @@
 import {PDFDocument,StandardFonts,rgb,type PDFPage} from "pdf-lib";
-import {formatTargetRate,formatSpan} from "./format";
+import {countOf,formatTargetRate,formatSpan} from "./format";
 import {describeBenefits} from "./couple";
 import {aloneLess,describeBill,describeChange,describeCost,describePay} from "./extras";
 import {names} from "./accounts";
@@ -102,11 +102,11 @@ export async function makeReport(snapshot:Snapshot){
   y=top-171;
   line("Dark green shows the median. Light lines show P10 and P90. Scale runs from $0 to "+currency(peak)+".");
   line("What could go wrong",true);
-  line(risk.count+" paths missed a payment"+(risk.count?", with a median of "+risk.median+" funded months among them":"")+". "+risk.reserveOnly+" funded all spending but missed the reserve.");
+  line(countOf(risk.count,"path")+" missed a payment"+(risk.median!==null?", after a median of "+formatSpan(risk.median):"")+"."+(x.reserve?" "+risk.reserveOnly.toLocaleString("en-US")+" funded all spending but missed the reserve.":""));
   line("Losses early in retirement can force larger sales while prices are low. Percentiles summarize different paths each year. Actual returns, inflation, taxes and spending can differ.");
   line("The model uses monthly withdrawals after growth and effective tax rates. It excludes detailed tax brackets, mandatory distributions and inherited-account rules. Results are estimates, not guarantees.");
   newPage("Assumptions and comparisons");
-  line(modelDefinition(model).label+"   /   Seed "+seed+"   /   "+run.paths+" paths",true);
+  line(modelDefinition(model).label+"   /   Seed "+seed+"   /   "+countOf(run.paths,"path"),true);
   line(v.rate+"% annual compound return before fees, "+v.volatility+"% volatility and "+v.inflation+"% inflation.");
   line(scenario==="steady"?"No stress test":"Stress scenario    "+scenarios.find(t=>t.key===scenario)?.label);
   line("Annual fee "+x.fee+"%. "+(x.taxIncluded?"Taxes included by BracketWise.":(x.accounts?"Outside income tax ":"Overall tax ")+x.tax+"%."));
@@ -140,7 +140,7 @@ export async function makeReport(snapshot:Snapshot){
   const last=trace(h.run,h.markets,index,basis).at(-1)!;
   line("Historical replay    /    "+history.start+"–"+(history.start+years-1),true);
   line(history.stocks+"% stocks, "+(100-history.stocks)+"% bonds, rebalanced annually. Observed inflation and returns replace hypothetical shocks.");
-  line("Funded "+h.run.fundedMonths[index]+" months. Ending balance "+currency(last.left)+". "+Math.round(h.run.successRate*h.run.paths)+" of "+h.run.paths+" overlapping periods met all goals. These are historical counts.");
+  line("Funded "+formatSpan(h.run.fundedMonths[index])+". Ending balance "+currency(last.left)+". "+Math.round(h.run.successRate*h.run.paths)+" of "+h.run.paths+" overlapping periods met all goals. These are historical counts.");
   function annual(title:string,headers:string[],cells:(year:number)=>string[]){
     for(let i=0;i<=years;i++){
       if(i===0||y<70){

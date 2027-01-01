@@ -32,10 +32,10 @@ async function exercise(engine,width,base){
     await click('[aria-label^="Undo trial"]');
     await button("Full range",".modes");
     await page.locator(".chart-svg").first().press("ArrowLeft");
-    await click('summary:has-text("Historical replay")');
     await wait("of 39");
+    await click('summary:has-text("Look at one period")');
     await click('summary:has-text("When spending falls short")');
-    await wait("377 months");
+    await wait("31 yrs 5 mo");
     await click('summary:has-text("Combine changes")');
     await write("Extra starting savings up to","500k");
     await write("Maximum cut","20%");

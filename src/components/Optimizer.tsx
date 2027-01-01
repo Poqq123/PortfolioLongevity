@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {MAX_INCOMES,clampWhole,monthlyInput,targetOf} from "../lib/extras";
 import {inputConfig,currency,type AmountKind} from "../lib/projection";
-import {formatTargetRate} from "../lib/format";
+import {countYears,formatTargetRate} from "../lib/format";
 import type {SearchResult,Limits} from "../lib/optimizer";
 import type {PlanSettings} from "../lib/storage";
 import {useNotices} from "./notices";
@@ -23,7 +23,7 @@ interface LimitBox{
 }
 const formats:Record<AmountKind,(value:number)=>string>={
   money:currency,
-  years:value=>value+(value===1?" year":" years"),
+  years:countYears,
   percent:value=>value+"%"
 };
 const between=(kind:AmountKind,min:number,max:number)=>({min,max,low:formats[kind](min),high:formats[kind](max)});
@@ -116,7 +116,7 @@ export function Optimizer({plan,rate,apply}:{plan:PlanSettings;rate:number;apply
     {result?.choices.map(({plan:next,years,rate:after,cuts,income,funding},i)=><div className="choice" key={i}>
       <b>Option {i+1} · {formatTargetRate(rate)} → {formatTargetRate(after)} success</b>
       <p>Spending {currency(spend)} → {currency(next.values.spend)}/mo · Savings {currency(portfolio)} → {currency(next.values.portfolio)}</p>
-      <p>{years?(existing?`${existing.name||"Wages"} at ${currency(income)}/mo through year ${existing.to} → ${existing.to!+years}`:`New wages $0 → ${currency(income)}/mo for ${years} years`):"Work and income unchanged"} · Cut limit {currentCut}% → {cuts}% · Spending funded {formatTargetRate(funding)}</p>
+      <p>{years?(existing?`${existing.name||"Wages"} at ${currency(income)}/mo through year ${existing.to} → ${existing.to!+years}`:`New wages $0 → ${currency(income)}/mo for ${countYears(years)}`):"Work and income unchanged"} · Cut limit {currentCut}% → {cuts}% · Spending funded {formatTargetRate(funding)}</p>
       <button className="btn btn-outline" type="button" onClick={()=>apply(next)}>Try option {i+1}</button>
     </div>)}
   </form>
