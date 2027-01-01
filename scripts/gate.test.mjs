@@ -33,6 +33,17 @@ test("failures, missing or unrelated checks cannot reach production",async()=>{
   await checkProduction(prod,result("success"));
   await checkProduction({VERCEL_ENV:"preview"},result("failure"));
 });
+test("only the newest run of this project's own push counts",async()=>{
+  const list=(...runs)=>async()=>({ok:true,json:async()=>({workflow_runs:runs})});
+  const mine={id:2,event:"push",head_sha:sha,head_repository:{full_name:"Poqq123/PortfolioLongevity"},status:"completed",conclusion:"success"};
+  for(const other of [{event:"pull_request"},{event:"workflow_dispatch"},{head_repository:{full_name:"someone/PortfolioLongevity"}},{head_repository:null}]){
+    const [,...io]=github(list({...mine,...other}));
+    await assert.rejects(checkProduction(prod,...io),/pending/);
+  }
+  const older={...mine,id:1,conclusion:"failure"},newer={...mine,id:3,conclusion:"failure"};
+  for(const runs of [[mine,older],[older,mine]])await checkProduction(prod,list(...runs));
+  for(const runs of [[mine,newer],[newer,mine]])await assert.rejects(checkProduction(prod,list(...runs)),/did not pass/);
+});
 test("a running check is asked about once a minute, for 35 minutes at most",async()=>{
   const [seen,...io]=github(run("queued",null),run("in_progress",null),result("success"));
   await checkProduction(prod,...io);
@@ -51,19 +62,35 @@ test("a passing problem at GitHub is waited out",async()=>{
     assert.equal(stuck.asked,36);
   }
 });
-test("GitHub's request limit is waited out for as long as it says, with no questions meanwhile",async()=>{
-  for(const status of [403,429])for(const [headers,wait] of [
-    [usedUp(1200),1205],[usedUp(3),60],[usedUp(-30),60],[{"x-ratelimit-remaining":"0"},60],
-    [{"retry-after":"90"},95],[{"retry-after":"soon"},60],[{"x-ratelimit-remaining":"41"},60],[{},60]
+test("after a refusal it asks again soon, then less often, as another address may be answered",async()=>{
+  for(const status of [403,429])for(const [headers,times,waits] of [
+    [usedUp(1200),1,[60]],[usedUp(1200),3,[60,120,240]],[{},3,[60,120,240]],[{"x-ratelimit-remaining":"41"},2,[60,120]],
+    [usedUp(200),3,[60,120,60]],[usedUp(3),2,[60,120]],[{"x-ratelimit-remaining":"0"},2,[60,120]]
   ]){
-    const [seen,...io]=github(error(status,headers),result("success"));
+    const [seen,...io]=github(...Array(times).fill(error(status,headers)),result("success"));
     await checkProduction(prod,...io);
-    assert.deepEqual(seen,{asked:2,waits:[wait]},JSON.stringify(headers));
+    assert.deepEqual(seen,{asked:times+1,waits},JSON.stringify(headers));
   }
 });
-test("a limit that outlasts the build stops it at once and says until when",async()=>{
-  const [seen,...io]=github(error(403,usedUp(3000)));
-  await assert.rejects(checkProduction(prod,...io),/403 \(request limit reached until 10:50 UTC\)/);
+test("an answer in between starts the waits over",async()=>{
+  const no=error(403,usedUp(3000));
+  const [seen,...io]=github(no,no,run("in_progress",null),no,result("success"));
+  await checkProduction(prod,...io);
+  assert.deepEqual(seen.waits,[60,120,60,60]);
+});
+test("a limit that never clears blocks after 35 minutes and seven questions",async()=>{
+  const [seen,...io]=github(error(403,usedUp(7200)));
+  await assert.rejects(checkProduction(prod,...io),/Cannot verify.*403 \(request limit reached\)/);
+  assert.deepEqual(seen,{asked:7,waits:[60,120,240,480,600,600]});
+});
+test("a wait that GitHub names is kept, and one the build can't last blocks at once",async()=>{
+  for(const [after,waits] of [["90",[95]],["600",[605]],["soon",[60]]]){
+    const [seen,...io]=github(error(429,{"retry-after":after}),result("success"));
+    await checkProduction(prod,...io);
+    assert.deepEqual(seen,{asked:2,waits});
+  }
+  const [seen,...io]=github(error(429,{"retry-after":"3000"}),result("success"));
+  await assert.rejects(checkProduction(prod,...io),/Cannot verify/);
   assert.deepEqual(seen,{asked:1,waits:[]});
 });
 test("a failed check still blocks after a problem, without asking again",async()=>{
