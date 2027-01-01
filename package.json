@@ -17,7 +17,7 @@
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
     "typescript": "^5.9.3",
-    "vite": "^7.3.0",
+    "vite": "^7.3.8",
     "pdf-lib": "1.17.1",
     "@supabase/supabase-js": "2.120.0"
   },
@@ -30,9 +30,9 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
-    "postcss": "^8.5.6",
+    "postcss": "^8.5.35",
     "tailwindcss": "^3.4.18",
-    "typescript-eslint": "^8.50.0",
-    "vitest": "^4.0.15"
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^4.1.12"
   }
 }
