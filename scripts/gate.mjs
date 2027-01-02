@@ -1,3 +1,5 @@
+// A fallback, not part of the build now: Vercel's Deployment Checks holds untested versions
+// back instead. docs/planning-release.md says how, and how to bring this back.
 import {setTimeout as delay} from "node:timers/promises";
 import {pathToFileURL} from "node:url";
 
